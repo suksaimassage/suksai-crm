@@ -1,92 +1,61 @@
 /**
  * ClienteDetailPanel.styles.ts
+ *
+ * Redesign (Fase 3 «Clientes»): dark brand header (always dark, in both
+ * themes, like the app shell), action cards, accessible tabs and the
+ * Resumen / Historial / Notas panels.
+ *
+ * Mode-aware choices are gated by `theme.isDark` because the `brand` palette
+ * has no dark override (see TherapistAgendaView.styles.ts for the same rule).
+ * Only `opacity` is animated, and every animation honours
+ * `prefers-reduced-motion`.
  */
 
-import styled, { keyframes } from 'styled-components';
+import styled, { css, keyframes } from 'styled-components';
+import type { DefaultTheme } from 'styled-components';
 
-// ── Skeleton shimmer ──────────────────────────────────────────────────────────
+// ── Shared helpers ────────────────────────────────────────────────────────────
 
-const shimmer = keyframes`
-  0%   { background-position: -400px 0; }
-  100% { background-position: 400px 0; }
+/** Soft warm surface for cards inside the panel (stats, note, neutral pills). */
+const softSurface = (theme: DefaultTheme): string =>
+  theme.isDark ? theme.color.background.elevated : theme.color.neutralWarm[100];
+
+/** Gold text that keeps ≥4.5:1 on the panel surface in each mode. */
+const goldText = (theme: DefaultTheme): string =>
+  theme.isDark ? theme.color.brand.gold[300] : theme.color.brand.gold[700];
+
+/** Clay text (destructive tone) that keeps contrast in each mode. */
+const clayText = (theme: DefaultTheme): string =>
+  theme.isDark ? theme.color.brand.clay[500] : theme.color.brand.clay[600];
+
+const focusRing = css`
+  &:focus-visible {
+    outline: 2px solid ${({ theme }) => theme.color.intent.focusRing};
+    outline-offset: 2px;
+  }
+`;
+
+const sectionLabelText = css`
+  font-family: ${({ theme }) => theme.typography.font.body};
+  font-size: ${({ theme }) => theme.typography.size['2xs']};
+  font-weight: ${({ theme }) => theme.typography.weight.semibold};
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
 `;
 
 // ── Panel shell ───────────────────────────────────────────────────────────────
 
 export const StyledPanel = styled.aside`
   height: 100%;
+  width: 100%;
+  min-width: 0;
   background: ${({ theme }) => theme.color.background.card};
-  border-left: 1px solid ${({ theme }) => theme.color.text.tertiary}20;
-  border-radius: ${({ theme }) => theme.border.radius.lg};
+  border: 1px solid ${({ theme }) => theme.border.color.neutral.light};
+  border-radius: ${({ theme }) => theme.border.radius.xl};
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  min-width: 380px;
-  box-shadow: 0 2px 16px oklch(0.11 0.03 204 / 0.06); /* [TOKEN GAP] panel elevation shadow — no theme.shadow token yet */
-`;
-
-// ── Shared section wrapper ────────────────────────────────────────────────────
-
-export const StyledPanelSection = styled.div`
-  padding: ${({ theme }) => theme.spacing.lg};
-  border-bottom: 1px solid ${({ theme }) => theme.color.text.tertiary}15;
-
-  &:last-child {
-    border-bottom: none;
-  }
-`;
-
-export const StyledPanelSectionLabel = styled.span`
-  display: block;
-  font-family: ${({ theme }) => theme.typography.font.body};
-  font-size: ${({ theme }) => theme.typography.size['2xs']};
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: ${({ theme }) => theme.color.text.tertiary};
-  margin-bottom: ${({ theme }) => theme.spacing.sm};
-`;
-
-// ── Header ────────────────────────────────────────────────────────────────────
-
-export const StyledPanelHeader = styled.div`
-  display: flex;
-  flex-direction: column;
-  gap: ${({ theme }) => theme.spacing.sm};
-  padding: ${({ theme }) => theme.spacing.lg};
-  position: sticky;
-  top: 0;
-  z-index: 10;
-  background: ${({ theme }) => theme.color.background.card};
-  border-bottom: 1px solid ${({ theme }) => theme.color.text.tertiary}15;
-  transition: box-shadow 200ms ${({ theme }) => theme.transition.timing.easeOut};
-
-  &[data-scrolled='true'] {
-    box-shadow: ${({ theme }) => theme.effect.shadow.outer.sm};
-  }
-`;
-
-export const StyledCloseButton = styled.button`
-  position: absolute;
-  top: ${({ theme }) => theme.spacing.md};
-  right: ${({ theme }) => theme.spacing.md};
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border: none;
-  background: transparent;
-  cursor: pointer;
-  color: ${({ theme }) => theme.color.text.tertiary};
-  border-radius: ${({ theme }) => theme.border.radius.sm};
-  transition:
-    color 120ms ease-out,
-    background 120ms ease-out;
-
-  &:hover {
-    color: ${({ theme }) => theme.color.text.primary};
-    background: ${({ theme }) => theme.color.background.neutral};
-  }
+  box-shadow: ${({ theme }) => theme.effect.shadow.outer.sm};
 
   &:focus-visible {
     outline: 2px solid ${({ theme }) => theme.color.intent.focusRing};
@@ -94,17 +63,45 @@ export const StyledCloseButton = styled.button`
   }
 `;
 
-export const StyledAvatarRow = styled.div`
+// ── Header (always dark) ──────────────────────────────────────────────────────
+
+export const StyledPanelHeader = styled.header`
+  position: sticky;
+  top: 0;
+  z-index: 10;
   display: flex;
-  flex-direction: row;
-  align-items: flex-start;
+  align-items: center;
   gap: ${({ theme }) => theme.spacing.md};
+  padding: ${({ theme }) => theme.spacing.lg};
+  padding-right: ${({ theme }) => theme.spacing['3xl'] ?? theme.spacing.xl};
+  background: ${({ theme }) => theme.color.brand.ink[900]};
+  color: ${({ theme }) => theme.color.brand.shell.text};
+
+  &[data-scrolled='true'] {
+    box-shadow: ${({ theme }) => theme.effect.shadow.outer.sm};
+  }
+`;
+
+export const StyledHeaderAvatar = styled.span`
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  border-radius: ${({ theme }) => theme.border.radius.full};
+  background: ${({ theme }) => theme.color.brand.shell.avatarBg};
+  color: ${({ theme }) => theme.color.brand.shell.avatarText};
+  font-family: ${({ theme }) => theme.typography.font.body};
+  font-size: ${({ theme }) => theme.typography.size.sm};
+  font-weight: ${({ theme }) => theme.typography.weight.semibold};
+  letter-spacing: 0.04em;
 `;
 
 export const StyledNameBlock = styled.div`
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: ${({ theme }) => theme.spacing.xs};
   flex: 1;
   min-width: 0;
 `;
@@ -112,301 +109,587 @@ export const StyledNameBlock = styled.div`
 export const StyledClientName = styled.h2`
   margin: 0;
   font-family: ${({ theme }) => theme.typography.font.display};
-  font-size: 1.5rem;
-  font-weight: 400;
-  color: ${({ theme }) => theme.color.text.primary};
-  line-height: 1.2;
+  font-size: ${({ theme }) => theme.typography.size['2xl']};
+  font-weight: ${({ theme }) => theme.typography.weight.regular};
+  line-height: 1.15;
+  color: ${({ theme }) => theme.color.brand.shell.text};
+  overflow-wrap: anywhere;
 `;
 
-export const StyledClientMeta = styled.span`
-  color: ${({ theme }) => theme.color.text.tertiary};
+export const StyledChipRow = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  gap: ${({ theme }) => theme.spacing.xs};
+`;
+
+/** Neutral header chip (frequency, plan); the segment uses SegmentoBadge. */
+export const StyledHeaderChip = styled.span`
+  display: inline-flex;
+  align-items: center;
+  padding: ${({ theme }) => `${theme.spacing.xxs} ${theme.spacing.sm}`};
+  border-radius: ${({ theme }) => theme.border.radius.full};
   font-family: ${({ theme }) => theme.typography.font.body};
   font-size: ${({ theme }) => theme.typography.size.xs};
+  font-weight: ${({ theme }) => theme.typography.weight.medium};
+  line-height: 1.4;
+  white-space: nowrap;
+
+  background: ${({ theme }) => theme.color.brand.shell.chipBg};
+  color: ${({ theme }) => theme.color.brand.shell.text};
+  border: 1px solid ${({ theme }) => theme.color.brand.shell.chipBorder};
 `;
 
-export const StyledBadgeRow = styled.div`
-  display: flex;
-  flex-direction: row;
-  gap: ${({ theme }) => theme.spacing.xs};
-  flex-wrap: wrap;
-  margin-top: ${({ theme }) => theme.spacing.xs};
-`;
-
-export const StyledAvatarRing = styled.div<{
-  $segment: 'vip' | 'activo' | 'nuevo' | 'en_riesgo' | 'inactivo';
-}>`
-  flex-shrink: 0;
+export const StyledCloseButton = styled.button`
+  position: absolute;
+  top: ${({ theme }) => theme.spacing.md};
+  right: ${({ theme }) => theme.spacing.md};
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
   border-radius: ${({ theme }) => theme.border.radius.full};
-  outline: 2.5px solid
-    ${({ $segment, theme }) => {
-      const map: Record<string, string> = {
-        vip: theme.color.intent.warning,
-        activo: theme.color.intent.success,
-        nuevo: theme.color.intent.info,
-        en_riesgo: theme.color.intent.error,
-        inactivo: theme.color.text.tertiary,
-      };
-      return map[$segment] ?? theme.color.text.tertiary;
-    }};
-  outline-offset: 2px;
+  border: 1px solid ${({ theme }) => theme.color.brand.shell.chipBorder};
+  background: ${({ theme }) => theme.color.brand.shell.chipBg};
+  color: ${({ theme }) => theme.color.brand.shell.text};
+  cursor: pointer;
+
+  @media (hover: hover) and (pointer: fine) {
+    &:hover {
+      background: ${({ theme }) => theme.color.brand.shell.itemActiveBg};
+    }
+  }
+
+  ${focusRing}
+`;
+
+/** Plain (non-dark) close row used by loading / error states. */
+export const StyledStateCloseRow = styled.div`
+  position: relative;
+  min-height: 56px;
+  background: ${({ theme }) => theme.color.brand.ink[900]};
+`;
+
+// ── Action cards ──────────────────────────────────────────────────────────────
+
+export const StyledActionGrid = styled.div`
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: ${({ theme }) => theme.spacing.sm};
+  padding: ${({ theme }) => `${theme.spacing.md} ${theme.spacing.lg} 0`};
+`;
+
+export type TActionTone = 'primary' | 'neutral' | 'danger' | 'success';
+
+export const StyledActionCard = styled.button<{ $tone: TActionTone }>`
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: ${({ theme }) => theme.spacing.xs};
+  min-height: 56px;
+  padding: ${({ theme }) => `${theme.spacing.sm} ${theme.spacing.xs}`};
+  border-radius: ${({ theme }) => theme.border.radius.lg};
+  border: 1px solid transparent;
+  font-family: ${({ theme }) => theme.typography.font.body};
+  font-size: ${({ theme }) => theme.typography.size.xs};
+  font-weight: ${({ theme }) => theme.typography.weight.medium};
+  line-height: 1.2;
+  cursor: pointer;
+  text-align: center;
+  overflow-wrap: anywhere;
+
+  ${({ $tone, theme }) => {
+    const { brand } = theme.color;
+    switch ($tone) {
+      case 'primary':
+        return css`
+          background: ${theme.isDark ? brand.gold[400] : brand.ink[900]};
+          color: ${theme.isDark ? brand.ink[900] : brand.shell.text};
+          & svg {
+            color: ${theme.isDark ? brand.ink[900] : brand.gold[300]};
+          }
+        `;
+      case 'danger':
+        return css`
+          background: ${brand.clay.bg};
+          border-color: ${brand.clay.border};
+          color: ${clayText(theme)};
+        `;
+      case 'success':
+        return css`
+          background: ${brand.jungle.bg};
+          border-color: ${brand.jungle.border};
+          color: ${theme.isDark ? theme.color.intent.success : brand.jungle[700]};
+        `;
+      case 'neutral':
+        return css`
+          background: ${softSurface(theme)};
+          color: ${theme.color.text.primary};
+          & svg {
+            color: ${theme.isDark ? brand.gold[300] : brand.jungle[700]};
+          }
+        `;
+    }
+  }}
+
+  @media (hover: hover) and (pointer: fine) {
+    &:hover:not(:disabled) {
+      opacity: 0.88;
+    }
+  }
+
+  &:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
+
+  ${focusRing}
+`;
+
+// ── Tabs ──────────────────────────────────────────────────────────────────────
+
+export const StyledTabList = styled.div`
+  display: flex;
+  gap: ${({ theme }) => theme.spacing.lg};
+  margin-top: ${({ theme }) => theme.spacing.md};
+  padding: 0 ${({ theme }) => theme.spacing.lg};
+  border-bottom: 1px solid ${({ theme }) => theme.border.color.neutral.light};
+`;
+
+export const StyledTab = styled.button<{ $active: boolean }>`
+  position: relative;
+  padding: ${({ theme }) => `${theme.spacing.sm} 0`};
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  font-family: ${({ theme }) => theme.typography.font.body};
+  font-size: ${({ theme }) => theme.typography.size.sm};
+  font-weight: ${({ $active, theme }) =>
+    $active ? theme.typography.weight.semibold : theme.typography.weight.regular};
+  color: ${({ $active, theme }) =>
+    $active ? theme.color.text.primary : theme.color.text.secondary};
+
+  &::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    border-radius: ${({ theme }) => theme.border.radius.full};
+    background: ${({ theme }) => theme.color.brand.gold[400]};
+    opacity: ${({ $active }) => ($active ? 1 : 0)};
+    transition: opacity ${({ theme }) => theme.transition.duration.fast}
+      ${({ theme }) => theme.transition.timing.easeOut};
+
+    @media (prefers-reduced-motion: reduce) {
+      transition: none;
+    }
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    &:hover {
+      color: ${({ theme }) => theme.color.text.primary};
+    }
+  }
+
+  ${focusRing}
+`;
+
+export const StyledTabPanel = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: ${({ theme }) => theme.spacing.lg};
+  padding: ${({ theme }) => theme.spacing.lg};
+
+  &[hidden] {
+    display: none;
+  }
+
+  &:focus-visible {
+    outline: 2px solid ${({ theme }) => theme.color.intent.focusRing};
+    outline-offset: -2px;
+  }
+`;
+
+// ── Sections ──────────────────────────────────────────────────────────────────
+
+export const StyledSection = styled.section`
+  display: flex;
+  flex-direction: column;
+  gap: ${({ theme }) => theme.spacing.sm};
+`;
+
+export const StyledSectionHeaderRow = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: ${({ theme }) => theme.spacing.sm};
+`;
+
+export const StyledSectionTitle = styled.h3`
+  margin: 0;
+  ${sectionLabelText}
+  color: ${({ theme }) => theme.color.text.secondary};
+`;
+
+export const StyledLinkButton = styled.button`
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  ${sectionLabelText}
+  color: ${({ theme }) => goldText(theme)};
+  border-radius: ${({ theme }) => theme.border.radius.xs};
+
+  @media (hover: hover) and (pointer: fine) {
+    &:hover {
+      text-decoration: underline;
+    }
+  }
+
+  ${focusRing}
+`;
+
+export const StyledMutedText = styled.p`
+  margin: 0;
+  font-family: ${({ theme }) => theme.typography.font.body};
+  font-size: ${({ theme }) => theme.typography.size.sm};
+  color: ${({ theme }) => theme.color.text.secondary};
 `;
 
 // ── Contact ───────────────────────────────────────────────────────────────────
 
-export const StyledContactRow = styled.div`
+export const StyledContactList = styled.ul`
+  list-style: none;
+  margin: 0;
+  padding: 0;
   display: flex;
-  align-items: baseline;
-  gap: ${({ theme }) => theme.spacing.xs};
-  margin-bottom: ${({ theme }) => theme.spacing.xs};
-
-  &:last-child {
-    margin-bottom: 0;
-  }
-`;
-
-export const StyledContactIcon = styled.span`
-  color: ${({ theme }) => theme.color.text.tertiary};
-  font-size: ${({ theme }) => theme.typography.size.sm};
-  flex-shrink: 0;
-`;
-
-export const StyledContactText = styled.span`
-  color: ${({ theme }) => theme.color.text.secondary};
-  font-family: ${({ theme }) => theme.typography.font.body};
-  font-size: ${({ theme }) => theme.typography.size.sm};
-`;
-
-export const StyledContactLink = styled.a`
-  color: ${({ theme }) => theme.color.text.link};
-  font-family: ${({ theme }) => theme.typography.font.body};
-  font-size: ${({ theme }) => theme.typography.size.sm};
-  text-decoration: none;
-
-  &:hover {
-    text-decoration: underline;
-  }
-`;
-
-// ── Stats grid ────────────────────────────────────────────────────────────────
-
-export const StyledStatsGrid = styled.div`
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  flex-direction: column;
   gap: ${({ theme }) => theme.spacing.sm};
 `;
 
-export const StyledStatCard = styled.div<{
-  $intent: 'success' | 'warning' | 'secondary';
-}>`
+export const StyledContactItem = styled.li`
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: ${({ theme }) => theme.spacing.xs};
-  background: ${({ theme }) => theme.color.background.neutral};
-  border-radius: ${({ theme }) => theme.border.radius.md};
-  padding: ${({ theme }) => theme.spacing.md};
-  border: 1px solid
-    ${({ $intent, theme }) => {
-      const map: Record<string, string> = {
-        success: theme.color.intent.success,
-        warning: theme.color.intent.warning,
-        secondary: theme.color.intent.secondary,
-      };
-      return `color-mix(in oklch, ${map[$intent] ?? theme.color.intent.primary} 15%, transparent)`;
-    }};
-  transition:
-    box-shadow 150ms ${({ theme }) => theme.transition.timing.easeOut},
-    background-color 150ms ${({ theme }) => theme.transition.timing.easeOut};
+  gap: ${({ theme }) => theme.spacing.sm};
+  min-width: 0;
 
-  @media (hover: hover) and (pointer: fine) {
-    &:hover {
-      box-shadow: ${({ theme }) => theme.effect.shadow.outer.sm};
-      background: ${({ theme }) => theme.color.background.card};
-    }
+  & > svg {
+    flex-shrink: 0;
+    color: ${({ theme }) => goldText(theme)};
   }
 `;
 
-export const StyledStatIcon = styled.span<{
-  $intent: 'success' | 'warning' | 'secondary';
-}>`
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: ${({ $intent, theme }) => {
-    const map: Record<string, string> = {
-      success: theme.color.intent.success,
-      warning: theme.color.intent.warning,
-      secondary: theme.color.intent.secondary,
-    };
-    return map[$intent] ?? theme.color.intent.primary;
-  }};
+export const StyledContactLink = styled.a`
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-family: ${({ theme }) => theme.typography.font.body};
+  font-size: ${({ theme }) => theme.typography.size.sm};
+  color: ${({ theme }) => theme.color.text.primary};
+  text-decoration: none;
+  border-radius: ${({ theme }) => theme.border.radius.xs};
+
+  @media (hover: hover) and (pointer: fine) {
+    &:hover {
+      text-decoration: underline;
+    }
+  }
+
+  ${focusRing}
 `;
 
-export const StyledStatValue = styled.span`
-  color: ${({ theme }) => theme.color.text.primary};
-  font-family: ${({ theme }) => theme.typography.font.body};
-  font-size: ${({ theme }) => theme.typography.size.lg};
-  font-weight: ${({ theme }) => theme.typography.weight.semibold};
+// ── Stats ─────────────────────────────────────────────────────────────────────
+
+export const StyledStatsGrid = styled.dl`
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: ${({ theme }) => theme.spacing.sm};
+`;
+
+export const StyledStatCard = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: ${({ theme }) => theme.spacing.xs};
+  padding: ${({ theme }) => theme.spacing.md};
+  border-radius: ${({ theme }) => theme.border.radius.lg};
+  background: ${({ theme }) => softSurface(theme)};
+  min-width: 0;
+`;
+
+export const StyledStatLabel = styled.dt`
+  ${sectionLabelText}
+  color: ${({ theme }) => theme.color.text.secondary};
+`;
+
+export const StyledStatValue = styled.dd`
+  margin: 0;
+  font-family: ${({ theme }) => theme.typography.font.display};
+  font-size: ${({ theme }) => theme.typography.size.xl};
+  font-weight: ${({ theme }) => theme.typography.weight.medium};
   line-height: 1.2;
+  color: ${({ theme }) => theme.color.text.primary};
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: 100%;
 `;
 
-export const StyledStatLabel = styled.span`
-  color: ${({ theme }) => theme.color.text.tertiary};
+// ── Status pill ───────────────────────────────────────────────────────────────
+
+export type TPillTone = 'gold' | 'jungle' | 'neutral' | 'clay';
+
+export const StyledStatusPill = styled.span<{ $tone: TPillTone }>`
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  padding: ${({ theme }) => `${theme.spacing.xxs} ${theme.spacing.sm}`};
+  border-radius: ${({ theme }) => theme.border.radius.full};
   font-family: ${({ theme }) => theme.typography.font.body};
   font-size: ${({ theme }) => theme.typography.size['2xs']};
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  text-align: center;
+  font-weight: ${({ theme }) => theme.typography.weight.semibold};
+  line-height: 1.4;
+  white-space: nowrap;
+
+  ${({ $tone, theme }) => {
+    const { brand } = theme.color;
+    switch ($tone) {
+      case 'gold':
+        return css`
+          background: ${brand.gold.bg};
+          color: ${goldText(theme)};
+        `;
+      case 'jungle':
+        return css`
+          background: ${brand.jungle.bg};
+          color: ${theme.isDark ? theme.color.intent.success : brand.jungle[700]};
+        `;
+      case 'clay':
+        return css`
+          background: ${brand.clay.bg};
+          color: ${clayText(theme)};
+        `;
+      case 'neutral':
+        return css`
+          background: ${theme.isDark ? theme.color.background.light : theme.color.neutralWarm[200]};
+          color: ${theme.color.text.secondary};
+        `;
+    }
+  }}
+`;
+
+// ── Next appointment card ─────────────────────────────────────────────────────
+
+export const StyledNextCard = styled.div`
+  display: flex;
+  gap: ${({ theme }) => theme.spacing.md};
+  padding: ${({ theme }) => theme.spacing.md};
+  border-radius: ${({ theme }) => theme.border.radius.lg};
+  border: 1px solid ${({ theme }) => theme.color.brand.gold.border};
+  background: ${({ theme }) =>
+    theme.isDark ? theme.color.brand.gold.bg : theme.color.brand.gold[50]};
+`;
+
+export const StyledNextAccent = styled.span`
+  flex-shrink: 0;
+  width: 3px;
+  border-radius: ${({ theme }) => theme.border.radius.full};
+  background: ${({ theme }) => theme.color.brand.gold[400]};
+`;
+
+export const StyledNextBody = styled.div`
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: ${({ theme }) => theme.spacing.xxs};
+`;
+
+export const StyledNextTopRow = styled.div`
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: ${({ theme }) => theme.spacing.sm};
+`;
+
+export const StyledNextWhen = styled.p`
+  margin: 0;
+  font-family: ${({ theme }) => theme.typography.font.body};
+  font-size: ${({ theme }) => theme.typography.size.sm};
+  font-weight: ${({ theme }) => theme.typography.weight.semibold};
+  color: ${({ theme }) => theme.color.text.primary};
+`;
+
+export const StyledNextService = styled.p`
+  margin: 0;
+  font-family: ${({ theme }) => theme.typography.font.body};
+  font-size: ${({ theme }) => theme.typography.size.sm};
+  color: ${({ theme }) => theme.color.text.primary};
+  overflow-wrap: anywhere;
+`;
+
+export const StyledNextMeta = styled.p`
+  margin: 0;
+  font-family: ${({ theme }) => theme.typography.font.body};
+  font-size: ${({ theme }) => theme.typography.size.xs};
+  color: ${({ theme }) => theme.color.text.secondary};
+  overflow-wrap: anywhere;
 `;
 
 // ── Timeline ──────────────────────────────────────────────────────────────────
 
-export const StyledTimelineItem = styled.div`
+export const StyledTimeline = styled.ol`
+  list-style: none;
+  margin: 0;
+  padding: 0;
   display: flex;
-  flex-direction: row;
-  gap: ${({ theme }) => theme.spacing.sm};
+  flex-direction: column;
+`;
+
+export const StyledTimelineItem = styled.li`
+  position: relative;
+  display: flex;
   align-items: flex-start;
-  margin-bottom: ${({ theme }) => theme.spacing.md};
+  gap: ${({ theme }) => theme.spacing.md};
+  padding-bottom: ${({ theme }) => theme.spacing.md};
+
+  /* Connector line between nodes */
+  &:not(:last-child)::before {
+    content: '';
+    position: absolute;
+    left: 4px;
+    top: 14px;
+    bottom: 0;
+    width: 1px;
+    background: ${({ theme }) => theme.border.color.neutral.medium};
+  }
 
   &:last-child {
-    margin-bottom: 0;
+    padding-bottom: 0;
   }
 `;
 
-export const StyledTimelineNode = styled.div<{ $type: 'next' | 'past' }>`
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
+export const StyledTimelineNode = styled.span`
   flex-shrink: 0;
+  width: 9px;
+  height: 9px;
   margin-top: 5px;
-  background: ${({ $type, theme }) =>
-    $type === 'past' ? theme.color.text.tertiary : 'transparent'};
-  border: ${({ $type, theme }) =>
-    $type === 'next' ? `2px solid ${theme.color.intent.primary}` : 'none'};
+  border-radius: ${({ theme }) => theme.border.radius.full};
+  background: ${({ theme }) =>
+    theme.isDark ? theme.color.brand.gold[300] : theme.color.brand.jungle[700]};
 `;
 
 export const StyledTimelineContent = styled.div`
   flex: 1;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: ${({ theme }) => theme.spacing.xxs};
 `;
 
-export const StyledTimelineDate = styled.span`
-  display: block;
+export const StyledTimelineDate = styled.p`
+  margin: 0;
   font-family: ${({ theme }) => theme.typography.font.body};
-  font-size: ${({ theme }) => theme.typography.size.xs};
+  font-size: ${({ theme }) => theme.typography.size.sm};
   font-weight: ${({ theme }) => theme.typography.weight.semibold};
   color: ${({ theme }) => theme.color.text.primary};
 `;
 
-export const StyledTimelineSub = styled.span`
-  display: block;
-  font-family: ${({ theme }) => theme.typography.font.body};
-  font-size: ${({ theme }) => theme.typography.size.sm};
-  color: ${({ theme }) => theme.color.text.secondary};
-`;
-
-export const StyledStarRow = styled.div`
-  display: flex;
-  gap: 1px;
-  margin-top: 2px;
-`;
-
-export const StyledStar = styled.span<{ $filled: boolean }>`
-  font-size: 11px;
-  color: ${({ $filled, theme }) =>
-    $filled ? theme.color.intent.warning : theme.color.text.tertiary};
-`;
-
-// ── Preferences ───────────────────────────────────────────────────────────────
-
-export const StyledPreferenceTags = styled.div`
-  display: flex;
-  flex-direction: row;
-  flex-wrap: wrap;
-  gap: ${({ theme }) => theme.spacing.xs};
-`;
-
-export const StyledPreferenceTag = styled.span`
-  padding: ${({ theme }) => `${theme.spacing.xs} ${theme.spacing.sm}`};
-  border-radius: ${({ theme }) => theme.border.radius.full};
-  background: ${({ theme }) => theme.color.background.neutral};
-  color: ${({ theme }) => theme.color.text.secondary};
-  font-family: ${({ theme }) => theme.typography.font.body};
-  font-size: ${({ theme }) => theme.typography.size.sm};
-  border: 1px solid ${({ theme }) => theme.color.text.tertiary}20;
-`;
-
-// ── Note ─────────────────────────────────────────────────────────────────────
-
-export const StyledNoteBlockquote = styled.blockquote`
+export const StyledTimelineSub = styled.p`
   margin: 0;
+  font-family: ${({ theme }) => theme.typography.font.body};
+  font-size: ${({ theme }) => theme.typography.size.xs};
+  color: ${({ theme }) => theme.color.text.secondary};
+  overflow-wrap: anywhere;
+`;
+
+// ── Note ──────────────────────────────────────────────────────────────────────
+
+export const StyledNoteBox = styled.div`
   padding: ${({ theme }) => theme.spacing.md};
-  background: ${({ theme }) => theme.color.background.neutral};
-  border-radius: ${({ theme }) => theme.border.radius.md};
-  border-left: 2px solid ${({ theme }) => theme.color.intent.primary};
+  border-radius: ${({ theme }) => theme.border.radius.lg};
+  background: ${({ theme }) => softSurface(theme)};
 `;
 
 export const StyledNoteText = styled.p`
-  margin: 0 0 ${({ theme }) => theme.spacing.xs};
-  color: ${({ theme }) => theme.color.text.secondary};
+  margin: 0;
   font-family: ${({ theme }) => theme.typography.font.body};
   font-size: ${({ theme }) => theme.typography.size.sm};
-  font-style: italic;
   line-height: 1.6;
+  color: ${({ theme }) => theme.color.text.secondary};
+  white-space: pre-line;
+  overflow-wrap: anywhere;
 `;
 
-export const StyledNoteAuthor = styled.span`
+export const StyledNoteEditButton = styled.button`
+  align-self: flex-start;
+  padding: ${({ theme }) => `${theme.spacing.xs} ${theme.spacing.md}`};
+  border-radius: ${({ theme }) => theme.border.radius.full};
+  border: 1px solid ${({ theme }) => theme.border.color.neutral.light};
+  background: transparent;
+  cursor: pointer;
   font-family: ${({ theme }) => theme.typography.font.body};
-  font-size: ${({ theme }) => theme.typography.size['2xs']};
-  color: ${({ theme }) => theme.color.text.tertiary};
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-`;
+  font-size: ${({ theme }) => theme.typography.size.xs};
+  font-weight: ${({ theme }) => theme.typography.weight.medium};
+  color: ${({ theme }) => theme.color.text.primary};
 
-// ── Actions ───────────────────────────────────────────────────────────────────
-
-export const StyledPanelActions = styled.div`
-  display: flex;
-  flex-direction: column;
-  gap: ${({ theme }) => theme.spacing.xs};
-  padding: ${({ theme }) => theme.spacing.lg};
-  border-top: 1px solid ${({ theme }) => theme.color.text.tertiary}15;
-`;
-
-export const StyledPrimaryRow = styled.div`
-  display: flex;
-  gap: ${({ theme }) => theme.spacing.sm};
-  & > * {
-    flex: 1;
+  @media (hover: hover) and (pointer: fine) {
+    &:hover {
+      background: ${({ theme }) => softSurface(theme)};
+    }
   }
-`;
 
-export const StyledManagementRow = styled.div`
-  display: flex;
-  gap: ${({ theme }) => theme.spacing.sm};
-  & > * {
-    flex: 1;
-  }
+  ${focusRing}
 `;
 
 // ── Skeleton ──────────────────────────────────────────────────────────────────
 
-export const StyledSkeletonBlock = styled.div<{ $w?: string; $h?: string }>`
+const pulse = keyframes`
+  0%, 100% { opacity: 1; }
+  50%      { opacity: 0.5; }
+`;
+
+export const StyledSkeletonStack = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: ${({ theme }) => theme.spacing.sm};
+  padding: ${({ theme }) => theme.spacing.lg};
+`;
+
+export const StyledSkeletonBlock = styled.div<{ $w?: string; $h?: string; $round?: boolean }>`
   width: ${({ $w }) => $w ?? '100%'};
   height: ${({ $h }) => $h ?? '14px'};
-  background: linear-gradient(
-    90deg,
-    ${({ theme }) => theme.color.background.neutral} 25%,
-    ${({ theme }) => theme.color.background.card} 50%,
-    ${({ theme }) => theme.color.background.neutral} 75%
-  );
-  background-size: 800px 100%;
-  border-radius: ${({ theme }) => theme.border.radius.sm};
-  animation: ${shimmer} 1.6s ease-in-out infinite;
+  border-radius: ${({ theme, $round = false }) =>
+    $round ? theme.border.radius.full : theme.border.radius.sm};
+  background: ${({ theme }) => softSurface(theme)};
+  animation: ${pulse} 1.6s ease-in-out infinite;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+`;
+
+export const StyledSkeletonHeader = styled.div`
+  display: flex;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing.md};
+  padding: ${({ theme }) => theme.spacing.lg};
+  background: ${({ theme }) => theme.color.brand.ink[900]};
+`;
+
+export const StyledSkeletonOnDark = styled.div<{ $w?: string; $h?: string; $round?: boolean }>`
+  width: ${({ $w }) => $w ?? '100%'};
+  height: ${({ $h }) => $h ?? '14px'};
+  border-radius: ${({ theme, $round = false }) =>
+    $round ? theme.border.radius.full : theme.border.radius.sm};
+  background: ${({ theme }) => theme.color.brand.shell.chipBorder};
+  animation: ${pulse} 1.6s ease-in-out infinite;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
 `;
 
 // ── Error ─────────────────────────────────────────────────────────────────────
@@ -421,8 +704,8 @@ export const StyledErrorState = styled.div`
 `;
 
 export const StyledErrorMessage = styled.p`
-  color: ${({ theme }) => theme.color.text.secondary};
+  margin: 0;
   font-family: ${({ theme }) => theme.typography.font.body};
   font-size: ${({ theme }) => theme.typography.size.sm};
-  margin: 0;
+  color: ${({ theme }) => theme.color.text.secondary};
 `;

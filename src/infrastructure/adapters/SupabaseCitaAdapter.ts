@@ -16,6 +16,7 @@ import type {
   IDateRangeFilter,
 } from '@domain/types';
 import type { ICitaEnriquecida } from '@infra/pages/ClientesPage/Clientes.types';
+import { toEuros } from '@infra/utils/clientes.stats';
 
 export class SupabaseCitaAdapter implements ICitaRepositoryPort {
   #toModel(row: ICitasRow): ICita {
@@ -249,8 +250,10 @@ export class SupabaseCitaAdapter implements ICitaRepositoryPort {
       .limit(options.limit);
 
     if (options.onlyFuture === true) {
+      // Same open estados as the client list's `proximaCita`
+      // (SupabaseClienteAdapter.findAllWithStatsUnpaged).
       query = query
-        .in('estado', ['pendiente', 'confirmada'])
+        .in('estado', ['sin_asignar', 'pendiente', 'confirmada'])
         .gt('fecha_inicio', new Date().toISOString());
     } else if (options.onlyPast === true) {
       query = query.eq('estado', 'completada').lt('fecha_inicio', new Date().toISOString());
@@ -377,15 +380,32 @@ export class SupabaseCitaAdapter implements ICitaRepositoryPort {
     return result.count ?? 0;
   }
 
+  async countActiveCitasByCentro(centroId: TCentroId, from: Date, to: Date): Promise<number> {
+    const result = await supabase
+      .from('citas')
+      .select('*', { count: 'exact', head: true })
+      .eq('centro_id', centroId)
+      .in('estado', ['pendiente', 'confirmada', 'en_curso'])
+      .gte('fecha_inicio', from.toISOString())
+      .lte('fecha_inicio', to.toISOString());
+    if (result.error !== null) throw new Error(result.error.message);
+    return result.count ?? 0;
+  }
+
   // ── Year-to-date visit count (used by useClienteDetalle) ─────────────────
 
+  /**
+   * Visits this year — single visit criterion shared with the client list:
+   * completed citas with `startOfYear <= fecha_inicio <= now`.
+   */
   async countYTDByCliente(clienteId: TClienteId, startOfYear: string): Promise<number> {
     const result = await supabase
       .from('citas')
       .select('*', { count: 'exact', head: true })
       .eq('cliente_id', clienteId)
       .eq('estado', 'completada')
-      .gte('fecha_inicio', startOfYear);
+      .gte('fecha_inicio', startOfYear)
+      .lte('fecha_inicio', new Date().toISOString());
 
     if (result.error !== null) throw new Error(result.error.message);
     return result.count ?? 0;
@@ -393,17 +413,24 @@ export class SupabaseCitaAdapter implements ICitaRepositoryPort {
 
   // ── Future cita count for deactivation guard ──────────────────────────────
 
-  /** Sum of completed cita service prices for a client since `startOfYear`. */
+  /**
+   * Spend this year in EUROS (`servicios.precio` is numeric euros), rounded to
+   * 2 decimals: Σ precio over completed citas with `startOfYear <= fecha_inicio <= now`
+   * — same criterion and unit as the client list's `gastoAnual`.
+   */
   async sumYTDGastoByCliente(clienteId: TClienteId, startOfYear: string): Promise<number> {
     const result = await supabase
       .from('citas')
       .select('servicios(precio)')
       .eq('cliente_id', clienteId)
       .eq('estado', 'completada')
-      .gte('fecha_inicio', startOfYear);
+      .gte('fecha_inicio', startOfYear)
+      .lte('fecha_inicio', new Date().toISOString());
     if (result.error !== null) return 0; // non-fatal: show 0 on failure
-    const rows = result.data as unknown as { servicios: { precio: number | null } | null }[];
-    return rows.reduce((sum, r) => sum + (r.servicios?.precio ?? 0), 0);
+    // PostgREST may serialise numeric as a string — toEuros narrows it.
+    const rows = result.data as unknown as { servicios: { precio: unknown } | null }[];
+    const total = rows.reduce((sum, r) => sum + toEuros(r.servicios?.precio), 0);
+    return Math.round(total * 100) / 100;
   }
 
   async countFutureCitas(clienteId: TClienteId, from: Date): Promise<number> {
@@ -445,17 +472,21 @@ export class SupabaseCitaAdapter implements ICitaRepositoryPort {
     return (result.data as ICitasRow[]).map((r) => this.#toModel(r));
   }
 
-  /** Total non-cancelled/no-show citas in a given month for a centro. */
-  async countReservasMes(centroId: TCentroId, year: number, month: number): Promise<number> {
+  /**
+   * Total non-cancelled/no-show citas in a given (local) month — for one centro,
+   * or across every centro when `centroId` is null.
+   */
+  async countReservasMes(centroId: TCentroId | null, year: number, month: number): Promise<number> {
     const start = new Date(year, month - 1, 1, 0, 0, 0, 0);
     const end = new Date(year, month, 0, 23, 59, 59, 999);
-    const result = await supabase
+    let query = supabase
       .from('citas')
       .select('*', { count: 'exact', head: true })
-      .eq('centro_id', centroId)
       .gte('fecha_inicio', start.toISOString())
       .lte('fecha_inicio', end.toISOString())
       .not('estado', 'in', '("cancelada","no_presentado")');
+    if (centroId !== null) query = query.eq('centro_id', centroId);
+    const result = await query;
     if (result.error !== null) throw new Error(result.error.message);
     return result.count ?? 0;
   }

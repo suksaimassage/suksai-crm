@@ -1,92 +1,112 @@
+/**
+ * DetailPanel — selected centre: dark banner, today's mini KPIs (Salas /
+ * Ocupación / Sesiones hoy / Ingreso hoy — revenue only for `canSeeRevenue`)
+ * and «Salas del estudio» with the legend and the Cuadrícula / Lista / Horario
+ * views. Sala actions (Editar / Activar-Desactivar / Eliminar) are managers
+ * only: edit opens SalaModal (page), toggle uses useUpdateSala, delete goes
+ * through useSalaDeletion + the shared EntityDelete* dialogs.
+ */
+
 import { useState } from 'react';
+import type { ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Button } from '@infra/components/ui/common/Button';
 import { Empty } from '@infra/components/ui/common/Empty';
-import { Table } from '@infra/components/ui/common/Table';
-import { Dialog } from '@infra/components/ui/common/Dialog';
-import { DeleteGuardDialog } from '@infra/components/ui/common/DeleteGuardDialog';
+import { Skeleton } from '@infra/components/ui/core/Skeleton';
 import { useToast } from '@infra/components/ui/common/Toast';
-import type { ITableColumnDef } from '@infra/components/ui/common/Table/Table.types';
+import {
+  EntityDeleteBlockedDialog,
+  EntityDeleteConfirmDialog,
+} from '@infra/components/ui/domain/modals/CentroSalaModal.parts';
 import { useCentroDetail } from '@infra/hooks/useCentroDetail';
 import { useUpdateSala } from '@infra/hooks/useUpdateSala';
 import { useSalaDeletion } from '@infra/hooks/useSalaDeletion';
 import type { ICentro, ISala } from '@domain/models';
 import type { TNombreRol } from '@domain/types';
 import { FeaturePermissionService } from '@domain/services/FeaturePermissionService';
-import suksaiLogoLight from '@infra/assets/images/suksai-massage-logo.png';
-import suksaiLogoDark from '@infra/assets/images/cropped-suksai-massage-dark.png';
-import { IcoPin, IcoClock, IcoPhone, IcoPencilEdit } from './centros.icons';
-import { deriveSalaStatus, STATUS_KEY, TOTAL_SLOTS } from './centros.types';
-import type { TSalaViewMode, ISalaTableRow } from './centros.types';
-import { SalaCard, AddSalaCard, SalaViewToggle } from './SalaCard';
-import { StyledSalaGrid, StyledSalaStatusPill } from './SalaCard.styles';
+import { CENTRO_SLOT_MINUTES, SLOT_STATES } from '@domain/services/centroOccupancy';
+import { salaCode } from '../centros.view';
+import { deriveSalaStatus } from './centros.types';
+import type { TSalaViewMode } from './centros.types';
+import { IcoClock, IcoCalendar, IcoDoor, IcoEuro } from './centros.icons';
+import { CentroBanner } from './CentroBanner';
+import { AddSalaCard, SalaCard } from './SalaCard';
+import { StyledSalaGrid } from './SalaCard.styles';
+import { SalaListView } from './SalaListView';
+import { SalaScheduleView } from './SalaScheduleView';
+import { SalaViewToggle } from './SalaViewToggle';
 import {
   StyledDetailPanel,
-  StyledDetailCard,
-  StyledDetailCardTop,
-  StyledDetailCardLeft,
-  StyledDetailImagePlaceholder,
-  StyledDetailImageLogo,
-  StyledDetailInfoBlock,
-  StyledDetailEyebrow,
-  StyledDetailH2,
-  StyledDetailTitleAccent,
-  StyledDetailInfoRow,
-  StyledDetailInfoIcon,
-  StyledDetailInfoText,
-  StyledOpenNowPill,
-  StyledDetailActionRow,
-  StyledDetailKPIRow,
-  StyledDetailKPICell,
-  StyledDetailKPILabel,
-  StyledDetailKPIValue,
+  StyledLegend,
+  StyledLegendItem,
+  StyledLegendSwatch,
+  StyledMiniKpiCell,
+  StyledMiniKpiIcon,
+  StyledMiniKpiLabel,
+  StyledMiniKpiText,
+  StyledMiniKpiValue,
+  StyledMiniKpis,
+  StyledSalasHeader,
+  StyledSalasHeading,
   StyledSalasSection,
-  StyledSalasSectionHeader,
-  StyledSalasSectionLeft,
-  StyledSalasSectionTitle,
-  StyledSalasTitleAccent,
-  StyledSalasSectionSubtitle,
-  StyledStatusDot,
+  StyledSalasSubtitle,
+  StyledSalasTitle,
 } from './DetailPanel.styles';
 
-const canWrite = FeaturePermissionService.canManageCentros;
-const canSeeRevenue = FeaturePermissionService.canSeeRevenue;
-
-// Deterministic per-centro logo pick — stable across re-renders (never Math.random()).
-const CENTRO_LOGOS = [suksaiLogoLight, suksaiLogoDark] as const;
+const LEGEND_KEY = { libre: 'libre', ocupada: 'ocupada', bloqueada: 'bloqueada' } as const;
 
 interface IDetailPanelProps {
   readonly centro: ICentro;
   readonly roles: readonly TNombreRol[];
-  readonly onAddSala: () => void;
-  readonly onEditSala: (sala: ISala) => void;
-  readonly onEditCentro: () => void;
+  readonly isFounding: boolean;
+  readonly isOpenNow: boolean;
+  readonly now: Date;
+  readonly isMobile: boolean;
   readonly salaViewMode: TSalaViewMode;
   readonly onSalaViewModeChange: (mode: TSalaViewMode) => void;
+  readonly onAddSala: () => void;
+  /** `code` = the sala's two-digit code («01») shown in the edit modal. */
+  readonly onEditSala: (sala: ISala, code: string) => void;
+  readonly onEditCentro: () => void;
+  readonly onVerAgenda: () => void;
 }
 
 export const DetailPanel = ({
   centro,
   roles,
+  isFounding,
+  isOpenNow,
+  now,
+  isMobile,
+  salaViewMode,
+  onSalaViewModeChange,
   onAddSala,
   onEditSala,
   onEditCentro,
-  salaViewMode,
-  onSalaViewModeChange,
-}: IDetailPanelProps) => {
+  onVerAgenda,
+}: IDetailPanelProps): ReactElement => {
   const { t, i18n } = useTranslation(['dashboard']);
   const { success: toastSuccess, error: toastError } = useToast();
-  const showRevenue = canSeeRevenue(roles);
-  const canEdit = canWrite(roles);
+  const canEdit = FeaturePermissionService.canManageCentros(roles);
+  const showRevenue = FeaturePermissionService.canSeeRevenue(roles);
 
-  const { salas, salaOccupancy, detailKPIs, isLoading, isError } = useCentroDetail(centro.id);
+  const { salas, salaSlots, detailKPIs, isLoading, isError } = useCentroDetail(centro.id, {
+    centroActivo: centro.activo,
+    now,
+  });
 
   const updateSala = useUpdateSala(centro.id);
   const deletion = useSalaDeletion(centro.id);
-  const [guardSalaName, setGuardSalaName] = useState('');
-  const [confirmSalaName, setConfirmSalaName] = useState('');
+  const [deleteSalaName, setDeleteSalaName] = useState('');
 
-  const handleToggleSala = (sala: ISala) => {
+  // ── Sala actions ────────────────────────────────────────────────────────────
+
+  const codeOf = (sala: ISala): string => salaCode(salas.findIndex((s) => s.id === sala.id));
+
+  const handleEditSala = (sala: ISala): void => {
+    onEditSala(sala, codeOf(sala));
+  };
+
+  const handleToggleSala = (sala: ISala): void => {
     updateSala.mutate(
       { id: sala.id, dto: { activa: !sala.activa } },
       {
@@ -104,105 +124,74 @@ export const DetailPanel = ({
     );
   };
 
-  const handleDeleteSala = (sala: ISala) => {
-    setGuardSalaName(sala.nombre);
-    setConfirmSalaName(sala.nombre);
+  const handleDeleteSala = (sala: ISala): void => {
+    setDeleteSalaName(sala.nombre);
     void deletion.requestDelete(sala.id);
   };
 
-  const handleConfirmDeleteSala = async () => {
+  const handleConfirmDeleteSala = async (): Promise<void> => {
     const ok = await deletion.confirmDelete();
-    if (ok) {
-      toastSuccess(t('dashboard:salas.toast.deleted'));
-    } else {
-      toastError(t('dashboard:salas.toast.errorDelete'));
-    }
+    if (ok) toastSuccess(t('dashboard:salas.toast.deleted'));
+    else toastError(t('dashboard:salas.toast.errorDelete'));
   };
 
-  const year = centro.createdAt.getFullYear();
-  const centroLogoSrc = CENTRO_LOGOS[centro.id % CENTRO_LOGOS.length];
+  const salaActions = {
+    onEditSala: handleEditSala,
+    onToggleSala: handleToggleSala,
+    onDeleteSala: handleDeleteSala,
+  };
+
+  // ── Mini KPIs ───────────────────────────────────────────────────────────────
+
+  const integer = new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 0 });
+  const percent = new Intl.NumberFormat(i18n.language, {
+    style: 'percent',
+    maximumFractionDigits: 0,
+  });
+  const euros = new Intl.NumberFormat(i18n.language, {
+    style: 'currency',
+    currency: 'EUR',
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  });
 
   const kpiCells = [
     {
       key: 'salas',
+      icon: <IcoDoor />,
       label: t('dashboard:centros.detail.kpi.salas'),
-      value: String(detailKPIs.salaCount),
+      value: integer.format(detailKPIs.salaCount),
     },
     {
       key: 'ocupacion',
+      icon: <IcoClock />,
       label: t('dashboard:centros.detail.kpi.ocupacion'),
-      value: `${detailKPIs.ocupacionPct}%`,
+      value: percent.format(detailKPIs.ocupacion.pct / 100),
     },
     {
       key: 'sesiones',
+      icon: <IcoCalendar />,
       label: t('dashboard:centros.detail.kpi.sesionesHoy'),
-      value: String(detailKPIs.sesionesHoy),
+      value: integer.format(detailKPIs.sesionesHoy),
     },
     ...(showRevenue
       ? [
           {
             key: 'ingreso',
+            icon: <IcoEuro />,
             label: t('dashboard:centros.detail.kpi.ingresoHoy'),
-            value: new Intl.NumberFormat(i18n.language, {
-              style: 'currency',
-              currency: 'EUR',
-              maximumFractionDigits: 0,
-            }).format(detailKPIs.ingresoHoyEuros),
+            value: euros.format(detailKPIs.ingresoHoyEuros),
           },
         ]
       : []),
   ];
-  const salaTableData: ISalaTableRow[] = salas.map((sala) => {
-    const occupancy = salaOccupancy.get(sala.id);
-    const status = deriveSalaStatus(sala, occupancy?.hasActiveCita ?? false);
-    const slotsUsed = occupancy?.slotsUsed ?? 0;
-    return {
-      key: String(sala.id),
-      nombre: sala.nombre,
-      statusLabel: t(`dashboard:centros.sala.status.${STATUS_KEY[status]}`),
-      capacidad: String(sala.capacidad),
-      slotsHoy: `${slotsUsed} / ${TOTAL_SLOTS}`,
-      _status: status,
-    };
-  });
 
-  const salaColumns: ITableColumnDef<ISalaTableRow>[] = [
-    {
-      key: 'nombre',
-      header: t('dashboard:centros.sala.list.colNombre'),
-      minWidth: '180px',
-      render: (_val, row) => (
-        <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <StyledStatusDot $status={row._status} />
-          {row.nombre}
-        </span>
-      ),
-    },
-    {
-      key: 'statusLabel',
-      header: t('dashboard:centros.sala.list.colEstado'),
-      minWidth: '120px',
-      render: (_val, row) => (
-        <StyledSalaStatusPill $status={row._status} $static={true}>
-          • {row.statusLabel}
-        </StyledSalaStatusPill>
-      ),
-    },
-    {
-      key: 'capacidad',
-      header: t('dashboard:centros.sala.list.colCapacidad'),
-      minWidth: '100px',
-      align: 'right',
-    },
-    {
-      key: 'slotsHoy',
-      header: t('dashboard:centros.sala.list.colSlots'),
-      minWidth: '120px',
-      align: 'right',
-    },
-  ];
-  const salaContent = (() => {
-    if (isError)
+  // ── Salas content ───────────────────────────────────────────────────────────
+
+  const addSala = canEdit ? onAddSala : null;
+
+  const salaContent = ((): ReactElement => {
+    if (isError) {
       return (
         <Empty
           preset="error"
@@ -211,8 +200,17 @@ export const DetailPanel = ({
           description={t('dashboard:centros.sala.errorDescription')}
         />
       );
-    if (isLoading) return <span>{t('dashboard:centros.sala.loading')}</span>;
-    if (salas.length === 0 && !canEdit)
+    }
+    if (isLoading) {
+      return (
+        <StyledSalaGrid aria-busy="true" aria-label={t('dashboard:centros.sala.loading')}>
+          {[0, 1, 2].map((i) => (
+            <Skeleton key={i} variant="rectangular" height="150px" />
+          ))}
+        </StyledSalaGrid>
+      );
+    }
+    if (salas.length === 0 && !canEdit) {
       return (
         <Empty
           preset="no-data"
@@ -221,183 +219,134 @@ export const DetailPanel = ({
           description={t('dashboard:centros.sala.emptyDescription')}
         />
       );
-    if (salaViewMode === 'list')
+    }
+    if (salaViewMode === 'list') {
       return (
-        <>
-          <Table
-            data={salaTableData}
-            columns={salaColumns}
-            rowKey="key"
-            size="sm"
-            loading={isLoading}
-            emptyText={t('dashboard:centros.sala.list.emptyText')}
-          />
-          {canEdit && salas.length > 0 && (
-            <div style={{ marginTop: '16px' }}>
-              <AddSalaCard onClick={onAddSala} />
-            </div>
-          )}
-          {canEdit && salas.length === 0 && <AddSalaCard onClick={onAddSala} />}
-        </>
+        <SalaListView
+          salas={salas}
+          salaSlots={salaSlots}
+          centroNombre={centro.nombre}
+          canManage={canEdit}
+          isMobile={isMobile}
+          onAddSala={addSala}
+          {...salaActions}
+        />
       );
+    }
+    if (salaViewMode === 'schedule') {
+      return (
+        <SalaScheduleView
+          salas={salas}
+          salaSlots={salaSlots}
+          now={now}
+          isMobile={isMobile}
+          onAddSala={addSala}
+        />
+      );
+    }
     return (
       <StyledSalaGrid>
         {salas.map((sala, idx) => {
-          const colorVariant = (idx % 5) as 0 | 1 | 2 | 3 | 4;
-          const occupancy = salaOccupancy.get(sala.id);
-          const status = deriveSalaStatus(sala, occupancy?.hasActiveCita ?? false);
-          const slotsUsed = occupancy?.slotsUsed ?? 0;
+          const slots = salaSlots.get(sala.id);
           return (
             <SalaCard
               key={sala.id}
               sala={sala}
-              status={status}
-              slotsUsed={slotsUsed}
-              colorVariant={colorVariant}
-              index={idx}
+              code={salaCode(idx)}
+              status={deriveSalaStatus(sala.activa, slots)}
+              slots={slots}
               canManage={canEdit}
-              onClick={
-                canEdit
-                  ? () => {
-                      onEditSala(sala);
-                    }
-                  : undefined
-              }
-              onEditSala={onEditSala}
-              onToggleSala={handleToggleSala}
-              onDeleteSala={handleDeleteSala}
+              {...salaActions}
             />
           );
         })}
-        {canEdit && <AddSalaCard onClick={onAddSala} />}
+        {addSala !== null && <AddSalaCard onClick={addSala} />}
       </StyledSalaGrid>
     );
   })();
 
   return (
-    <>
-      <StyledDetailPanel>
-        <StyledDetailCard>
-          <StyledDetailCardTop>
-            <StyledDetailCardLeft>
-              <StyledDetailImagePlaceholder aria-hidden="true">
-                <StyledDetailImageLogo src={centroLogoSrc} alt="" />
-              </StyledDetailImagePlaceholder>
-
-              <StyledDetailInfoBlock>
-                <StyledDetailEyebrow>
-                  {t('dashboard:centros.detail.eyebrow', { year })}
-                </StyledDetailEyebrow>
-                <StyledDetailH2>
-                  {t('dashboard:centros.detail.namePrefix')}{' '}
-                  <StyledDetailTitleAccent>
-                    {centro.ciudad || centro.nombre}
-                  </StyledDetailTitleAccent>
-                </StyledDetailH2>
-
-                <StyledDetailInfoRow>
-                  <StyledDetailInfoIcon>
-                    <IcoPin />
-                  </StyledDetailInfoIcon>
-                  <StyledDetailInfoText>
-                    {centro.direccion || '—'}
-                    {centro.ciudad && ` · ${centro.ciudad}`}
-                  </StyledDetailInfoText>
-                </StyledDetailInfoRow>
-
-                <StyledDetailInfoRow>
-                  <StyledDetailInfoIcon>
-                    <IcoClock />
-                  </StyledDetailInfoIcon>
-                  <StyledDetailInfoText>
-                    {t('dashboard:centros.detail.schedule')}
-                  </StyledDetailInfoText>
-                  {centro.activo && (
-                    <StyledOpenNowPill>• {t('dashboard:centros.detail.openNow')}</StyledOpenNowPill>
-                  )}
-                </StyledDetailInfoRow>
-
-                {(centro.telefono ?? null) !== null && (
-                  <StyledDetailInfoRow>
-                    <StyledDetailInfoIcon>
-                      <IcoPhone />
-                    </StyledDetailInfoIcon>
-                    <StyledDetailInfoText>{centro.telefono}</StyledDetailInfoText>
-                  </StyledDetailInfoRow>
-                )}
-              </StyledDetailInfoBlock>
-            </StyledDetailCardLeft>
-
-            {canEdit && (
-              <StyledDetailActionRow>
-                <Button
-                  variant="solid"
-                  color="primary"
-                  size="sm"
-                  type="button"
-                  onClick={onEditCentro}
-                  iconStart={<IcoPencilEdit />}
-                  aria-label={t('dashboard:centros.detail.editButtonAriaLabel', {
-                    nombre: centro.nombre,
-                  })}
-                >
-                  {t('dashboard:centros.actions.editar')}
-                </Button>
-              </StyledDetailActionRow>
-            )}
-          </StyledDetailCardTop>
-
-          <StyledDetailKPIRow $cellCount={kpiCells.length}>
-            {kpiCells.map((cell) => (
-              <StyledDetailKPICell key={cell.key}>
-                <StyledDetailKPILabel>{cell.label}</StyledDetailKPILabel>
-                <StyledDetailKPIValue>{isLoading ? '–' : cell.value}</StyledDetailKPIValue>
-              </StyledDetailKPICell>
-            ))}
-          </StyledDetailKPIRow>
-        </StyledDetailCard>
-
-        <StyledSalasSection>
-          <StyledSalasSectionHeader>
-            <StyledSalasSectionLeft>
-              <StyledSalasSectionTitle>
-                {t('dashboard:centros.sala.sectionTitlePrefix')}{' '}
-                <StyledSalasTitleAccent>
-                  {t('dashboard:centros.sala.sectionTitleAccent')}
-                </StyledSalasTitleAccent>
-              </StyledSalasSectionTitle>
-              <StyledSalasSectionSubtitle>
-                {t('dashboard:centros.sala.sectionSubtitle')}
-              </StyledSalasSectionSubtitle>
-            </StyledSalasSectionLeft>
-            <SalaViewToggle value={salaViewMode} onChange={onSalaViewModeChange} />
-          </StyledSalasSectionHeader>
-          {salaContent}
-        </StyledSalasSection>
-      </StyledDetailPanel>
-
-      <DeleteGuardDialog
-        open={deletion.guardOpen}
-        onClose={deletion.closeGuard}
-        entityName={guardSalaName}
-        activeCitasCount={deletion.guardCount}
-        message={t('dashboard:salas.guard.description', { count: deletion.guardCount })}
+    <StyledDetailPanel>
+      <CentroBanner
+        centro={centro}
+        isFounding={isFounding}
+        isOpenNow={isOpenNow}
+        canEdit={canEdit}
+        onVerAgenda={onVerAgenda}
+        onEditCentro={onEditCentro}
       />
 
-      <Dialog
+      <StyledMiniKpis
+        $count={kpiCells.length}
+        aria-label={t('dashboard:centros.detail.kpi.ariaLabel')}
+      >
+        {kpiCells.map((cell) => (
+          <StyledMiniKpiCell key={cell.key}>
+            <StyledMiniKpiIcon aria-hidden="true">{cell.icon}</StyledMiniKpiIcon>
+            <StyledMiniKpiText>
+              <StyledMiniKpiLabel>{cell.label}</StyledMiniKpiLabel>
+              <StyledMiniKpiValue>
+                {isLoading ? <Skeleton variant="text" width="48px" height="24px" /> : cell.value}
+              </StyledMiniKpiValue>
+            </StyledMiniKpiText>
+          </StyledMiniKpiCell>
+        ))}
+      </StyledMiniKpis>
+
+      <StyledSalasSection aria-labelledby="centro-salas-title">
+        <StyledSalasHeader>
+          <StyledSalasHeading>
+            <StyledSalasTitle id="centro-salas-title">
+              {t('dashboard:centros.sala.sectionTitle')}
+            </StyledSalasTitle>
+            <StyledSalasSubtitle>
+              {t('dashboard:centros.sala.sectionSubtitle', { minutes: CENTRO_SLOT_MINUTES })}
+            </StyledSalasSubtitle>
+          </StyledSalasHeading>
+          <StyledLegend aria-label={t('dashboard:centros.sala.legend.ariaLabel')}>
+            {SLOT_STATES.map((state) => (
+              <StyledLegendItem key={state}>
+                <StyledLegendSwatch $state={state} aria-hidden="true" />
+                {t(`dashboard:centros.sala.legend.${LEGEND_KEY[state]}`)}
+              </StyledLegendItem>
+            ))}
+          </StyledLegend>
+          <SalaViewToggle value={salaViewMode} onChange={onSalaViewModeChange} />
+        </StyledSalasHeader>
+        {salaContent}
+      </StyledSalasSection>
+
+      <EntityDeleteConfirmDialog
         open={deletion.confirmOpen}
-        onClose={deletion.cancelConfirm}
-        type="error"
-        showCancel
-        title={t('dashboard:centros.sala.deleteDialog.title')}
-        message={t('dashboard:centros.sala.deleteDialog.message', { nombre: confirmSalaName })}
-        confirmText={t('dashboard:centros.sala.deleteDialog.confirm')}
-        cancelText={t('dashboard:centros.sala.deleteDialog.cancel')}
-        loading={deletion.isDeleting}
+        title={t('dashboard:salas.deleteDialog.title')}
+        message={
+          deleteSalaName !== ''
+            ? t('dashboard:salas.deleteDialog.messageNamed', { nombre: deleteSalaName })
+            : t('dashboard:salas.deleteDialog.message')
+        }
+        cancelLabel={t('dashboard:salas.deleteDialog.cancel')}
+        confirmLabel={t('dashboard:salas.deleteDialog.confirm')}
+        confirmingLabel={t('dashboard:salas.deleteDialog.confirming')}
+        isDeleting={deletion.isDeleting}
+        onCancel={deletion.cancelConfirm}
         onConfirm={() => {
           void handleConfirmDeleteSala();
         }}
       />
-    </>
+      <EntityDeleteBlockedDialog
+        open={deletion.guardOpen}
+        title={t('dashboard:salas.guard.title')}
+        message={
+          deleteSalaName !== ''
+            ? t('dashboard:salas.guard.messageNamed', {
+                nombre: deleteSalaName,
+                count: deletion.guardCount,
+              })
+            : t('dashboard:salas.guard.description', { count: deletion.guardCount })
+        }
+        okLabel={t('dashboard:salas.guard.ok')}
+        onClose={deletion.closeGuard}
+      />
+    </StyledDetailPanel>
   );
 };

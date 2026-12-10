@@ -1,16 +1,50 @@
+/**
+ * CentroCheckboxList.styles — redesign Fase 5 «Terapeutas» (`modal-terapeuta.png`).
+ *
+ * Section head (uppercase label + «N de M» counter), one bordered card per
+ * centro (two columns ≥ md, stacked below), help text under the cards.
+ * Theme tokens only; `brand` has no dark variant → gated on `theme.isDark`
+ * (dark borders use `neutral.medium`: `neutral.light` vanishes on the surface).
+ */
 import styled, { keyframes } from 'styled-components';
+import type { DefaultTheme } from 'styled-components';
+
+const cardBorder = (theme: DefaultTheme): string =>
+  theme.isDark ? theme.border.color.neutral.medium : theme.color.brand.gold.border;
+
+const cardBorderChecked = (theme: DefaultTheme): string =>
+  theme.isDark ? theme.color.brand.gold[400] : theme.color.brand.ink[900];
 
 export const StyledCentroCheckboxList = styled.div`
   display: flex;
   flex-direction: column;
   gap: ${({ theme }) => theme.spacing.xs};
+  min-width: 0;
+`;
+
+export const StyledListHead = styled.div`
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: ${({ theme }) => theme.spacing.sm};
 `;
 
 export const StyledListLabel = styled.span`
   font-family: ${({ theme }) => theme.typography.font.body};
-  font-size: ${({ theme }) => theme.typography.size.sm};
-  font-weight: ${({ theme }) => theme.typography.weight.medium};
-  color: ${({ theme }) => theme.color.text.primary};
+  font-size: ${({ theme }) => theme.typography.size['2xs']};
+  font-weight: ${({ theme }) => theme.typography.weight.bold};
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: ${({ theme }) =>
+    theme.isDark ? theme.color.intent.success : theme.color.brand.jungle[700]};
+`;
+
+export const StyledCount = styled.span`
+  font-family: ${({ theme }) => theme.typography.font.body};
+  font-size: ${({ theme }) => theme.typography.size.xs};
+  font-variant-numeric: tabular-nums;
+  color: ${({ theme }) =>
+    theme.isDark ? theme.color.brand.gold[300] : theme.color.brand.gold[700]};
 `;
 
 export const StyledHelpText = styled.span`
@@ -19,8 +53,43 @@ export const StyledHelpText = styled.span`
   color: ${({ theme }) => theme.color.text.muted};
 `;
 
-// Row that pairs a centro's checkbox (left) with its "principal" radio (right).
-export const StyledCentroRow = styled.div`
+export const StyledScrollBox = styled.div`
+  min-width: 0;
+`;
+
+export const StyledGrid = styled.div`
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: ${({ theme }) => theme.spacing.sm};
+
+  @media (min-width: ${({ theme }) => theme.breakpoint.md}) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: ${({ theme }) => theme.spacing.md};
+  }
+`;
+
+/** One centro: checkbox row on top, «Centro principal» radio below. */
+export const StyledCentroCard = styled.div<{ readonly $checked: boolean }>`
+  display: flex;
+  flex-direction: column;
+  gap: ${({ theme }) => theme.spacing.xs};
+  min-width: 0;
+  padding: ${({ theme }) => theme.spacing.sm} ${({ theme }) => theme.spacing.md};
+  border: ${({ theme }) => theme.border.width.xs} ${({ theme }) => theme.border.style.solid}
+    ${({ theme, $checked }) => ($checked ? cardBorderChecked(theme) : cardBorder(theme))};
+  border-radius: ${({ theme }) => theme.border.radius.md};
+  /* Inset ring thickens the selected border without shifting the layout. */
+  box-shadow: ${({ theme, $checked }) =>
+    $checked ? `inset 0 0 0 ${theme.border.width.xs} ${cardBorderChecked(theme)}` : 'none'};
+  background: ${({ theme, $checked }) =>
+    $checked
+      ? theme.isDark
+        ? theme.color.background.elevated
+        : theme.color.brand.gold[50]
+      : 'transparent'};
+`;
+
+export const StyledCentroCardTop = styled.div`
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -28,32 +97,29 @@ export const StyledCentroRow = styled.div`
   min-width: 0;
 `;
 
-// Trailing "Principal" radio slot — dims itself when the centro is unchecked.
-export const StyledPrincipalSlot = styled.div<{ readonly $disabled: boolean }>`
+export const StyledPrincipalBadge = styled.span`
   flex-shrink: 0;
+  padding: ${({ theme }) => theme.spacing.xxs} ${({ theme }) => theme.spacing.sm};
+  border-radius: ${({ theme }) => theme.border.radius.full};
+  background: ${({ theme }) =>
+    theme.isDark ? theme.color.brand.gold.bgHero : theme.color.brand.gold[100]};
+  color: ${({ theme }) =>
+    theme.isDark ? theme.color.brand.gold[300] : theme.color.brand.gold[700]};
+  font-family: ${({ theme }) => theme.typography.font.body};
+  font-size: ${({ theme }) => theme.typography.size['2xs']};
+  font-weight: ${({ theme }) => theme.typography.weight.semibold};
+`;
+
+// «Centro principal» radio slot — dims itself when the centro is unchecked.
+export const StyledPrincipalSlot = styled.div<{ readonly $disabled: boolean }>`
   display: flex;
   align-items: center;
-  opacity: ${({ $disabled }) => ($disabled ? 0.4 : 1)};
+  opacity: ${({ $disabled }) => ($disabled ? 0.5 : 1)};
   transition: opacity ${({ theme }) => theme.transition.duration.fast}
     ${({ theme }) => theme.transition.timing.ease};
-`;
 
-export const StyledScrollBox = styled.div`
-  max-height: 160px;
-  overflow-y: auto;
-  border: 1px solid ${({ theme }) => theme.border.color.neutral.light};
-  border-radius: ${({ theme }) => theme.border.radius.md};
-  padding: ${({ theme }) => theme.spacing.xs};
-  scrollbar-width: thin;
-`;
-
-export const StyledGrid = styled.div`
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: ${({ theme }) => theme.spacing.xs};
-
-  @media (min-width: 640px) {
-    grid-template-columns: 1fr 1fr;
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
   }
 `;
 
@@ -73,8 +139,12 @@ const shimmer = keyframes`
 `;
 
 export const StyledSkeletonRow = styled.div`
-  height: 28px;
-  border-radius: ${({ theme }) => theme.border.radius.sm};
+  height: ${({ theme }) => theme.spacing['3xl']};
+  border-radius: ${({ theme }) => theme.border.radius.md};
   background: ${({ theme }) => theme.color.background.neutral};
   animation: ${shimmer} 1.4s ease-in-out infinite;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
 `;

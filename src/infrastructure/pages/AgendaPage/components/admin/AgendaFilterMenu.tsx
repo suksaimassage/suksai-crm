@@ -1,31 +1,40 @@
 /**
- * AgendaFilterMenu — generic filter chip + Popover menu (Designer §1.3, §3.5).
+ * AgendaFilterMenu — generic filter chip + Popover menu (redesign Fase 2,
+ * `menus-filtros.png`).
  *
  * One reusable composition for all four filter chips (Centro / Terapeutas /
  * Servicio / Estado). The chip trigger shows the SELECTED VALUE
- * ("Estado · Confirmada", "Terapeutas · 4 activos"), not a bare label — so the
+ * ("Estado · Confirmada", "Terapeutas · 2 activos"), not a bare label — so the
  * active state is conveyed by the text itself, not colour alone (WCAG 1.4.1).
  *
- *  - `mode="single"` → Radio options (Centro / Servicio / Estado).
- *  - `mode="multi"`  → Checkbox options (Terapeutas), value summary = count.
- * Estado options render a coloured dot. A "Limpiar" footer resets to default.
+ *  - `mode="single"` → Radio options.
+ *  - `mode="multi"`  → Checkbox options; footer shows "N de M seleccionados".
+ * Each option may carry an estado dot, therapist initials and a right-aligned
+ * meta (e.g. "2 citas"), all optional. Selections apply immediately (no
+ * "Aplicar" in the desktop menus — the board's mobile sheet owns that step);
+ * "Limpiar" resets to the default.
  *
- * Page-local feature composition (Popover + Radio/Checkbox primitives).
+ * Public API unchanged; `meta`, `initials` (option) and `footerNote` (menu) are
+ * additive and optional.
  */
 
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Popover, PopoverHeader, PopoverBody } from '@infra/components/ui/common/Popover';
+import { Popover, PopoverBody } from '@infra/components/ui/common/Popover';
 import { Radio } from '@infra/components/ui/common/Radio';
 import { Checkbox } from '@infra/components/ui/common/Checkbox';
 import type { TEstadoCita } from '@domain/types';
 import {
   StyledFilterChip,
   StyledChipValue,
+  StyledMenuTitle,
   StyledMenuList,
   StyledMenuOption,
   StyledOptionDot,
+  StyledOptionInitials,
+  StyledOptionMeta,
   StyledMenuFooter,
+  StyledMenuFooterNote,
   StyledClearButton,
   StyledMenuEmpty,
 } from './AgendaFilterMenu.styles';
@@ -35,6 +44,10 @@ export interface IAgendaFilterOption {
   readonly label: string;
   /** Estado options render a coloured dot keyed by this. */
   readonly estado?: TEstadoCita;
+  /** Optional initials avatar (therapist options). */
+  readonly initials?: string;
+  /** Optional right-aligned, pre-formatted counter (e.g. "2 citas", "3 terapeutas"). */
+  readonly meta?: string;
 }
 
 interface IAgendaFilterMenuBaseProps {
@@ -44,6 +57,8 @@ interface IAgendaFilterMenuBaseProps {
   readonly isLoading?: boolean;
   /** Optional leading icon for the chip. */
   readonly icon?: React.ReactNode;
+  /** Optional footer note (single mode), e.g. "Siempre hay un centro". */
+  readonly footerNote?: string;
 }
 
 interface IAgendaFilterMenuSingleProps extends IAgendaFilterMenuBaseProps {
@@ -69,8 +84,9 @@ const Chevron = () => (
 export const AgendaFilterMenu = (props: TAgendaFilterMenuProps): React.ReactElement => {
   const { t } = useTranslation('agenda');
   const [open, setOpen] = useState(false);
+  const titleId = useId();
 
-  const { label, title, options, isLoading = false, icon } = props;
+  const { label, title, options, isLoading = false, icon, footerNote } = props;
 
   const isActive = props.mode === 'single' ? props.value !== null : props.value.length > 0;
 
@@ -89,6 +105,11 @@ export const AgendaFilterMenu = (props: TAgendaFilterMenuProps): React.ReactElem
     valueSummary = t('filterMenu.terapeutasCount', { n: props.value.length });
   }
 
+  const footerText =
+    props.mode === 'multi'
+      ? t('filterMenu.selectedCount', { n: props.value.length, total: options.length })
+      : footerNote;
+
   const handleClear = () => {
     if (props.mode === 'single') props.onChange(null);
     else props.onChange([]);
@@ -102,6 +123,15 @@ export const AgendaFilterMenu = (props: TAgendaFilterMenuProps): React.ReactElem
     props.onChange(next);
   };
 
+  const renderLeading = (opt: IAgendaFilterOption): React.ReactNode => {
+    if (opt.estado !== undefined)
+      return <StyledOptionDot $estado={opt.estado} aria-hidden="true" />;
+    if (opt.initials !== undefined) {
+      return <StyledOptionInitials aria-hidden="true">{opt.initials}</StyledOptionInitials>;
+    }
+    return undefined;
+  };
+
   const renderOptions = (): React.ReactNode => {
     if (isLoading) {
       return <StyledMenuEmpty>{t('filterMenu.loading')}</StyledMenuEmpty>;
@@ -110,7 +140,7 @@ export const AgendaFilterMenu = (props: TAgendaFilterMenuProps): React.ReactElem
       return <StyledMenuEmpty>{t('filterMenu.noOptions')}</StyledMenuEmpty>;
     }
     return (
-      <StyledMenuList role="group" aria-label={title}>
+      <StyledMenuList role="group" aria-labelledby={titleId}>
         {options.map((opt) => {
           const selected =
             props.mode === 'single' ? props.value === opt.value : props.value.includes(opt.value);
@@ -125,11 +155,7 @@ export const AgendaFilterMenu = (props: TAgendaFilterMenuProps): React.ReactElem
                     props.onChange(val);
                   }}
                   label={opt.label}
-                  icon={
-                    opt.estado !== undefined ? (
-                      <StyledOptionDot $estado={opt.estado} aria-hidden="true" />
-                    ) : undefined
-                  }
+                  icon={renderLeading(opt)}
                 />
               ) : (
                 <Checkbox
@@ -138,8 +164,10 @@ export const AgendaFilterMenu = (props: TAgendaFilterMenuProps): React.ReactElem
                     toggleMulti(opt.value);
                   }}
                   label={opt.label}
+                  icon={renderLeading(opt)}
                 />
               )}
+              {opt.meta !== undefined && <StyledOptionMeta>{opt.meta}</StyledOptionMeta>}
             </StyledMenuOption>
           );
         })}
@@ -153,20 +181,19 @@ export const AgendaFilterMenu = (props: TAgendaFilterMenuProps): React.ReactElem
       onOpenChange={setOpen}
       placement="bottom-start"
       arrow={false}
-      width={props.mode === 'multi' ? 260 : 240}
+      width={props.mode === 'multi' ? 300 : 280}
       maxWidth="calc(100vw - 32px)"
       content={
-        <>
-          <PopoverHeader title={title} />
-          <PopoverBody padding="sm">
-            {renderOptions()}
-            <StyledMenuFooter>
-              <StyledClearButton type="button" onClick={handleClear}>
-                {t('filterMenu.clear')}
-              </StyledClearButton>
-            </StyledMenuFooter>
-          </PopoverBody>
-        </>
+        <PopoverBody padding="sm">
+          <StyledMenuTitle id={titleId}>{title}</StyledMenuTitle>
+          {renderOptions()}
+          <StyledMenuFooter>
+            <StyledMenuFooterNote>{footerText}</StyledMenuFooterNote>
+            <StyledClearButton type="button" onClick={handleClear}>
+              {t('filterMenu.clear')}
+            </StyledClearButton>
+          </StyledMenuFooter>
+        </PopoverBody>
       }
     >
       <StyledFilterChip

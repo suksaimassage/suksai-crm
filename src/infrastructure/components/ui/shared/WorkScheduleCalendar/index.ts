@@ -6,6 +6,8 @@
 export { WorkScheduleCalendar } from './WorkScheduleCalendar';
 export type {
   Employee,
+  EmployeeTone,
+  TShiftWriteOutcome,
   Shift,
   ShiftColor,
   ShiftDraft,
@@ -14,4 +16,4 @@ export type {
   VisibleHourRange,
   WorkScheduleCalendarProps,
 } from './WorkScheduleCalendar.types';
-export { DENSITY_CONFIG } from './WorkScheduleCalendar.utils';
+export { DENSITY_CONFIG, toneForIndex } from './WorkScheduleCalendar.utils';

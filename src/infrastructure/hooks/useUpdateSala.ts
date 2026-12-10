@@ -12,6 +12,8 @@ export function useUpdateSala(centroId: TCentroId) {
     mutationFn: ({ id, dto }: { id: TSalaId; dto: IUpdateSalaDTO }) => adapter.update(id, dto),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['centro-detail', centroId, 'salas'] });
+      // Network totals of the Centros page (salas, mantenimiento, suite pareja).
+      void qc.invalidateQueries({ queryKey: ['centros-page', 'salas'] });
     },
   });
 }

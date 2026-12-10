@@ -1,99 +1,262 @@
 {
   "page": {
     "eyebrow": "CARTA DE MASAJES",
-    "title": "Masajes &",
-    "titleAccent": "servicios.",
+    "title": "Masajes & servicios.",
     "description": "El catálogo de la casa. Edita duraciones, precios y disponibilidad por estudio.",
     "newBtn": "Nuevo masaje",
-    "comingSoon": "Próximamente"
+    "loading": "Cargando masajes…",
+    "sectionTitle": {
+      "activos": "Masajes activos",
+      "inactivos": "Masajes inactivos",
+      "archivados": "Masajes archivados",
+      "todos": "Todos los masajes"
+    },
+    "view": {
+      "label": "Vista",
+      "cuadricula": "Vista en cuadrícula",
+      "lista": "Vista en lista"
+    },
+    "activeFilters": {
+      "chip": "{{filtro}}: {{valor}}",
+      "estado": "Estado",
+      "categoria": "Categoría",
+      "busqueda": "Búsqueda",
+      "removeAria": "Quitar filtro {{filtro}}",
+      "clear": "Limpiar filtros"
+    },
+    "resultCount_one": "{{count}} masaje encontrado",
+    "resultCount_other": "{{count}} masajes encontrados",
+    "createTile": {
+      "title": "Crear nuevo masaje",
+      "description": "Define duración, precio y materiales."
+    },
+    "complementos": {
+      "title": "Complementos & añadidos.",
+      "subtitle": "Servicios complementarios que se pueden añadir a cualquier cita",
+      "empty": "Ningún complemento coincide con los filtros actuales."
+    },
+    "empty": {
+      "filteredTitle": "Sin masajes con estos filtros",
+      "filteredDescription": "Prueba con otra categoría, centro o duración, o limpia los filtros.",
+      "absoluteTitle": "Sin masajes todavía",
+      "absoluteDescription": "Empieza añadiendo el primer servicio de tu carta."
+    },
+    "error": {
+      "title": "No se pudo cargar la carta",
+      "description": "Comprueba tu conexión o inténtalo de nuevo.",
+      "retry": "Reintentar"
+    },
+    "toast": {
+      "desactivado": "«{{nombre}}» desactivado",
+      "activado": "«{{nombre}}» activado",
+      "restaurado": "«{{nombre}}» restaurado en la carta",
+      "error": "No se pudo cambiar el estado del masaje"
+    }
   },
   "kpi": {
+    "groupLabel": "Indicadores de la carta",
     "activos": "Masajes activos",
+    "activosSub": "{{activos}} de {{total}} en la carta",
     "precioMedio": "Precio medio",
+    "precioRango": "de {{min}} a {{max}}",
     "categorias": "Categorías",
     "reservasMes": "Reservas / mes",
-    "ndLabel": "N/D",
-    "ndDescription": "Disponible en próxima versión"
+    "reservasSub": "este mes",
+    "empty": "—"
   },
-  "tabs": {
-    "activos": "Activos",
-    "inactivos": "Inactivos",
-    "archivados": "Archivados",
-    "todos": "Todos",
-    "ariaLabel": "Filtrar por estado"
-  },
-  "search": {
-    "placeholder": "Buscar masaje, categoría...",
-    "ariaLabel": "Buscar en masajes",
-    "resultsAnnouncement": "{{count}} masajes encontrados"
-  },
-  "chips": {
+  "filters": {
+    "label": "Filtros de la carta",
     "centro": "Centro",
+    "centroAria": "Filtrar por centro",
+    "centroDesconocido": "Centro no disponible",
     "duracion": "Duración",
-    "mas": "Más"
+    "duracionAria": "Filtrar por duración",
+    "duracionOpciones": {
+      "hasta45": "Hasta 45 min",
+      "hasta60": "46–60 min",
+      "hasta90": "61–90 min",
+      "mas90": "Más de 90 min"
+    },
+    "ordenAria": "Ordenar por",
+    "orden": {
+      "nombre": "Nombre",
+      "precio": "Precio",
+      "duracion": "Duración"
+    },
+    "tabsAria": "Filtrar por estado",
+    "tabs": {
+      "activos": "Activos",
+      "inactivos": "Inactivos",
+      "archivados": "Archivados",
+      "todos": "Todos"
+    },
+    "countAria_one": "{{count}} masaje",
+    "countAria_other": "{{count}} masajes",
+    "searchPlaceholder": "Buscar masaje, categoría…",
+    "searchAria": "Buscar masaje o categoría"
   },
   "rail": {
     "title": "Categorías de la carta",
     "all": "Todos los masajes",
-    "allSub": "Carta completa",
-    "serviciosCount": "{{count}} servicio",
-    "serviciosCount_plural": "{{count}} servicios",
-    "ariaLabel": "Filtrar por categoría",
     "summary": {
       "title": "Resumen",
       "total": "Total servicios",
-      "precioMedio": "Precio medio"
+      "precioMedio": "Precio medio",
+      "rango": "Rango de precios",
+      "rangoValue": "{{min}} – {{max}}",
+      "duracionMedia": "Duración media"
     }
   },
-  "grid": {
-    "ariaLabel": "Cuadrícula de masajes",
-    "sectionTitle": "Masajes activos",
-    "addNew": "Crear nuevo masaje",
-    "addNewDesc": "Define duración, precio y materiales.",
-    "orderBy": "Ordenado por nombre",
-    "comingSoonContent": "Esta vista estará disponible próximamente"
-  },
   "card": {
-    "activo": "Activo",
-    "inactivo": "Inactivo",
-    "archivado": "Archivado",
+    "estado": {
+      "activo": "Activo",
+      "inactivo": "Inactivo",
+      "archivado": "Archivado"
+    },
     "bono": "Bono",
-    "descuento": "{{pct}}% dto",
-    "editAriaLabel": "Editar {{nombre}}",
-    "codePrefix": "SVC"
-  },
-  "complementos": {
-    "title": "Complementos &",
-    "titleAccent": "añadidos.",
-    "subtitle": "Servicios complementarios que se pueden añadir a cualquier cita"
-  },
-  "empty": {
-    "noData": "Sin masajes todavía",
-    "noDataDesc": "Empieza añadiendo el primer servicio de tu carta.",
-    "noResults": "Sin resultados para \"{{query}}\"",
-    "noResultsDesc": "Prueba con otro término.",
-    "error": "No se pudo cargar la carta",
-    "errorDesc": "Comprueba tu conexión o intenta de nuevo.",
-    "retry": "Reintentar",
-    "comingSoonTitle": "Esta vista llegará pronto",
-    "comingSoonDesc": "Estamos trabajando en ello."
+    "descuento": "−{{pct}} %",
+    "minutos": "{{min}} min",
+    "disponibleEn_one": "Disponible en {{count}} centro",
+    "disponibleEn_other": "Disponible en {{count}} centros",
+    "sinCentros": "Sin centros asignados",
+    "sinCategoria": "Sin categoría",
+    "editar": "Editar",
+    "editAria": "Editar {{nombre}}",
+    "precioAntes": "Precio sin descuento:",
+    "precioAhora": "Precio final:",
+    "menu": {
+      "aria": "Más acciones para {{nombre}}",
+      "editar": "Editar",
+      "desactivar": "Desactivar",
+      "activar": "Activar",
+      "restaurar": "Restaurar",
+      "eliminar": "Eliminar"
+    }
   },
   "modal": {
     "create": {
-      "title": "Nuevo servicio"
+      "title": "Nuevo servicio",
+      "eyebrow": "Carta de masajes"
     },
     "edit": {
       "title": "Editar servicio"
     },
+    "subtitle": "Define duración, precio y disponibilidad.",
     "submit": {
       "create": "Crear servicio",
       "edit": "Guardar cambios"
     },
     "cancel": "Cancelar",
+    "close": "Cerrar",
+    "required": "obligatorio",
+    "optional": "opcional",
+    "requiredNote": "Campos obligatorios",
+    "unsaved": "Cambios sin guardar",
+    "genericError": "No se pudo guardar el servicio. Inténtalo de nuevo.",
+    "missingData": "No se encontraron los datos de este servicio. Cierra y vuelve a abrirlo.",
+    "errorSummary_one": "Revisa {{count}} campo antes de guardar: {{fields}}",
+    "errorSummary_other": "Revisa {{count}} campos antes de guardar: {{fields}}",
     "delete": {
-      "label": "Eliminar servicio",
-      "entityLabel": "este servicio"
+      "label": "Eliminar servicio"
+    },
+    "sections": {
+      "datos": "Datos del servicio",
+      "opciones": "Opciones",
+      "centros": "Disponible en centros",
+      "preview": "Vista previa",
+      "summary": "Resumen"
+    },
+    "fields": {
+      "descripcion": "Descripción",
+      "descripcionPlaceholder": "Qué incluye, técnica, para quién es…",
+      "precioFinal": "Precio final",
+      "duracionChips": "Duraciones habituales",
+      "duracionChip": "{{min}} minutos",
+      "minUnit": "min",
+      "sesionesDecrease": "Quitar una sesión",
+      "sesionesIncrease": "Añadir una sesión"
+    },
+    "precioFinal": {
+      "empty": "—",
+      "discountDetail": "{{base}} − {{pct}} %"
+    },
+    "centros": {
+      "count": "{{selected}} de {{total}}",
+      "selectAll": "Seleccionar todos",
+      "clearAll": "Quitar todos",
+      "loading": "Cargando centros…",
+      "empty": "No hay centros activos.",
+      "error": "No se pudieron cargar los centros."
+    },
+    "categorias": {
+      "loading": "Cargando categorías…",
+      "error": "No se pudieron cargar las categorías."
+    },
+    "preview": {
+      "codeNew": "SVC · nuevo",
+      "sinCategoria": "Sin categoría",
+      "nombrePlaceholder": "Nombre del servicio",
+      "duracion": "{{min}} min",
+      "bono": "Bono",
+      "centros_one": "Disponible en {{count}} centro",
+      "centros_other": "Disponible en {{count}} centros",
+      "edit": "Editar",
+      "estado": {
+        "activo": "Activo",
+        "inactivo": "Inactivo",
+        "archivado": "Archivado"
+      }
+    },
+    "summary": {
+      "duracion": "Duración",
+      "precioBase": "Precio base",
+      "descuento": "Descuento",
+      "bono": "Bono",
+      "centros": "Centros",
+      "precioFinal": "Precio final",
+      "sinDescuento": "Sin descuento",
+      "descuentoValue": "−{{pct}} %",
+      "no": "No",
+      "sesiones_one": "{{count}} sesión",
+      "sesiones_other": "{{count}} sesiones",
+      "barDuracion": "{{min}} min",
+      "barSinBono": "sin bono",
+      "barSinDescuento": "sin descuento",
+      "barCentros_one": "{{count}} centro",
+      "barCentros_other": "{{count}} centros"
+    },
+    "discard": {
+      "title": "Cambios sin guardar",
+      "message": "Si cierras ahora perderás los cambios de este servicio.",
+      "keep": "Seguir editando",
+      "confirm": "Descartar cambios"
+    },
+    "validation": {
+      "nombreRequired": "El nombre es obligatorio",
+      "nombreMax": "El nombre no puede superar los 120 caracteres",
+      "categoriaRequired": "Selecciona una categoría",
+      "duracionRequired": "La duración es obligatoria",
+      "duracionInvalid": "Introduce la duración en minutos enteros",
+      "duracionRange": "La duración debe estar entre 15 y 480 minutos",
+      "precioRequired": "El precio es obligatorio",
+      "precioInvalid": "Introduce un importe válido (p. ej. 55,00)",
+      "precioMax": "El precio no puede superar 99.999,99 €",
+      "sesionesMin": "Los bonos requieren al menos 2 sesiones",
+      "descuentoRequired": "Indica el porcentaje de descuento",
+      "descuentoRange": "El descuento debe ser un número entero entre 1 y 100",
+      "descripcionMax": "La descripción no puede superar los 500 caracteres"
     }
+  },
+  "archive": {
+    "title": "Eliminar servicio",
+    "question": "¿Seguro que quieres eliminar «{{nombre}}» de la carta?",
+    "questionFallback": "¿Seguro que quieres eliminar este servicio de la carta?",
+    "hint": "Dejará de ofrecerse para nuevas citas. Podrás recuperarlo desde «Archivados».",
+    "summary": "{{code}} · {{min}} min · {{precio}}",
+    "cancel": "Cancelar",
+    "confirm": "Eliminar servicio",
+    "confirming": "Eliminando…",
+    "error": "No se pudo eliminar el servicio. Inténtalo de nuevo."
   },
   "form": {
     "nombre": {
@@ -130,9 +293,5 @@
     "created": "Servicio creado con éxito",
     "updated": "Servicio actualizado",
     "deleted": "Servicio eliminado"
-  },
-  "loading": {
-    "kpis": "Cargando KPIs…",
-    "services": "Cargando servicios…"
   }
 }

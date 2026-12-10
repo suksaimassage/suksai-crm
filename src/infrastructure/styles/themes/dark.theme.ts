@@ -8,17 +8,26 @@
  * SRP: compose dark-mode token overrides → export darkTheme. Nothing else.
  *
  * Dark mode strategy:
- *   - neutral palette  → neutralDark scale (deep teal)
+ *   - neutral palette  → neutralDark scale (deep petrol #002C36, hue 217)
  *   - Backgrounds flip → neutralDark surfaces
- *   - Text flips       → neutralWarm
- *   - Brand accents    → unchanged
+ *   - Text flips       → near-white petrol tints
+ *   - Brand accents    → unchanged, except shell header (shellDark) and ink (inkDark)
  *   - Intent colors    → one stop lighter for dark surface contrast
- *   - Shadows          → opacity × 0.70, near-black teal base
+ *   - Shadows          → opacity × 0.70, near-black petrol base
  */
 
 import { theme, type TTheme } from '@infra/styles/themes/light.theme';
 import { borderColorNeutralDark } from './tokens/border';
-import { backgroundDark, intentDark, overlayDark, scrollbarDark, textDark } from './tokens/color';
+import {
+  backgroundDark,
+  goldDark,
+  inkDark,
+  intentDark,
+  overlayDark,
+  scrollbarDark,
+  shellDark,
+  textDark,
+} from './tokens/color';
 import { neutralDark } from './tokens/colors';
 import { elevationDark, shadowInnerDark, shadowOuterDark } from './tokens/effect';
 
@@ -33,6 +42,8 @@ export const darkTheme: TTheme = {
     intent: intentDark,
     overlay: overlayDark,
     scrollbar: scrollbarDark,
+    // Shell header, ink and the gold washes follow the petrol dark family.
+    brand: { ...theme.color.brand, shell: shellDark, ink: inkDark, gold: goldDark },
   },
   border: {
     ...theme.border,

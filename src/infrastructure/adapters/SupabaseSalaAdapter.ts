@@ -26,7 +26,13 @@ export class SupabaseSalaAdapter implements ISalaRepositoryPort {
   }
 
   async findByCentro(centroId: TCentroId): Promise<readonly ISala[]> {
-    const result = await supabase.from('salas').select(SELECT_SALA).eq('centro_id', centroId);
+    // Creation order: without ORDER BY Postgres returns updated rows last, which
+    // reshuffled the positional «SA · 0N» codes after every edit.
+    const result = await supabase
+      .from('salas')
+      .select(SELECT_SALA)
+      .eq('centro_id', centroId)
+      .order('id', { ascending: true });
     if (!result.success) throw new Error(result.error.message);
     return (result.data as ISalasRow[]).map((r) => this.#toModel(r));
   }
@@ -36,7 +42,8 @@ export class SupabaseSalaAdapter implements ISalaRepositoryPort {
       .from('salas')
       .select(SELECT_SALA)
       .eq('centro_id', centroId)
-      .eq('activa', true);
+      .eq('activa', true)
+      .order('id', { ascending: true });
     if (!result.success) throw new Error(result.error.message);
     return (result.data as ISalasRow[]).map((r) => this.#toModel(r));
   }

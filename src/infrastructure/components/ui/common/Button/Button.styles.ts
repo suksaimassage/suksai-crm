@@ -265,30 +265,36 @@ export const StyledButton = styled.button<IStyledButtonProps>`
      En desktop se incrementan levemente.
      ---------------------------------------- */
   @media (min-width: ${({ theme }) => theme.breakpoint.md}) {
-    ${({ $size, $shape }) => {
+    ${({ $size, $shape, $iconOnly }) => {
+      /*
+       * The fixed square width only applies to ICON-ONLY round buttons. Applied
+       * to a pill/circle button WITH text it collapsed it to a 26–60px circle
+       * and the label overflowed (desktop only — this block is ≥ md).
+       */
+      const squareWidth = $iconOnly ? getShapeSizeIconOnly($size, $shape) : css``;
       const desktopSizes: Record<string, ReturnType<typeof css>> = {
         xs: css`
-          ${getShapeSizeIconOnly($size, $shape)}
+          ${squareWidth}
           height: 26px;
           font-size: 13px;
         `,
         sm: css`
-          ${getShapeSizeIconOnly($size, $shape)}
+          ${squareWidth}
           height: 36px;
           font-size: 15px;
         `,
         md: css`
-          ${getShapeSizeIconOnly($size, $shape)}
+          ${squareWidth}
           height: 44px;
           font-size: 17px;
         `,
         lg: css`
-          ${getShapeSizeIconOnly($size, $shape)}
+          ${squareWidth}
           height: 52px;
           font-size: 19px;
         `,
         xl: css`
-          ${getShapeSizeIconOnly($size, $shape)}
+          ${squareWidth}
           height: 60px;
           font-size: 21px;
         `,

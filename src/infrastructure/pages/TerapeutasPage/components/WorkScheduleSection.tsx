@@ -14,16 +14,16 @@
  * RECURRENTE READ-ONLY WRITE CONTRACT  (Analyst RESOLVED DECISION §8)
  * ─────────────────────────────────────────────────────────────────────────────
  * The calendar edits `especifico` horarios ONLY. `recurrente` rows render as
- * repeating, read-only shifts (color 'secondary', id prefix 'rec:'). We cannot
- * stop the calendar's foreign Edit modal from opening on a recurrente shift, so
- * the SAVE / DELETE handlers are the enforcement point: they detect the 'rec:'
+ * repeating, read-only shifts (id prefix 'rec:', painted with the therapist's
+ * stable tone). The calendar opens «Editar turno» only for editable shifts, and
+ * the SAVE / DELETE handlers stay the enforcement point: they detect the 'rec:'
  * id and return WITHOUT calling any mutation. A silent rewrite of a recurrente
  * row would corrupt the weekly template for every future week. Creating /
  * managing recurrente templates is out of scope for this surface ([FOLLOW-UP]:
  * a dedicated weekly-template editor).
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useTerapeutas } from '@infra/hooks/useTerapeutas';
 import { useCentroHorarios } from '@infra/hooks/useCentroHorarios';
@@ -31,6 +31,8 @@ import { useCreateHorario } from '@infra/hooks/useCreateHorario';
 import { useUpdateHorario } from '@infra/hooks/useUpdateHorario';
 import { useDeleteHorario } from '@infra/hooks/useDeleteHorario';
 import { useScheduleViewportConfig } from '@infra/hooks/useScheduleViewportConfig';
+import { buildTerapeutaToneMap, primaryRol } from '@infra/utils/terapeutas.directory';
+import type { TTerapeutaTone } from '@infra/utils/terapeutas.directory';
 import { useUserStore } from '@app/stores/useUserStore';
 import { useToast } from '@infra/components/ui/common/Toast';
 import { Spinner } from '@infra/components/ui/common/Spinner';
@@ -43,7 +45,13 @@ import {
 } from '@infra/utils/horarioShiftMapper';
 import { findScheduleConflict, FeaturePermissionService } from '@domain/index';
 import * as S from './WorkScheduleSection.styles';
-import type { Employee, Shift, ShiftDraft } from '@infra/components/ui/shared/WorkScheduleCalendar';
+import type {
+  Employee,
+  EmployeeTone,
+  Shift,
+  ShiftDraft,
+  TShiftWriteOutcome,
+} from '@infra/components/ui/shared/WorkScheduleCalendar';
 import type { TCentroId, TDiaSemana } from '@domain/types';
 import type { IScheduleConflictCandidate } from '@domain/index';
 
@@ -56,7 +64,28 @@ interface IWorkScheduleSectionProps {
    * (WCAG 3.2.2 — no unexpected focus move).
    */
   readonly autoFocus?: boolean;
+  /**
+   * Therapists shown as matrix rows (the page's active filters). Omitted → all.
+   * Pass a referentially stable Set (the calendar memoizes on it).
+   */
+  readonly visibleUsuarioIds?: ReadonlySet<number>;
+  /** Centre name for the «Añadir horario» eyebrow («HORARIOS · <CENTRO>»). */
+  readonly centroNombre?: string;
 }
+
+// Card colour slot → calendar tone (same hue as the directory card/avatar).
+const TONE_TO_CALENDAR: Record<TTerapeutaTone, EmployeeTone> = {
+  gold: 'e',
+  jungle: 'd',
+  clay: 'c',
+  violet: 'f',
+  teal: 'a',
+  lotus: 'b',
+};
+
+// Module-level → referentially stable across renders (memoized calendar views).
+// recurrente occurrences (id prefix 'rec:') are read-only: non-draggable + ↻ cue.
+const isShiftReadOnlyShift = (shift: Shift): boolean => isRecurrenteShiftId(shift.id);
 
 // NOTE [BLOCKING-1]: RoutePermissionService gates the `terapeutas` route to
 // superadmin only, so the recepcionista branch is currently unobservable. The
@@ -81,7 +110,12 @@ function toDateKey(date: Date): string {
   return `${y}-${m}-${d}`;
 }
 
-export const WorkScheduleSection = ({ centroId, autoFocus = false }: IWorkScheduleSectionProps) => {
+export const WorkScheduleSection = ({
+  centroId,
+  autoFocus = false,
+  visibleUsuarioIds,
+  centroNombre,
+}: IWorkScheduleSectionProps) => {
   const { t, i18n } = useTranslation('terapeutas');
   const toast = useToast();
   const panelRef = useRef<HTMLDivElement>(null);
@@ -126,23 +160,43 @@ export const WorkScheduleSection = ({ centroId, autoFocus = false }: IWorkSchedu
   const isLoading = terapeutasLoading || horariosLoading;
 
   // ── Derived: employees + shifts ──────────────────────────────────────────
-  const employees: Employee[] = terapeutas.map((aggregate) => ({
-    id: String(aggregate.usuarioId),
-    name: aggregate.nombre,
-    role: aggregate.especialidades[0],
-  }));
+  // Memoized (React Compiler is NOT active): the calendar's views are memo()ized
+  // and only skip renders when these references are stable.
+  const employees = useMemo<Employee[]>(() => {
+    const toneMap = buildTerapeutaToneMap(terapeutas);
+    return terapeutas.map((aggregate) => {
+      const rol = primaryRol(aggregate.roles);
+      const tone = toneMap.get(aggregate.usuarioId);
+      return {
+        id: String(aggregate.usuarioId),
+        name: `${aggregate.nombre} ${aggregate.apellidos}`.trim(),
+        role: rol !== null ? t(`roles.${rol}`) : aggregate.especialidades[0],
+        tone: tone !== undefined ? TONE_TO_CALENDAR[tone] : undefined,
+        isActive: aggregate.activo,
+      };
+    });
+  }, [terapeutas, t]);
 
-  const employeeIds = new Set(employees.map((e) => e.id));
-  const rangeStart = new Date(`${rangeKeys.startKey}T00:00:00`);
-  const rangeEnd = new Date(`${rangeKeys.endKey}T00:00:00`);
-  const shifts: Shift[] = mapHorariosToShifts({
-    horarios,
-    employeeIds,
-    rangeStart,
-    rangeEnd,
-    recurrenteLabel: t('schedule.recurrente_label'),
-    recurrenteNote: t('schedule.recurrente_note'),
-  });
+  const visibleEmployeeIds = useMemo<ReadonlySet<string> | undefined>(
+    () =>
+      visibleUsuarioIds === undefined
+        ? undefined
+        : new Set([...visibleUsuarioIds].map((id) => String(id))),
+    [visibleUsuarioIds],
+  );
+
+  const recurrenteLabel = t('schedule.recurrente_label');
+  const shifts = useMemo<Shift[]>(
+    () =>
+      mapHorariosToShifts({
+        horarios,
+        employeeIds: new Set(employees.map((e) => e.id)),
+        rangeStart: new Date(`${rangeKeys.startKey}T00:00:00`),
+        rangeEnd: new Date(`${rangeKeys.endKey}T00:00:00`),
+        recurrenteLabel,
+      }),
+    [horarios, employees, rangeKeys, recurrenteLabel],
+  );
 
   // Reactive read window: expand state only when the calendar's shown range
   // actually changes (compared by date-key identity). Drives the mapper above so
@@ -166,21 +220,19 @@ export const WorkScheduleSection = ({ centroId, autoFocus = false }: IWorkSchedu
   // date with a half-open time overlap (cross-tipo recurrente is never a
   // conflict — the override model lets especifico win at read time). `excludeId`
   // drops the row being edited so it never conflicts with itself. Returns true
-  // when a conflict toast was shown and the caller must abort.
-  const isOverlapping = (candidate: IScheduleConflictCandidate): boolean => {
-    const conflict = findScheduleConflict(horarios, candidate);
-    if (conflict === null) return false;
-    toast.error(t('schedule.error.overlap.title'), {
-      description: t('schedule.error.overlap.description'),
-    });
-    return true;
-  };
+  // when the caller must abort. It does NOT toast: the modal paths (create /
+  // update) return 'overlap' and the modal shows its inline warning; only the
+  // modal-less drag path (handleReschedule) toasts the conflict.
+  const isOverlapping = (candidate: IScheduleConflictCandidate): boolean =>
+    findScheduleConflict(horarios, candidate) !== null;
 
-  const handleCreate = (draft: ShiftDraft) => {
-    if (centroId === null) return; // centro_id is NOT NULL — impossible by gating
+  // Write handlers return the outcome so the calendar keeps its modal open (with
+  // the inline warning) on a rejected write instead of closing on a false success.
+  const handleCreate = (draft: ShiftDraft): TShiftWriteOutcome => {
+    if (centroId === null) return 'invalid'; // centro_id is NOT NULL — impossible by gating
     if (!isValidRange(draft.startTime, draft.endTime)) {
       toast.error(t('schedule.error.title'));
-      return;
+      return 'invalid';
     }
 
     const tipo = draft.tipo ?? 'especifico';
@@ -189,7 +241,7 @@ export const WorkScheduleSection = ({ centroId, autoFocus = false }: IWorkSchedu
       const diaSemana = draft.diaSemana;
       if (!diaSemana || diaSemana < 1 || diaSemana > 7) {
         toast.error(t('schedule.error.title'));
-        return;
+        return 'invalid';
       }
       createHorario.mutate(
         {
@@ -205,7 +257,7 @@ export const WorkScheduleSection = ({ centroId, autoFocus = false }: IWorkSchedu
           onError: () => toast.error(t('schedule.error.title')),
         },
       );
-      return;
+      return 'accepted';
     }
 
     // tipo === 'especifico'
@@ -218,7 +270,7 @@ export const WorkScheduleSection = ({ centroId, autoFocus = false }: IWorkSchedu
         horaFin: draft.endTime,
       })
     ) {
-      return;
+      return 'overlap';
     }
     createHorario.mutate(
       {
@@ -234,19 +286,20 @@ export const WorkScheduleSection = ({ centroId, autoFocus = false }: IWorkSchedu
         onError: () => toast.error(t('schedule.error.title')),
       },
     );
+    return 'accepted';
   };
 
-  const handleUpdate = (shift: Shift) => {
+  const handleUpdate = (shift: Shift): TShiftWriteOutcome => {
     // recurrente shifts are read-only — never rewrite the weekly template.
     if (isRecurrenteShiftId(shift.id)) {
       toast.info(t('schedule.recurrente_readonly'));
-      return;
+      return 'invalid';
     }
     const horarioId = parseEspecificoHorarioId(shift.id);
-    if (horarioId === null || centroId === null) return;
+    if (horarioId === null || centroId === null) return 'invalid';
     if (!isValidRange(shift.startTime, shift.endTime)) {
       toast.error(t('schedule.error.title'));
-      return;
+      return 'invalid';
     }
     if (
       isOverlapping({
@@ -258,17 +311,24 @@ export const WorkScheduleSection = ({ centroId, autoFocus = false }: IWorkSchedu
         horaFin: shift.endTime,
       })
     ) {
-      return;
+      return 'overlap';
     }
+    // «Editar turno» can change therapist, label, colour and notes as well as
+    // date/time — all are persisted (null clears the column). Previously the
+    // therapist and these fields were dropped here.
     updateHorario.mutate(
       {
         id: horarioId,
         data: {
+          usuarioId: Number(shift.employeeId),
           tipo: 'especifico',
           fecha: new Date(shift.date),
           horaInicio: shift.startTime,
           horaFin: shift.endTime,
           centroId,
+          etiqueta: shift.label ?? null,
+          color: shift.color ?? null,
+          notas: shift.note ?? null,
         },
       },
       {
@@ -276,6 +336,7 @@ export const WorkScheduleSection = ({ centroId, autoFocus = false }: IWorkSchedu
         onError: () => toast.error(t('schedule.error.title')),
       },
     );
+    return 'accepted';
   };
 
   const handleDelete = (id: string) => {
@@ -327,6 +388,9 @@ export const WorkScheduleSection = ({ centroId, autoFocus = false }: IWorkSchedu
         horaFin: shift.endTime,
       })
     ) {
+      toast.error(t('schedule.error.overlap.title'), {
+        description: t('schedule.error.overlap.description'),
+      });
       return false;
     }
     updateHorario.mutate(
@@ -348,10 +412,6 @@ export const WorkScheduleSection = ({ centroId, autoFocus = false }: IWorkSchedu
     );
     return true;
   };
-
-  // Read-only predicate for the calendar (Shift → boolean). recurrente shift
-  // occurrences (id prefix 'rec:') are read-only: non-draggable + lock cue.
-  const isShiftReadOnlyShift = (shift: Shift): boolean => isRecurrenteShiftId(shift.id);
 
   // ── Read gate: loading / error before mounting the heavy calendar ────────
   if (isLoading) {
@@ -410,6 +470,8 @@ export const WorkScheduleSection = ({ centroId, autoFocus = false }: IWorkSchedu
         isShiftReadOnly={isShiftReadOnlyShift}
         rescheduleSubmitting={updateHorario.isPending}
         onVisibleRangeChange={handleVisibleRangeChange}
+        visibleEmployeeIds={visibleEmployeeIds}
+        contextLabel={centroNombre}
         locale={i18n.language}
       />
     </S.StyledScheduleSection>

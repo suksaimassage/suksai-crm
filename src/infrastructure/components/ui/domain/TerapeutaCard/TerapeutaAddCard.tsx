@@ -1,33 +1,52 @@
-import * as S from './TerapeutaCard.styles';
+/**
+ * TerapeutaAddCard — «Sumar una nueva mano» band, full width under the
+ * directory grid (redesign Fase 5). The whole band is a single button whose
+ * accessible name is the title and whose description is the help text.
+ */
 
-// ── Props ─────────────────────────────────────────────────────────────────────
+import { useId } from 'react';
+import type { ReactElement } from 'react';
+import { IcoPlus } from './terapeuta.icons';
+import * as S from './TerapeutaAddCard.styles';
 
 interface ITerapeutaAddCardProps {
   readonly onAddClick: () => void;
   readonly label: string;
   readonly description?: string;
+  /** Text of the visual pill shown on the right from md («Nuevo terapeuta»). */
+  readonly actionLabel?: string;
 }
 
-// ── Plus icon (inline SVG — no external dependency) ──────────────────────────
+export const TerapeutaAddCard = ({
+  onAddClick,
+  label,
+  description,
+  actionLabel,
+}: ITerapeutaAddCardProps): ReactElement => {
+  const titleId = useId();
+  const descriptionId = useId();
 
-const PlusIcon = () => (
-  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-    <path d="M12 5v14M5 12h14" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-  </svg>
-);
-
-// ── Component ─────────────────────────────────────────────────────────────────
-
-export const TerapeutaAddCard = ({ onAddClick, label, description }: ITerapeutaAddCardProps) => (
-  <li>
-    <S.StyledAddCard type="button" onClick={onAddClick} aria-label={label}>
-      <S.StyledAddIcon>
-        <PlusIcon />
-      </S.StyledAddIcon>
-      <S.StyledAddLabel>{label}</S.StyledAddLabel>
-      {description !== undefined && <S.StyledAddDescription>{description}</S.StyledAddDescription>}
-    </S.StyledAddCard>
-  </li>
-);
+  return (
+    <S.StyledAddBand
+      type="button"
+      onClick={onAddClick}
+      aria-labelledby={titleId}
+      aria-describedby={description !== undefined ? descriptionId : undefined}
+    >
+      <S.StyledAddCircle aria-hidden="true">
+        <IcoPlus />
+      </S.StyledAddCircle>
+      <S.StyledAddText>
+        <S.StyledAddTitle id={titleId}>{label}</S.StyledAddTitle>
+        {description !== undefined && (
+          <S.StyledAddDescription id={descriptionId}>{description}</S.StyledAddDescription>
+        )}
+      </S.StyledAddText>
+      {actionLabel !== undefined && (
+        <S.StyledAddPill aria-hidden="true">{actionLabel}</S.StyledAddPill>
+      )}
+    </S.StyledAddBand>
+  );
+};
 
 TerapeutaAddCard.displayName = 'TerapeutaAddCard';

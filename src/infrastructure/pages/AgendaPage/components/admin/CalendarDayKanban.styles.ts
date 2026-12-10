@@ -1,84 +1,59 @@
 import styled from 'styled-components';
 import type { TAgendaTherapistColor } from '@domain/types';
-import type { TTheme } from '@infra/styles/themes/light.theme';
-import type { TKanbanColumnId } from '../../agenda.constants';
 
 /**
- * CalendarDayKanban.styles — the bottom-left "kanban" zone of the overlay.
+ * CalendarDayKanban.styles — day column of the overlay (redesign Fase 2).
  *
- * Two columns (sinAsignar / asignadas). Each column scrolls
- * independently (`min-height: 0; overflow-y: auto`) so a busy day never pushes the
- * overlay card past its max height. Column identity is carried by an inline SVG
- * icon + a text label (never colour alone). Card identity (the therapist) is on a
- * `border-left`; the focus ring is always `intent.focusRing`. Only theme tokens.
+ * Eyebrow title + two tinted columns ("Sin asignar" / "Asignadas"). On wide
+ * desktop (> xl) each column scrolls independently (`min-height: 0;
+ * overflow-y: auto`) so a busy day never pushes the overlay past its height;
+ * below xl the board takes its natural height inside the overlay's single
+ * scroll and collapses each column behind "+N más". Card identity (the therapist) is the left accent
+ * bar (gold when unassigned) plus the initials disc; the active card gets a gold
+ * border. `brand` has no dark variant → gated on `theme.isDark`. Focus ring is
+ * always `intent.focusRing`.
  */
-
-// ── Therapist accent → border-left colour (mirrors the week-grid idiom) ────────
-function therapistAccent(color: TAgendaTherapistColor, theme: TTheme): string {
-  const acc = theme.color.brand.therapistAccent;
-  switch (color) {
-    case 'a':
-      return acc.a;
-    case 'b':
-      return acc.b;
-    case 'c':
-      return acc.c;
-    case 'd':
-      return acc.d;
-    case 'e':
-      return acc.e;
-    case 'f':
-      return acc.f;
-  }
-}
-
-function columnAccent(columnId: TKanbanColumnId, theme: TTheme): string {
-  switch (columnId) {
-    case 'sinAsignar':
-      return theme.color.intent.warning;
-    case 'asignadas':
-      return theme.color.intent.success;
-  }
-}
 
 // ── Layout ─────────────────────────────────────────────────────────────────────
 
 export const StyledKanban = styled.section`
-  grid-area: kanban;
   display: flex;
   flex-direction: column;
   gap: ${({ theme }) => theme.spacing.md};
   min-height: 0;
-  padding: ${({ theme }) => theme.spacing.lg};
-  background: ${({ theme }) => theme.color.background.card};
-  border-radius: ${({ theme }) => theme.border.radius.lg};
-  border: ${({ theme }) => theme.border.width.xs} ${({ theme }) => theme.border.style.solid}
-    ${({ theme }) => theme.border.color.neutral.light};
+  height: 100%;
+
+  /* Tablet + phone: part of the overlay's single scroll — natural height. */
+  @media (max-width: ${({ theme }) => theme.breakpoint.xl}) {
+    height: auto;
+  }
 `;
 
+/** Eyebrow: "DOMINGO 6 DE DICIEMBRE · CITAS DEL DÍA". */
 export const StyledKanbanTitle = styled.h3`
   margin: 0;
-  font-family: ${({ theme }) => theme.typography.font.display};
-  font-size: ${({ theme }) => theme.typography.size.lg};
+  font-family: ${({ theme }) => theme.typography.font.body};
+  font-size: ${({ theme }) => theme.typography.size['2xs']};
   font-weight: ${({ theme }) => theme.typography.weight.bold};
-  color: ${({ theme }) => theme.color.text.primary};
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: ${({ theme }) => theme.color.text.secondary};
 `;
 
 /**
- * Both columns keep a comfortable minimum width and scroll HORIZONTALLY as a
- * unit if the kanban panel itself is narrower than that (e.g. the overlay's
- * side-by-side kanban|form layout on a tablet) rather than stacking the two
- * columns — the panel's OWN vertical scroll (per-column StyledKanbanList)
- * stays independent of this horizontal one.
+ * Two equal columns side by side; compact cards truncate instead of forcing a
+ * horizontal scroll. Phones stack them (mobile board).
  */
 export const StyledKanbanColumns = styled.div`
   display: grid;
-  grid-template-columns: repeat(2, minmax(180px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: ${({ theme }) => theme.spacing.md};
   min-height: 0;
   flex: 1;
-  overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
+
+  @media (max-width: ${({ theme }) => theme.breakpoint.md}) {
+    grid-template-columns: minmax(0, 1fr);
+  }
 `;
 
 export const StyledKanbanColumn = styled.div`
@@ -86,19 +61,18 @@ export const StyledKanbanColumn = styled.div`
   flex-direction: column;
   gap: ${({ theme }) => theme.spacing.sm};
   min-height: 0;
+  padding: ${({ theme }) => theme.spacing.md} ${({ theme }) => theme.spacing.sm};
+  border-radius: ${({ theme }) => theme.border.radius.xl};
+  background: ${({ theme }) =>
+    theme.isDark ? theme.color.background.dark : theme.color.background.neutral};
 `;
 
 export const StyledKanbanColumnHeader = styled.div`
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: ${({ theme }) => theme.spacing.xs};
-`;
-
-export const StyledKanbanColumnIcon = styled.span<{ $columnId: TKanbanColumnId }>`
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: ${({ $columnId, theme }) => columnAccent($columnId, theme)};
+  padding: 0 ${({ theme }) => theme.spacing.sm};
 `;
 
 export const StyledKanbanColumnTitle = styled.span`
@@ -111,30 +85,73 @@ export const StyledKanbanColumnTitle = styled.span`
 export const StyledKanbanColumnCount = styled.span`
   display: inline-flex;
   align-items: center;
-  padding: ${({ theme }) => theme.spacing.xxs} ${({ theme }) => theme.spacing.sm};
+  justify-content: center;
+  min-width: ${({ theme }) => theme.spacing.lg};
+  height: ${({ theme }) => theme.spacing.lg};
+  padding: 0 ${({ theme }) => theme.spacing.xs};
   border-radius: ${({ theme }) => theme.border.radius.full};
   font-family: ${({ theme }) => theme.typography.font.body};
   font-size: ${({ theme }) => theme.typography.size.xs};
   font-weight: ${({ theme }) => theme.typography.weight.bold};
-  color: ${({ theme }) => theme.color.text.secondary};
-  background: ${({ theme }) =>
-    theme.isDark ? theme.color.background.dark : theme.color.background.neutral};
+  color: ${({ theme }) => theme.color.text.primary};
+  background: ${({ theme }) => theme.color.background.card};
 `;
 
 export const StyledKanbanList = styled.ul`
   list-style: none;
   margin: 0;
-  padding: 0;
+  padding: ${({ theme }) => theme.spacing.xxs};
   display: flex;
   flex-direction: column;
   gap: ${({ theme }) => theme.spacing.sm};
   min-height: 0;
   overflow-y: auto;
+
+  @media (max-width: ${({ theme }) => theme.breakpoint.xl}) {
+    overflow-y: visible;
+  }
+`;
+
+/** List item — hidden below xl beyond the visible quota until expanded. */
+export const StyledKanbanItem = styled.li<{ $collapsed: boolean }>`
+  @media (max-width: ${({ theme }) => theme.breakpoint.xl}) {
+    display: ${({ $collapsed }) => ($collapsed ? 'none' : 'block')};
+  }
+`;
+
+/** "+N más" / "Ver menos" toggle — below xl only (wide desktop lists every card). */
+export const StyledKanbanMore = styled.button`
+  display: none;
+
+  @media (max-width: ${({ theme }) => theme.breakpoint.xl}) {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    min-height: ${({ theme }) => theme.spacing.xl};
+    padding: ${({ theme }) => theme.spacing.xs} ${({ theme }) => theme.spacing.md};
+    border: ${({ theme }) => theme.border.width.xs} ${({ theme }) => theme.border.style.solid}
+      ${({ theme }) => theme.border.color.neutral.light};
+    border-radius: ${({ theme }) => theme.border.radius.full};
+    background: ${({ theme }) => theme.color.background.card};
+    color: ${({ theme }) =>
+      theme.isDark ? theme.color.brand.gold[300] : theme.color.brand.gold[700]};
+    font-family: ${({ theme }) => theme.typography.font.body};
+    font-size: ${({ theme }) => theme.typography.size.xs};
+    font-weight: ${({ theme }) => theme.typography.weight.semibold};
+    cursor: pointer;
+  }
+
+  &:focus-visible {
+    outline: ${({ theme }) => theme.border.width.sm} ${({ theme }) => theme.border.style.solid}
+      ${({ theme }) => theme.color.intent.focusRing};
+    outline-offset: 2px;
+  }
 `;
 
 export const StyledKanbanEmpty = styled.p`
   margin: 0;
-  padding: ${({ theme }) => theme.spacing.md} 0;
+  padding: ${({ theme }) => theme.spacing.md} ${({ theme }) => theme.spacing.sm};
   font-family: ${({ theme }) => theme.typography.font.body};
   font-size: ${({ theme }) => theme.typography.size.xs};
   color: ${({ theme }) => theme.color.text.muted};
@@ -144,27 +161,47 @@ export const StyledKanbanEmpty = styled.p`
 
 export const StyledKanbanCard = styled.button<{
   $accent: TAgendaTherapistColor | null;
+  $active: boolean;
 }>`
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: ${({ theme }) => theme.spacing.xxs};
   width: 100%;
+  min-width: 0;
   text-align: left;
-  padding: ${({ theme }) => theme.spacing.md};
-  background: ${({ theme }) =>
-    theme.isDark ? theme.color.background.elevated : theme.color.background.light};
-  border: ${({ theme }) => theme.border.width.xs} ${({ theme }) => theme.border.style.solid}
-    ${({ theme }) => theme.border.color.neutral.light};
-  border-left: ${({ theme }) => theme.border.width.md} ${({ theme }) => theme.border.style.solid}
-    ${({ $accent, theme }) =>
-      $accent === null ? theme.color.intent.warning : therapistAccent($accent, theme)};
-  border-radius: ${({ theme }) => theme.border.radius.md};
+  padding: ${({ theme }) => theme.spacing.sm} ${({ theme }) => theme.spacing.sm}
+    ${({ theme }) => theme.spacing.sm} ${({ theme }) => theme.spacing.lg};
+  background: ${({ theme }) => theme.color.background.card};
+  border: ${({ theme, $active }) => ($active ? theme.border.width.sm : theme.border.width.xs)}
+    ${({ theme }) => theme.border.style.solid}
+    ${({ $active, theme }) =>
+      $active
+        ? theme.isDark
+          ? theme.color.brand.gold[300]
+          : theme.color.brand.gold[400]
+        : theme.border.color.neutral.light};
+  border-radius: ${({ theme }) => theme.border.radius.lg};
+  color: ${({ theme }) => theme.color.text.primary};
   cursor: pointer;
-  transition: box-shadow 150ms ${({ theme }) => theme.transition.timing.easeOut};
+  transition: transform 150ms ${({ theme }) => theme.transition.timing.easeOut};
+
+  /* Therapist identity bar (gold when unassigned). */
+  &::before {
+    content: '';
+    position: absolute;
+    top: ${({ theme }) => theme.spacing.sm};
+    bottom: ${({ theme }) => theme.spacing.sm};
+    left: ${({ theme }) => theme.spacing.sm};
+    width: ${({ theme }) => theme.border.width.md};
+    border-radius: ${({ theme }) => theme.border.radius.full};
+    background: ${({ $accent, theme }) =>
+      $accent === null ? theme.color.brand.gold[400] : theme.color.brand.therapistAccent[$accent]};
+  }
 
   @media (hover: hover) {
     &:hover {
-      box-shadow: ${({ theme }) => theme.effect.shadow.outer.sm};
+      transform: translateY(-1px);
     }
   }
 
@@ -176,42 +213,73 @@ export const StyledKanbanCard = styled.button<{
 
   @media (prefers-reduced-motion: reduce) {
     transition: none;
+
+    &:hover {
+      transform: none;
+    }
   }
 `;
 
-export const StyledKanbanCardTime = styled.span`
-  font-family: ${({ theme }) => theme.typography.font.mono};
-  font-size: ${({ theme }) => theme.typography.size.md};
-  font-weight: ${({ theme }) => theme.typography.weight.semibold};
-  color: ${({ theme }) => theme.color.text.primary};
+export const StyledKanbanCardTop = styled.span`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: ${({ theme }) => theme.spacing.xs};
+  min-width: 0;
 `;
 
-export const StyledKanbanCardService = styled.span`
+export const StyledKanbanCardTime = styled.span`
+  font-variant-numeric: tabular-nums;
+`;
+
+export const StyledKanbanCardAvatar = styled.span`
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: ${({ theme }) => theme.spacing.lg};
+  height: ${({ theme }) => theme.spacing.lg};
+  border-radius: ${({ theme }) => theme.border.radius.full};
+  background: ${({ theme }) => theme.color.brand.ink[900]};
+  color: ${({ theme }) => theme.color.brand.shell.text};
+  font-family: ${({ theme }) => theme.typography.font.body};
+  font-size: ${({ theme }) => theme.typography.size['2xs']};
+  font-weight: ${({ theme }) => theme.typography.weight.bold};
+`;
+
+export const StyledKanbanCardBadge = styled.span`
+  flex-shrink: 0;
+  padding: ${({ theme }) => theme.spacing.xxs} ${({ theme }) => theme.spacing.sm};
+  border-radius: ${({ theme }) => theme.border.radius.full};
+  background: ${({ theme }) =>
+    theme.isDark ? theme.color.brand.gold.bgHero : theme.color.brand.gold[100]};
+  color: ${({ theme }) =>
+    theme.isDark ? theme.color.brand.gold[300] : theme.color.brand.gold[700]};
+  font-family: ${({ theme }) => theme.typography.font.body};
+  font-size: ${({ theme }) => theme.typography.size['2xs']};
+  font-weight: ${({ theme }) => theme.typography.weight.semibold};
+`;
+
+export const StyledKanbanCardClient = styled.span<{ $placeholder: boolean }>`
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-family: ${({ theme }) => theme.typography.font.body};
   font-size: ${({ theme }) => theme.typography.size.sm};
-  color: ${({ theme }) => theme.color.text.primary};
+  font-weight: ${({ theme }) => theme.typography.weight.semibold};
+  color: ${({ $placeholder, theme }) =>
+    $placeholder ? theme.color.text.muted : theme.color.text.primary};
 `;
 
-export const StyledKanbanCardMeta = styled.span`
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: ${({ theme }) => theme.spacing.xs};
+/** "11:30 · Ritual Suksai" — one line, truncated. */
+export const StyledKanbanCardLine = styled.span`
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-family: ${({ theme }) => theme.typography.font.body};
   font-size: ${({ theme }) => theme.typography.size.xs};
-  line-height: 1.35;
   color: ${({ theme }) => theme.color.text.secondary};
-`;
-
-export const StyledKanbanMetaItem = styled.span<{ $unassigned: boolean }>`
-  color: ${({ $unassigned, theme }) =>
-    $unassigned ? theme.color.intent.warning : theme.color.text.secondary};
-  font-weight: ${({ $unassigned, theme }) =>
-    $unassigned ? theme.typography.weight.semibold : theme.typography.weight.regular};
-`;
-
-export const StyledKanbanMetaSep = styled.span`
-  color: ${({ theme }) => theme.color.text.muted};
 `;
 
 // ── Status bands (loading / error) ────────────────────────────────────────────
@@ -233,9 +301,11 @@ export const StyledKanbanRetry = styled.button`
   flex-shrink: 0;
   padding: ${({ theme }) => theme.spacing.xs} ${({ theme }) => theme.spacing.md};
   border: none;
-  border-radius: ${({ theme }) => theme.border.radius.md};
-  background: ${({ theme }) => theme.color.intent.primary};
-  color: ${({ theme }) => theme.color.text.inverse};
+  border-radius: ${({ theme }) => theme.border.radius.full};
+  background: ${({ theme }) =>
+    theme.isDark ? theme.color.brand.gold[400] : theme.color.brand.ink[900]};
+  color: ${({ theme }) =>
+    theme.isDark ? theme.color.brand.ink[900] : theme.color.brand.shell.text};
   font-family: ${({ theme }) => theme.typography.font.body};
   font-size: ${({ theme }) => theme.typography.size.sm};
   font-weight: ${({ theme }) => theme.typography.weight.semibold};
@@ -249,9 +319,8 @@ export const StyledKanbanRetry = styled.button`
 `;
 
 export const StyledKanbanSkeleton = styled.div`
-  height: 64px;
-  border-radius: ${({ theme }) => theme.border.radius.md};
-  background: ${({ theme }) =>
-    theme.isDark ? theme.color.background.elevated : theme.color.background.neutral};
+  height: ${({ theme }) => theme.spacing['3xl']};
+  border-radius: ${({ theme }) => theme.border.radius.lg};
+  background: ${({ theme }) => theme.color.background.card};
   opacity: 0.6;
 `;

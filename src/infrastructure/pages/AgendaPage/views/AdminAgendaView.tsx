@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo, startTransition } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useId, startTransition } from 'react';
 import { useTranslation } from 'react-i18next';
 import type {
   IAgendaCalendarFilters,
@@ -7,6 +7,7 @@ import type {
 } from '@domain/models/agenda.models';
 import type { TAgendaDateMode, TCentroId, TCitaId, TEstadoCita, TUserId } from '@domain/types';
 import { isTerminalEstado } from '@domain/index';
+import { FeaturePermissionService } from '@domain/services/FeaturePermissionService';
 import { useUserStore } from '@app/stores/useUserStore';
 import { useDashboardCentroId } from '@infra/hooks/useDashboardCentroId';
 import { useCentrosActivos } from '@infra/hooks/useCentrosActivos';
@@ -23,7 +24,7 @@ import { Empty } from '@infra/components/ui/common/Empty';
 import type { ICitaModalPrefill } from '@infra/components/ui/domain/modals';
 import { AgendaCalendarOverlay } from '../components/admin/AgendaCalendarOverlay';
 import { useNavigate, useSearch } from '@tanstack/react-router';
-import { AgendaKpiStrip } from '../components/admin/AgendaKpiStrip';
+import { AgendaStudioHeader } from '../components/admin/AgendaStudioHeader';
 import { AgendaFilterBar } from '../components/admin/AgendaFilterBar';
 import { AgendaCalendarGrid } from '../components/admin/AgendaCalendarGrid';
 import { AgendaWeekGrid } from '../components/admin/AgendaWeekGrid';
@@ -41,11 +42,13 @@ import {
 import type { IAgendaFilterOption } from '../components/admin/AgendaFilterMenu';
 import {
   StyledAdminGrid,
+  StyledAdminMain,
   StyledModeEmptyState,
   StyledNullCentroWrap,
 } from './AdminAgendaView.styles';
 import { getWeekStart, stepPeriod, getTodayKey } from '@infra/utils/agenda.utils';
 import { clusterDayAppointments } from '@infra/utils/agenda.cluster';
+import { matchesAgendaSearch, normalizeSearchText } from '@infra/utils/agenda.search';
 import { AGENDA_DAY_START_HOUR } from '../agenda.constants';
 
 // 'sin_asignar' is intentionally excluded: fetchDayCitas filters those citas out
@@ -105,6 +108,12 @@ export const AdminAgendaView = (): React.ReactElement => {
   const canManageCitas = (user?.roles ?? []).some(
     (r) => r === 'superadmin' || r === 'recepcionista',
   );
+  const showRevenue = FeaturePermissionService.canSeeRevenue(user?.roles ?? []);
+  const headingId = useId();
+
+  // Free-text search over the citas already loaded for the active view.
+  const [searchQuery, setSearchQuery] = useState('');
+  const normalizedQuery = normalizeSearchText(searchQuery);
 
   const [filters, setFilters] = useState<IAgendaCalendarFilters>(() => {
     const today = getTodayKey();
@@ -129,7 +138,9 @@ export const AdminAgendaView = (): React.ReactElement => {
   const [pendingReschedule, setPendingReschedule] = useState<IPendingReschedule | null>(null);
   const [rescheduleError, setRescheduleError] = useState<string | undefined>(undefined);
   const navigate = useNavigate();
-  const { clienteId: clienteIdParam } = useSearch({ from: '/dashboard/agenda' });
+  const { clienteId: clienteIdParam, centroId: centroIdParam } = useSearch({
+    from: '/dashboard/agenda',
+  });
 
   useEffect(() => {
     if (clienteIdParam === undefined) return;
@@ -151,15 +162,32 @@ export const AdminAgendaView = (): React.ReactElement => {
   // their own assignment — so the selector is sourced from ALL active centros
   // (same hook TerapeutaModal/ServicioModal use), not the user-scoped list.
   const { data: centros = [] } = useCentrosActivos();
-  const [selectedCentroId, setSelectedCentroId] = useState<TCentroId | null>(null);
+  // `?centroId=` (Centros page «Ver agenda») preselects that centre on mount;
+  // the param is then dropped from the URL so later picks are not overridden.
+  const [selectedCentroId, setSelectedCentroId] = useState<TCentroId | null>(
+    () => centroIdParam ?? null,
+  );
   const activeCentroId = selectedCentroId ?? centroId;
+
+  useEffect(() => {
+    if (centroIdParam === undefined) return;
+    void navigate({
+      to: '/dashboard/agenda',
+      search: (prev) => ({ ...prev, centroId: undefined }),
+      replace: true,
+    });
+  }, [centroIdParam, navigate]);
 
   // Day / List view data.
   // This hook is always enabled (centroId guard only) because its output feeds
-  // always-visible UI: AgendaKpiStrip, AgendaAdminRail, terapeutaOptions filter,
-  // and the cancel sub-flow. Gating it by dateMode would break those.
-  const { therapists, appointments, unassignedAppointments, kpis, alerts, legendItems, isLoading } =
+  // always-visible UI: AgendaAdminRail, terapeutaOptions filter, and the cancel
+  // sub-flow. Gating it by dateMode would break those.
+  const { therapists, appointments, unassignedAppointments, workingWindowsByTherapist, isLoading } =
     useAdminAgendaData(activeCentroId, filters.activeDate);
+
+  // Header chips are always TODAY's figures, whatever date is active. When the
+  // active date is today React Query dedupes this with the query above.
+  const { kpis: todayKpis } = useAdminAgendaData(activeCentroId, getTodayKey());
 
   // Week view data — fetched while week OR list mode is active (list is
   // week-scoped and, unlike day data, already includes unassigned citas).
@@ -226,11 +254,25 @@ export const AdminAgendaView = (): React.ReactElement => {
     estado,
   }));
 
+  // Therapist display names for the search (IAgendaAppointment only carries the
+  // id). Day and week lists are merged so the search works in every view.
+  // useMemo: feeds the matchesFilters useCallback dependency list below.
+  const therapistNames = useMemo<ReadonlyMap<TUserId, string>>(() => {
+    const map = new Map<TUserId, string>();
+    for (const th of [...therapists, ...weekTherapists]) {
+      if (!map.has(th.id)) {
+        map.set(th.id, th.apellidos ? `${th.nombre} ${th.apellidos}` : th.nombre);
+      }
+    }
+    return map;
+  }, [therapists, weekTherapists]);
+
   // ── Filtering (Designer §1.3 — chips actually filter rendered citas) ─────────
   // Single predicate shared by day/list (visibleAppointments) AND the week view
   // (RESOLVED OQ-1: filter BEFORE clustering) so a folder never shows citas the
-  // user filtered out elsewhere. Stable via useCallback so the week-day useMemo
-  // below only recomputes when the actual filter values change.
+  // user filtered out elsewhere. Includes the free-text search (client, service,
+  // therapist, room). Stable via useCallback so the week-day useMemo below only
+  // recomputes when the actual filter values change.
   const matchesFilters = useCallback(
     (a: IAgendaAppointment): boolean => {
       if (
@@ -245,9 +287,15 @@ export const AdminAgendaView = (): React.ReactElement => {
       if (filters.selectedEstado !== null && a.estado !== filters.selectedEstado) {
         return false;
       }
-      return true;
+      return matchesAgendaSearch(a, normalizedQuery, therapistNames);
     },
-    [filters.selectedTerapeutas, filters.selectedServicio, filters.selectedEstado],
+    [
+      filters.selectedTerapeutas,
+      filters.selectedServicio,
+      filters.selectedEstado,
+      normalizedQuery,
+      therapistNames,
+    ],
   );
 
   // useMemo: stabilizes the array reference so memo(AgendaCalendarGrid) and
@@ -260,15 +308,23 @@ export const AdminAgendaView = (): React.ReactElement => {
   // Unassigned citas (sin_asignar) are shown in the day grid's leading column
   // REGARDLESS of the therapist chip filter — they have no therapist, so a
   // therapist filter must not hide "needs attention" work. The servicio/estado
-  // chips still apply. useMemo stabilizes the prop for memo(AgendaCalendarGrid).
+  // chips and the search still apply. useMemo stabilizes the prop for
+  // memo(AgendaCalendarGrid).
   const visibleUnassigned = useMemo(
     () =>
       unassignedAppointments.filter(
         (a) =>
           (filters.selectedServicio === null || a.serviceName === filters.selectedServicio) &&
-          (filters.selectedEstado === null || a.estado === filters.selectedEstado),
+          (filters.selectedEstado === null || a.estado === filters.selectedEstado) &&
+          matchesAgendaSearch(a, normalizedQuery, therapistNames),
       ),
-    [unassignedAppointments, filters.selectedServicio, filters.selectedEstado],
+    [
+      unassignedAppointments,
+      filters.selectedServicio,
+      filters.selectedEstado,
+      normalizedQuery,
+      therapistNames,
+    ],
   );
 
   // Week view: apply the SAME predicate to each day column before clustering, and
@@ -366,12 +422,36 @@ export const AdminAgendaView = (): React.ReactElement => {
     [therapists, filters.selectedTerapeutas, filters.dateMode],
   );
 
-  // useMemo: depends on visibleAppointments (already memoized); stabilizes the prop
-  // passed to AgendaAdminRail for the same reason.
+  // «Por confirmar» rail card: the active day's pending citas plus its unassigned
+  // ones (non-terminal), by start time. Built from the UNFILTERED day data — it is
+  // a to-do list, so neither the chips nor the search hide work from it (and «Ver
+  // todas» sets estado=pendiente, which would otherwise drop the unassigned ones).
+  // useMemo: avoids re-sorting on every selection/modal state flip.
   const pendingAppointments = useMemo(
-    () => visibleAppointments.filter((a) => a.estado === 'pendiente'),
-    [visibleAppointments],
+    () =>
+      [
+        ...appointments.filter((a) => a.estado === 'pendiente'),
+        ...unassignedAppointments.filter((a) => !isTerminalEstado(a.estado)),
+      ].sort((a, b) => a.startTime.localeCompare(b.startTime)),
+    [appointments, unassignedAppointments],
   );
+
+  // «Filtros · N»: terapeutas (each), servicio, estado and the search.
+  const activeFilterCount =
+    filters.selectedTerapeutas.length +
+    (filters.selectedServicio !== null ? 1 : 0) +
+    (filters.selectedEstado !== null ? 1 : 0) +
+    (normalizedQuery !== '' ? 1 : 0);
+
+  // Citas visible with the current filters, for the mobile sheet's «Ver N
+  // citas». The month view is not filtered (its cells carry at most a few chips
+  // per day and no room/therapist name), so there is no reliable count there.
+  const resultCount: number | null =
+    filters.dateMode === 'day'
+      ? visibleAppointments.length + visibleUnassigned.length
+      : filters.dateMode === 'month'
+        ? null
+        : filteredWeekDays.reduce((sum, day) => sum + day.citaCount, 0);
 
   const anyActionPending =
     confirmMutation.isPending ||
@@ -545,6 +625,22 @@ export const AdminAgendaView = (): React.ReactElement => {
   const handleNewAppointment = useCallback(() => {
     setModal({ kind: 'create' });
   }, []);
+
+  const handleClearFilters = () => {
+    setSearchQuery('');
+    setFilters((prev) => ({
+      ...prev,
+      selectedTerapeutas: [],
+      selectedServicio: null,
+      selectedEstado: null,
+    }));
+  };
+
+  // Rail «Ver todas»: Lista view (week-scoped) filtered by estado «pendiente».
+  const handleViewAllPending = () => {
+    setSelectedCitaId(null);
+    setFilters((prev) => ({ ...prev, dateMode: 'list', selectedEstado: 'pendiente' }));
+  };
 
   const handleModalSuccess = (action: 'created' | 'updated', clienteName: string) => {
     setLiveMessage(
@@ -786,6 +882,14 @@ export const AdminAgendaView = (): React.ReactElement => {
   if (activeCentroId === null) {
     return (
       <>
+        <AgendaStudioHeader
+          titleId={headingId}
+          kpis={[]}
+          showRevenue={showRevenue}
+          canCreate={canManageCitas}
+          createDisabled
+          onNewAppointment={handleNewAppointment}
+        />
         <AgendaFilterBar
           filters={filters}
           centroOptions={[]}
@@ -794,8 +898,10 @@ export const AdminAgendaView = (): React.ReactElement => {
           servicioOptions={[]}
           estadoOptions={estadoOptions}
           optionsLoading={false}
-          canManage={canManageCitas}
           disabled
+          searchValue=""
+          activeFilterCount={0}
+          resultCount={null}
           onDateModeChange={handleDateModeChange}
           onPrevPeriod={handlePrevPeriod}
           onNextPeriod={handleNextPeriod}
@@ -805,7 +911,8 @@ export const AdminAgendaView = (): React.ReactElement => {
           onTerapeutasChange={() => undefined}
           onServicioChange={() => undefined}
           onEstadoChange={() => undefined}
-          onNewAppointment={handleNewAppointment}
+          onSearchChange={() => undefined}
+          onClearFilters={() => undefined}
         />
         <StyledNullCentroWrap>
           <Empty
@@ -828,6 +935,7 @@ export const AdminAgendaView = (): React.ReactElement => {
         ) : (
           <AgendaCalendarGrid
             therapists={visibleTherapists}
+            workingWindowsByTherapist={workingWindowsByTherapist}
             appointments={visibleAppointments}
             unassignedAppointments={visibleUnassigned}
             activeDate={filters.activeDate}
@@ -902,6 +1010,7 @@ export const AdminAgendaView = (): React.ReactElement => {
         ) : (
           <AgendaListView
             weekDays={filteredWeekDays}
+            therapists={weekTherapists}
             selectedId={selectedCitaId}
             optimisticId={optimisticId}
             canManage={canManageCitas}
@@ -925,7 +1034,14 @@ export const AdminAgendaView = (): React.ReactElement => {
         {liveMessage}
       </div>
 
-      <AgendaKpiStrip kpis={kpis} />
+      <AgendaStudioHeader
+        titleId={headingId}
+        kpis={todayKpis}
+        showRevenue={showRevenue}
+        canCreate={canManageCitas}
+        createDisabled={false}
+        onNewAppointment={handleNewAppointment}
+      />
 
       <AgendaFilterBar
         filters={filters}
@@ -935,8 +1051,10 @@ export const AdminAgendaView = (): React.ReactElement => {
         servicioOptions={servicioOptions}
         estadoOptions={estadoOptions}
         optionsLoading={isLoading}
-        canManage={canManageCitas}
         disabled={false}
+        searchValue={searchQuery}
+        activeFilterCount={activeFilterCount}
+        resultCount={resultCount}
         onDateModeChange={handleDateModeChange}
         onPrevPeriod={handlePrevPeriod}
         onNextPeriod={handleNextPeriod}
@@ -952,21 +1070,25 @@ export const AdminAgendaView = (): React.ReactElement => {
         onEstadoChange={(v) => {
           setFilters((prev) => ({ ...prev, selectedEstado: v }));
         }}
-        onNewAppointment={handleNewAppointment}
+        onSearchChange={setSearchQuery}
+        onClearFilters={handleClearFilters}
       />
 
       <StyledAdminGrid>
-        {renderMainContent()}
+        <StyledAdminMain>{renderMainContent()}</StyledAdminMain>
 
         <AgendaAdminRail
+          centroId={activeCentroId}
+          activeDate={filters.activeDate}
+          dateMode={filters.dateMode}
           pendingAppointments={pendingAppointments}
-          alerts={alerts}
-          legendItems={legendItems}
           therapists={therapists}
           canManage={canManageCitas}
           optimisticId={optimisticId}
+          onDayNavigate={handleDayNavigate}
           onConfirm={handleConfirm}
           onReassign={handleReassign}
+          onViewAllPending={handleViewAllPending}
         />
       </StyledAdminGrid>
 

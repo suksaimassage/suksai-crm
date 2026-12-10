@@ -1,19 +1,69 @@
 import styled from 'styled-components';
-import type { TEstadoCita, TAgendaTherapistColor } from '@domain/types';
-import { estadoDotColor } from '../shared/agendaEstado';
+import type { TAgendaTherapistColor } from '@domain/types';
+import { cardInk, cardInkSoft, therapistAccent } from './agendaGrid.shared.styles';
+
+// ── Header (inside the DS PopoverHeader, next to its close button) ─────────────
+
+export const StyledClusterHead = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: ${({ theme }) => theme.spacing.xxs};
+  min-width: 0;
+`;
+
+export const StyledClusterTitleRow = styled.div`
+  display: flex;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing.sm};
+`;
+
+export const StyledClusterTitle = styled.span`
+  font-family: ${({ theme }) => theme.typography.font.display};
+  font-size: ${({ theme }) => theme.typography.size['2xl']};
+  font-weight: ${({ theme }) => theme.typography.weight.medium};
+  line-height: ${({ theme }) => theme.typography.type.body.lineHeight.xs};
+  color: ${({ theme }) => cardInk(theme)};
+`;
+
+export const StyledClusterCount = styled.span`
+  display: inline-grid;
+  place-items: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 ${({ theme }) => theme.spacing.xs};
+  border-radius: ${({ theme }) => theme.border.radius.full};
+  font-family: ${({ theme }) => theme.typography.font.body};
+  font-size: ${({ theme }) => theme.typography.size['2xs']};
+  font-weight: ${({ theme }) => theme.typography.weight.bold};
+  color: ${({ theme }) => cardInkSoft(theme)};
+  background: ${({ theme }) =>
+    theme.isDark ? theme.color.background.elevated : theme.color.neutralWarm[100]};
+`;
+
+export const StyledClusterSubtitle = styled.span`
+  font-family: ${({ theme }) => theme.typography.font.body};
+  font-size: ${({ theme }) => theme.typography.size.xs};
+  color: ${({ theme }) => (theme.isDark ? theme.color.text.muted : theme.color.brand.ink[500])};
+  font-variant-numeric: tabular-nums;
+
+  &::first-letter {
+    text-transform: uppercase;
+  }
+`;
 
 // ── List container ──────────────────────────────────────────────────────────────
-// Full-bleed list of edit-only rows (PopoverBody padding="none"). Scrolls past
-// max-height for large clusters (E12); thin-scrollbar idiom matches the grid body.
+// Scrolls past max-height for large clusters; thin-scrollbar idiom.
 
 export const StyledClusterList = styled.div`
   display: flex;
   flex-direction: column;
+  gap: ${({ theme }) => theme.spacing.xxs};
+  padding: ${({ theme }) => theme.spacing.sm};
   max-height: 320px;
   overflow-y: auto;
   scrollbar-width: thin;
 
-  @media (max-width: 639px) {
+  @media (max-width: ${({ theme }) => theme.breakpoint.sm}) {
     max-height: min(60vh, 420px);
   }
 `;
@@ -23,12 +73,13 @@ export const StyledClusterList = styled.div`
 export const StyledClusterRow = styled.button<{ $optimistic: boolean }>`
   display: grid;
   grid-template-columns: auto 1fr auto;
-  align-items: center;
+  align-items: stretch;
   gap: ${({ theme }) => theme.spacing.sm};
   width: 100%;
   min-height: 44px;
   padding: ${({ theme }) => theme.spacing.sm} ${({ theme }) => theme.spacing.md};
   border: none;
+  border-radius: ${({ theme }) => theme.border.radius.lg};
   background: transparent;
   text-align: left;
   cursor: pointer;
@@ -39,27 +90,21 @@ export const StyledClusterRow = styled.button<{ $optimistic: boolean }>`
       ${({ theme }) => theme.transition.timing.easeOut},
     opacity ${({ theme }) => theme.transition.duration.fast};
 
-  & + & {
-    border-top: ${({ theme }) => theme.border.width.xs} ${({ theme }) => theme.border.style.solid}
-      ${({ theme }) =>
-        theme.isDark ? theme.border.color.neutral.light : theme.color.neutralWarm[200]};
-  }
-
   @media (hover: hover) {
     &:hover {
       background: ${({ theme }) =>
-        theme.isDark ? theme.color.background.elevated : theme.color.neutralWarm[50]};
+        theme.isDark ? theme.color.background.elevated : theme.color.neutralWarm[100]};
     }
   }
 
   &:active {
     background: ${({ theme }) =>
-      theme.isDark ? theme.color.background.elevated : theme.color.neutralWarm[100]};
+      theme.isDark ? theme.color.background.elevated : theme.color.neutralWarm[200]};
   }
 
   &:focus-visible {
-    outline: ${({ theme }) => theme.border.width.sm} ${({ theme }) => theme.border.style.solid}
-      ${({ theme }) => theme.color.brand.gold[400]};
+    outline: ${({ theme }) => theme.border.width.sm} solid
+      ${({ theme }) => theme.color.intent.focusRing};
     outline-offset: -2px;
   }
 
@@ -68,82 +113,49 @@ export const StyledClusterRow = styled.button<{ $optimistic: boolean }>`
   }
 `;
 
-// ── Leading therapist color dot (mirrors legend ::before square) ─────────────────
+// ── Leading therapist accent bar ─────────────────────────────────────────────────
 
-export const StyledClusterRowColorDot = styled.span<{ $color: TAgendaTherapistColor }>`
-  width: 10px;
-  height: 10px;
-  border-radius: ${({ theme }) => theme.border.radius.xs};
-  flex-shrink: 0;
-  align-self: start;
-  margin-top: 5px;
-  background: ${({ $color, theme }) => {
-    const acc = theme.color.brand.therapistAccent;
-    const map: Record<TAgendaTherapistColor, string> = {
-      a: acc.a,
-      b: acc.b,
-      c: acc.c,
-      d: acc.d,
-      e: acc.e,
-      f: acc.f,
-    };
-    return map[$color];
-  }};
+export const StyledClusterRowBar = styled.span<{ $color: TAgendaTherapistColor }>`
+  width: 3px;
+  border-radius: ${({ theme }) => theme.border.radius.full};
+  background: ${({ $color, theme }) => therapistAccent($color, theme).fg};
 `;
 
-// ── Main two-line block (estado+time / client / meta) ───────────────────────────
+// ── Main block (time + estado / client / meta) ───────────────────────────────────
 
 export const StyledClusterRowMain = styled.span`
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: ${({ theme }) => theme.spacing.xxs};
   min-width: 0;
 `;
 
 export const StyledClusterRowTop = styled.span`
   display: flex;
   align-items: center;
-  gap: 6px;
   justify-content: space-between;
-`;
-
-export const StyledClusterRowEstado = styled.span<{ $estado: TEstadoCita }>`
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex-shrink: 0;
-  padding: 2px 8px;
-  border-radius: ${({ theme }) => theme.border.radius.full};
-  font-family: ${({ theme }) => theme.typography.font.body};
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: ${({ $estado, theme }) => estadoDotColor($estado, theme)};
-  background: ${({ theme }) =>
-    theme.isDark ? theme.color.background.elevated : theme.color.neutralWarm[100]};
-  border: ${({ theme }) => theme.border.width.xs} ${({ theme }) => theme.border.style.solid}
-    ${({ theme }) =>
-      theme.isDark ? theme.border.color.neutral.light : theme.color.neutralWarm[200]};
+  gap: ${({ theme }) => theme.spacing.xs};
 `;
 
 export const StyledClusterRowEstadoGlyph = styled.span`
-  font-size: 10px;
+  margin-right: ${({ theme }) => theme.spacing.xxs};
   line-height: 1;
 `;
 
 export const StyledClusterRowTime = styled.span`
-  font-family: ${({ theme }) => theme.typography.font.mono};
-  font-size: 12px;
+  font-family: ${({ theme }) => theme.typography.font.body};
+  font-size: ${({ theme }) => theme.typography.size['2xs']};
+  font-weight: ${({ theme }) => theme.typography.weight.semibold};
+  font-variant-numeric: tabular-nums;
   flex-shrink: 0;
-  color: ${({ theme }) => (theme.isDark ? theme.color.text.secondary : theme.color.brand.ink[700])};
+  color: ${({ theme }) => cardInkSoft(theme)};
 `;
 
 export const StyledClusterRowClient = styled.span<{ $struck: boolean }>`
   font-family: ${({ theme }) => theme.typography.font.body};
   font-size: ${({ theme }) => theme.typography.size.sm};
-  font-weight: 600;
-  color: ${({ theme }) => theme.color.text.primary};
+  font-weight: ${({ theme }) => theme.typography.weight.semibold};
+  color: ${({ theme }) => cardInk(theme)};
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -152,7 +164,7 @@ export const StyledClusterRowClient = styled.span<{ $struck: boolean }>`
 
 export const StyledClusterRowMeta = styled.span`
   font-family: ${({ theme }) => theme.typography.font.body};
-  font-size: 12px;
+  font-size: ${({ theme }) => theme.typography.size['2xs']};
   color: ${({ theme }) => (theme.isDark ? theme.color.text.muted : theme.color.brand.ink[500])};
   white-space: nowrap;
   overflow: hidden;
@@ -162,9 +174,9 @@ export const StyledClusterRowMeta = styled.span`
 // ── Trailing chevron ("this opens the editor"; aria-hidden) ─────────────────────
 
 export const StyledClusterRowChevron = styled.span<{ $optimistic: boolean }>`
+  display: inline-flex;
+  align-self: center;
   flex-shrink: 0;
-  font-size: 14px;
-  line-height: 1;
   color: ${({ theme }) => (theme.isDark ? theme.color.text.tertiary : theme.color.brand.ink[500])};
   visibility: ${({ $optimistic }) => ($optimistic ? 'hidden' : 'visible')};
   transition: transform ${({ theme }) => theme.transition.duration.fast}

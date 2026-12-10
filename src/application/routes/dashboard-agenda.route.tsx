@@ -8,6 +8,8 @@ import { Unauthorized } from '@infra/components/ui/common/Unauthorized';
 
 const agendaSearchSchema = z.object({
   clienteId: z.coerce.number().int().positive().optional(),
+  /** Opens the agenda on this centre (Centros page «Ver agenda»). */
+  centroId: z.coerce.number().int().positive().optional(),
 });
 
 function AgendaErrorComponent({ error }: { error: unknown }) {

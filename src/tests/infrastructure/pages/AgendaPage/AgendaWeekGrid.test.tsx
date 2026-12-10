@@ -16,7 +16,7 @@
  * attribute is the disambiguator used below via `getOccupiedButtons()`.
  */
 
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import { ThemeProvider as StyledThemeProvider } from 'styled-components';
 import { I18nextProvider } from 'react-i18next';
@@ -77,14 +77,16 @@ const makeAppt = (overrides: Partial<IAgendaAppointment> = {}): IAgendaAppointme
 });
 
 const APPT_60MIN = makeAppt({ id: 1, durationMin: 60 });
-// durationToHeight(24, 60) = 48px — exactly at the boundary → should show service
-const APPT_24MIN = makeAppt({ id: 2, durationMin: 24, startTime: '11:00', endTime: '11:24' });
-// durationToHeight(23, 60) = 46px — below 48px threshold → should NOT show service
-const APPT_23MIN = makeAppt({
+// Geometry: AGENDA_GRID_SLOT_PX = 32px per 30 min. The service line renders only
+// on cards ≥ 80px tall; 40–79px cards show the "HH:MM – HH:MM" range instead.
+// durationToHeight(75, 32) = 80px — exactly at the boundary → shows service
+const APPT_75MIN = makeAppt({ id: 2, durationMin: 75, startTime: '11:00', endTime: '12:15' });
+// durationToHeight(74, 32) ≈ 78.9px — below the 80px threshold → no service line
+const APPT_74MIN = makeAppt({
   id: 3,
-  durationMin: 23,
+  durationMin: 74,
   startTime: '11:00',
-  endTime: '11:23',
+  endTime: '12:14',
   serviceName: 'Servicio Corto',
 });
 
@@ -281,7 +283,7 @@ describe('AgendaWeekGrid — appointment blocks', () => {
     ).toBeInTheDocument();
   });
 
-  it('shows service text when height >= 48px (60 min appointment)', () => {
+  it('a 60-min card (64px) shows the time range instead of the service line', () => {
     render(
       <AgendaWeekGrid
         weekDays={WEEK_DAYS}
@@ -291,11 +293,12 @@ describe('AgendaWeekGrid — appointment blocks', () => {
       />,
       { wrapper: Wrapper },
     );
-    expect(screen.getByText('Masaje Test')).toBeInTheDocument();
+    expect(screen.getByText('10:00 – 11:00')).toBeInTheDocument();
+    expect(screen.queryByText('Masaje Test')).not.toBeInTheDocument();
   });
 
-  it('shows service text when durationMin gives height exactly 48 (24 min)', () => {
-    const day = makeWeekDay({ appointments: [APPT_24MIN], citaCount: 1 });
+  it('shows service text when durationMin gives height exactly 80 (75 min)', () => {
+    const day = makeWeekDay({ appointments: [APPT_75MIN], citaCount: 1 });
     render(
       <AgendaWeekGrid
         weekDays={[day]}
@@ -308,8 +311,8 @@ describe('AgendaWeekGrid — appointment blocks', () => {
     expect(screen.getByText('Masaje Test')).toBeInTheDocument();
   });
 
-  it('hides service text when height < 48px (23 min appointment)', () => {
-    const day = makeWeekDay({ appointments: [APPT_23MIN], citaCount: 1 });
+  it('hides service text when height < 80px (74 min appointment)', () => {
+    const day = makeWeekDay({ appointments: [APPT_74MIN], citaCount: 1 });
     render(
       <AgendaWeekGrid
         weekDays={[day]}
@@ -1187,8 +1190,8 @@ describe('AgendaWeekGrid — day-header navigation', () => {
 // The track fires onDoubleClick only when canManage; jsdom's default
 // getBoundingClientRect returns an all-zero rect (top=0), so a doubleClick's
 // clientY IS the offset fed into topOffsetToTime(offset, dayStart=10,
-// slotHeight=60, snap=30, dayEnd=21, duration=0). clientY=120 → 60 min from
-// 10:00 → snapped "11:00" — a deterministic, mock-free geometry.
+// slotHeight=AGENDA_GRID_SLOT_PX=32, snap=30, dayEnd=21, duration=0). clientY=64 →
+// 60 min from 10:00 → snapped "11:00" — a deterministic, mock-free geometry.
 
 describe('AgendaWeekGrid — double-click empty cell creates a cita', () => {
   it("double-clicking an empty area of a day track fires onCreateAtSlot with that day's dateStr + snapped time", () => {
@@ -1207,7 +1210,7 @@ describe('AgendaWeekGrid — double-click empty cell creates a cita', () => {
     // it at an offset AWAY from that appointment (11:00, the slot after the 10:00 block).
     const trackInner = screen.getByRole('button', { name: /^Test Client/ }).parentElement;
     expect(trackInner).not.toBeNull();
-    fireEvent.doubleClick(trackInner!, { clientY: 120 });
+    fireEvent.doubleClick(trackInner!, { clientY: 64 });
     expect(onCreateAtSlot).toHaveBeenCalledWith({ dateStr: '2026-05-18', horaInicio: '11:00' });
   });
 
@@ -1257,7 +1260,7 @@ describe('AgendaWeekGrid — double-click empty cell creates a cita', () => {
       { wrapper: Wrapper },
     );
     const trackInner = screen.getByRole('button', { name: /^Test Client/ }).parentElement;
-    fireEvent.doubleClick(trackInner!, { clientY: 120 });
+    fireEvent.doubleClick(trackInner!, { clientY: 64 });
     expect(onCreateAtSlot).not.toHaveBeenCalled();
   });
 
@@ -1278,7 +1281,233 @@ describe('AgendaWeekGrid — double-click empty cell creates a cita', () => {
       { wrapper: Wrapper },
     );
     const trackInner = screen.getByRole('button', { name: /^MonAppt/ }).parentElement;
-    fireEvent.doubleClick(trackInner!, { clientY: 120 });
+    fireEvent.doubleClick(trackInner!, { clientY: 64 });
     expect(onCreateAtSlot).toHaveBeenCalledWith({ dateStr: '2026-05-18', horaInicio: '11:00' });
+  });
+});
+
+// ── Fase 2 redesign: header (day + number + "N citas"), today, now pill ───────
+
+describe('AgendaWeekGrid — redesigned day header', () => {
+  it('today\'s header carries aria-current="date"; the other days do not', () => {
+    render(
+      <AgendaWeekGrid
+        weekDays={WEEK_DAYS}
+        colorMap={COLOR_MAP}
+        therapists={[THERAPIST_1]}
+        {...DEFAULT_INTERACTIVE_PROPS}
+      />,
+      { wrapper: Wrapper },
+    );
+    expect(screen.getByRole('button', { name: 'Ver el día MIÉ 20' })).toHaveAttribute(
+      'aria-current',
+      'date',
+    );
+    expect(screen.getByRole('button', { name: 'Ver el día LUN 18' })).not.toHaveAttribute(
+      'aria-current',
+    );
+  });
+
+  it('each header groups weekday, number and the "N citas" count', () => {
+    const days = WEEK_DAYS.map((d) => (d.dateStr === '2026-05-19' ? { ...d, citaCount: 3 } : d));
+    render(
+      <AgendaWeekGrid
+        weekDays={days}
+        colorMap={COLOR_MAP}
+        therapists={[THERAPIST_1]}
+        {...DEFAULT_INTERACTIVE_PROPS}
+      />,
+      { wrapper: Wrapper },
+    );
+    const header = screen.getByRole('button', { name: 'Ver el día MAR 19' });
+    expect(header).toHaveTextContent('MAR');
+    expect(header).toHaveTextContent('19');
+    expect(header).toHaveTextContent('3 citas');
+  });
+});
+
+describe('AgendaWeekGrid — now pill', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('a week containing today shows the «ahora» pill with the current HH:MM', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 4, 20, 15, 40));
+    render(
+      <AgendaWeekGrid
+        weekDays={WEEK_DAYS}
+        colorMap={COLOR_MAP}
+        therapists={[THERAPIST_1]}
+        {...DEFAULT_INTERACTIVE_PROPS}
+      />,
+      { wrapper: Wrapper },
+    );
+    expect(screen.getByText('15:40').closest('[aria-hidden="true"]')).not.toBeNull();
+  });
+
+  it('a week without today shows no pill', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 4, 20, 15, 40));
+    const noToday = WEEK_DAYS.map((d) => ({ ...d, isToday: false }));
+    render(
+      <AgendaWeekGrid
+        weekDays={noToday}
+        colorMap={COLOR_MAP}
+        therapists={[THERAPIST_1]}
+        {...DEFAULT_INTERACTIVE_PROPS}
+      />,
+      { wrapper: Wrapper },
+    );
+    expect(screen.queryByText('15:40')).not.toBeInTheDocument();
+  });
+
+  it('outside the grid hours shows no pill', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 4, 20, 7, 5));
+    render(
+      <AgendaWeekGrid
+        weekDays={WEEK_DAYS}
+        colorMap={COLOR_MAP}
+        therapists={[THERAPIST_1]}
+        {...DEFAULT_INTERACTIVE_PROPS}
+      />,
+      { wrapper: Wrapper },
+    );
+    expect(screen.queryByText('07:05')).not.toBeInTheDocument();
+  });
+});
+
+// ── Phone layout (below md): 7-day strip + list grouped by day ────────────────
+
+describe('AgendaWeekGrid — compact (phone) layout', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function compact(): void {
+    vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query: string): MediaQueryList => ({
+        matches: true,
+        media: query,
+        onchange: null,
+        addListener: () => undefined,
+        removeListener: () => undefined,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+        dispatchEvent: () => false,
+      }),
+    );
+  }
+
+  const renderCompact = (weekDays: readonly IAgendaWeekDay[] = WEEK_DAYS, onActivate = vi.fn()) =>
+    render(
+      <AgendaWeekGrid
+        weekDays={weekDays}
+        colorMap={COLOR_MAP}
+        therapists={[THERAPIST_1]}
+        {...DEFAULT_INTERACTIVE_PROPS}
+        onActivate={onActivate}
+      />,
+      { wrapper: Wrapper },
+    );
+
+  it('renders a 7-button day strip; today is aria-current="date"', () => {
+    compact();
+    renderCompact();
+    const strip = screen.getByRole('group', { name: 'Días de la semana' });
+    const days = within(strip).getAllByRole('button');
+    expect(days).toHaveLength(7);
+    expect(
+      within(strip).getByRole('button', { name: 'Ir al miércoles 20 · 0 citas' }),
+    ).toHaveAttribute('aria-current', 'date');
+    expect(
+      within(strip).getByRole('button', { name: 'Ir al lunes 18 · 1 cita' }),
+    ).not.toHaveAttribute('aria-current');
+  });
+
+  it('renders one labelled region per day with its heading and count; today is prefixed "Hoy ·"', () => {
+    compact();
+    renderCompact();
+    const monday = screen.getByRole('region', { name: 'lunes 18 de mayo' });
+    expect(within(monday).getByText('1 cita')).toBeInTheDocument();
+    const today = screen.getByRole('region', { name: 'miércoles 20 de mayo' });
+    expect(within(today).getByText('Hoy · miércoles 20 de mayo')).toBeInTheDocument();
+  });
+
+  it('an empty day shows "Sin citas"', () => {
+    compact();
+    renderCompact();
+    const tuesday = screen.getByRole('region', { name: 'martes 19 de mayo' });
+    expect(within(tuesday).getByText('Sin citas')).toBeInTheDocument();
+  });
+
+  it('rows are sorted by start time and activate on click / Enter', () => {
+    compact();
+    const onActivate = vi.fn();
+    const day = makeWeekDay({
+      dateStr: '2026-05-18',
+      appointments: [
+        makeAppt({ id: 2, clientName: 'Tarde', startTime: '16:00', endTime: '17:00' }),
+        makeAppt({ id: 1, clientName: 'Mañana', startTime: '10:00', endTime: '11:00' }),
+      ],
+      citaCount: 2,
+    });
+    renderCompact([day], onActivate);
+    const rows = within(screen.getByRole('region', { name: 'lunes 18 de mayo' })).getAllByRole(
+      'button',
+    );
+    expect(rows.map((r) => r.getAttribute('aria-label'))).toEqual([
+      'Mañana · 10:00–11:00 · Masaje Test',
+      'Tarde · 16:00–17:00 · Masaje Test',
+    ]);
+    fireEvent.click(rows[0]);
+    expect(onActivate).toHaveBeenCalledWith(1);
+    fireEvent.keyDown(rows[1], { key: 'Enter' });
+    expect(onActivate).toHaveBeenCalledWith(2);
+  });
+
+  it('a terminal cita row appends the "(no editable)" hint', () => {
+    compact();
+    const day = makeWeekDay({
+      appointments: [makeAppt({ id: 9, clientName: 'Hecha', estado: 'completada' })],
+      citaCount: 1,
+    });
+    renderCompact([day]);
+    expect(
+      screen.getByRole('button', { name: 'Hecha · 10:00–11:00 · Masaje Test (no editable)' }),
+    ).toBeInTheDocument();
+  });
+
+  it('tapping a strip day scrolls its group into view', () => {
+    compact();
+    // jsdom does not implement scrollIntoView — install a spy for this test only.
+    const original = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView');
+    const scrollIntoView = vi.fn();
+    Object.defineProperty(Element.prototype, 'scrollIntoView', {
+      configurable: true,
+      writable: true,
+      value: scrollIntoView,
+    });
+    try {
+      renderCompact();
+      fireEvent.click(screen.getByRole('button', { name: 'Ir al martes 19 · 0 citas' }));
+      expect(scrollIntoView).toHaveBeenCalledTimes(1);
+      expect(scrollIntoView.mock.contexts[0]).toBe(
+        screen.getByRole('region', { name: 'martes 19 de mayo' }),
+      );
+    } finally {
+      if (original === undefined) {
+        Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+      } else {
+        Object.defineProperty(Element.prototype, 'scrollIntoView', original);
+      }
+    }
+  });
+
+  it('no grid structure in compact mode (no day-header buttons, no hour ruler)', () => {
+    compact();
+    renderCompact();
+    expect(screen.queryByRole('button', { name: /^Ver el día/ })).not.toBeInTheDocument();
   });
 });

@@ -25,6 +25,7 @@ import type {
   TEstadoCita,
   TNombreRol,
   TTipoHorario,
+  THorarioColor,
   TDiaSemana,
   TTipoAusencia,
   TEstadoServicio,
@@ -136,7 +137,8 @@ export interface IUpdateSalaDTO {
 export interface ITipoServicio {
   readonly id: TTipoServicioId;
   readonly nombre: string;
-  readonly descripcion: string | null;
+  /** Agrupación libre de la tabla (columna `categoria`, p. ej. 'masaje', 'ritual'). */
+  readonly categoria: string;
 }
 
 // ── Servicios ──────────────────────────────────────────────────────────────
@@ -168,16 +170,33 @@ export interface ICreateServicioDTO {
   readonly descripcion?: string;
 }
 
+/**
+ * Partial update. A field left out (`undefined`) means «no tocar».
+ * «Quitar» is explicit:
+ *   - `descripcion: null` clears the description.
+ *   - `esBono: false` writes `permite_bono = false` AND `sesiones_totales = null`.
+ *   - `sesionesTotales: null` clears the session count only.
+ *   - `tieneDescuento: false` writes `descuento = 0` (wins over `porcentajeDescuento`).
+ */
 export interface IUpdateServicioDTO {
   readonly nombre?: string;
-  readonly descripcion?: string;
+  readonly tipoServicioId?: TTipoServicioId;
+  readonly descripcion?: string | null;
   readonly duracionMinutos?: number;
   readonly precioBase?: number;
   readonly esBono?: boolean;
-  readonly sesionesTotales?: number;
+  readonly sesionesTotales?: number | null;
   readonly tieneDescuento?: boolean;
   readonly porcentajeDescuento?: number;
   readonly estado?: TEstadoServicio;
+}
+
+/**
+ * A catalogue entry: the service plus the centros it is assigned to
+ * (`servicios_centro`). `centroIds` is deduplicated and sorted ascending.
+ */
+export interface IServicioCatalogo extends IServicio {
+  readonly centroIds: readonly TCentroId[];
 }
 
 // ── Servicios_Centro (junction) ────────────────────────────────────────────
@@ -211,6 +230,15 @@ export interface IHorarioTrabajo {
   readonly horaInicio: string; // HH:MM
   readonly horaFin: string; // HH:MM — MUST be after horaInicio
   readonly activo: boolean;
+  /**
+   * Optional shift label (≤ HORARIO_ETIQUETA_MAX_LENGTH chars). Optional (not
+   * just nullable) so slim reads / legacy fixtures without the column stay valid.
+   */
+  readonly etiqueta?: string | null;
+  /** Optional palette key; null/undefined = use the therapist's stable colour. */
+  readonly color?: THorarioColor | null;
+  /** Optional free-text notes. */
+  readonly notas?: string | null;
 }
 
 export interface ICreateHorarioDTO {
@@ -221,6 +249,12 @@ export interface ICreateHorarioDTO {
   readonly fecha?: Date;
   readonly horaInicio: string;
   readonly horaFin: string;
+  /** Shift label; `null` clears it on update, omitted = unchanged. */
+  readonly etiqueta?: string | null;
+  /** Palette key; `null` = therapist colour (clears it on update). */
+  readonly color?: THorarioColor | null;
+  /** Notes; `null` clears them on update. */
+  readonly notas?: string | null;
 }
 
 // ── Ausencias ──────────────────────────────────────────────────────────────

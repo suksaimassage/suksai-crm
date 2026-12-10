@@ -248,9 +248,9 @@ export const StyledAvatar = styled.div<{
     css`
       background: linear-gradient(
         90deg,
-        ${({ theme }) => (theme.isDark ? 'oklch(0.32 0.05 204)' : theme.color.neutral[200])} 0%,
-        ${({ theme }) => (theme.isDark ? 'oklch(0.23 0.04 204)' : theme.color.neutral[100])} 50%,
-        ${({ theme }) => (theme.isDark ? 'oklch(0.32 0.05 204)' : theme.color.neutral[200])} 100%
+        ${({ theme }) => (theme.isDark ? 'oklch(0.37 0.048 217)' : theme.color.neutral[200])} 0%,
+        ${({ theme }) => (theme.isDark ? 'oklch(0.32 0.048 217)' : theme.color.neutral[100])} 50%,
+        ${({ theme }) => (theme.isDark ? 'oklch(0.37 0.048 217)' : theme.color.neutral[200])} 100%
       );
       background-size: 200% 100%;
       animation: ${shimmer} 1.5s ease-in-out infinite;

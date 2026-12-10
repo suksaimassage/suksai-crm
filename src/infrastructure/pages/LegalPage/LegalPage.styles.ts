@@ -157,7 +157,7 @@ export const StyledLegalLangBtn = styled.button<{ $active: boolean }>`
       $active
         ? theme.border.color.neutral.light
         : theme.isDark
-          ? 'oklch(0.23 0.04 204)'
+          ? 'oklch(0.32 0.048 217)'
           : 'oklch(0.95 0.02 67)'};
     color: ${({ theme }) => theme.color.text.secondary};
   }
@@ -373,6 +373,8 @@ export const BackLink = styled.a`
   align-items: center;
   justify-content: center;
   background: ${({ theme }) => theme.color.primary[500]};
+  /* Ink on the caramel fill in both themes (the inherited link colour failed contrast). */
+  color: ${({ theme }) => theme.color.brand.ink[900]};
   padding: ${({ theme }) => theme.spacing.sm} ${({ theme }) => theme.spacing.xl};
   border-radius: ${({ theme }) => theme.border.radius.md};
   border: none;
@@ -385,6 +387,7 @@ export const BackLink = styled.a`
     background: ${({ theme }) => theme.color.primary[600]};
     transform: translateY(-2px);
     box-shadow: ${({ theme }) => theme.effect.shadow.primary?.md};
+    color: ${({ theme }) => theme.color.brand.ink[900]};
     text-decoration: none;
   }
 

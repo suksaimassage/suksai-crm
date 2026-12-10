@@ -1,143 +1,77 @@
-import styled from 'styled-components';
+/**
+ * TherapistWeekRail.styles.ts — «Horas en sala» bar chart of «Mi semana».
+ *
+ * One vertical bar per weekday, height proportional to the busiest day; today
+ * is drawn in the dark accent, the rest in a warm neutral; a day with no
+ * minutes shows a hairline. Bars grow with `transform: scaleY` (only transform
+ * is animated; disabled under prefers-reduced-motion).
+ */
 
-export const StyledTherWeekRail = styled.aside`
+import styled, { css, keyframes } from 'styled-components';
+
+const CHART_HEIGHT_PX = 100;
+
+const grow = keyframes`
+  from { transform: scaleY(0); }
+  to   { transform: scaleY(1); }
+`;
+
+export const StyledBars = styled.ol`
+  ${({ theme }) => css`
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: ${theme.spacing.sm};
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  `}
+`;
+
+export const StyledBarItem = styled.li`
+  ${({ theme }) => css`
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: ${theme.spacing.sm};
+    min-width: 0;
+  `}
+`;
+
+export const StyledBarSlot = styled.span`
   display: flex;
-  flex-direction: column;
-  gap: 16px;
+  align-items: flex-end;
+  justify-content: center;
+  width: 100%;
+  height: ${String(CHART_HEIGHT_PX)}px;
 `;
 
-export const StyledTherWeekRailCard = styled.div`
-  background: ${({ theme }) => theme.color.background.card};
-  border: ${({ theme }) => theme.border.width.xs} ${({ theme }) => theme.border.style.solid}
-    ${({ theme }) =>
-      theme.isDark ? theme.border.color.neutral.light : theme.color.neutralWarm[200]};
-  border-radius: 14px;
-  overflow: hidden;
+export const StyledBar = styled.span<{ readonly $pct: number; readonly $today: boolean }>`
+  ${({ theme, $pct, $today }) => css`
+    display: block;
+    width: min(100%, 24px);
+    height: ${$pct > 0 ? `${String(Math.max(4, $pct))}%` : '2px'};
+    border-radius: ${$pct > 0 ? theme.border.radius.sm : theme.border.radius.full};
+    background: ${$today
+      ? theme.isDark
+        ? theme.color.brand.gold[400]
+        : theme.color.brand.ink[900]
+      : theme.isDark
+        ? theme.border.color.neutral.medium // warm brown reads muddy on petrol
+        : theme.color.neutralWarm[300]};
+    transform-origin: bottom;
+    animation: ${grow} ${theme.transition.duration.slow} ${theme.transition.timing.easeOut} both;
+
+    @media (prefers-reduced-motion: reduce) {
+      animation: none;
+    }
+  `}
 `;
 
-export const StyledTherWeekRailCardHeader = styled.div`
-  padding: 12px 16px;
-  border-bottom: ${({ theme }) => theme.border.width.xs} ${({ theme }) => theme.border.style.solid}
-    ${({ theme }) =>
-      theme.isDark ? theme.border.color.neutral.light : theme.color.neutralWarm[200]};
-`;
-
-export const StyledTherWeekRailCardTitle = styled.h3`
-  font-family: ${({ theme }) => theme.typography.font.body};
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: ${({ theme }) => (theme.isDark ? theme.color.brand.ink[500] : theme.color.brand.ink[900])};
-  margin: 0;
-`;
-
-export const StyledTherWeekRailCardBody = styled.div`
-  padding: 14px 16px;
-`;
-
-// ── Balance stats ─────────────────────────────────────────────────────────────
-
-export const StyledTherWeekBalanceGrid = styled.div`
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
-`;
-
-export const StyledTherWeekBalanceStat = styled.div`
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-`;
-
-export const StyledTherWeekBalanceStatValue = styled.span`
-  font-family: ${({ theme }) => theme.typography.font.display};
-  font-size: ${({ theme }) => theme.typography.size['2xl']};
-  font-weight: 300;
-  line-height: 1;
-  color: ${({ theme }) =>
-    theme.isDark ? theme.color.text.primary[100] : theme.color.brand.ink[900]};
-`;
-
-export const StyledTherWeekBalanceStatLabel = styled.span`
-  font-family: ${({ theme }) => theme.typography.font.body};
-  font-size: 10.5px;
-  color: ${({ theme }) =>
-    theme.isDark ? theme.color.brand.gold[300] : theme.color.brand.ink[500]};
-`;
-
-// ── Upcoming appointment rows ─────────────────────────────────────────────────
-
-export const StyledTherWeekUpcomingItem = styled.div`
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 10px 0;
-  border-bottom: 1px solid ${({ theme }) => theme.color.neutralWarm[200]};
-
-  &:last-child {
-    border-bottom: none;
-    padding-bottom: 0;
-  }
-`;
-
-export const StyledTherWeekUpcomingDate = styled.div`
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  width: 32px;
-  flex-shrink: 0;
-`;
-
-export const StyledTherWeekUpcomingDateDay = styled.span`
-  font-family: ${({ theme }) => theme.typography.font.body};
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: ${({ theme }) =>
-    theme.isDark ? theme.color.text.primary[100] : theme.color.brand.ink[500]};
-`;
-
-export const StyledTherWeekUpcomingDateNum = styled.span`
-  font-family: ${({ theme }) => theme.typography.font.display};
-  font-size: 18px;
-  font-weight: 300;
-  line-height: 1;
-  color: ${({ theme }) =>
-    theme.isDark ? theme.color.text.primary[100] : theme.color.brand.ink[900]};
-`;
-
-export const StyledTherWeekUpcomingMeta = styled.div`
-  flex: 1;
-  min-width: 0;
-`;
-
-export const StyledTherWeekUpcomingTime = styled.span`
-  font-family: ${({ theme }) => theme.typography.font.mono};
-  font-size: 11px;
-  font-weight: 600;
-  color: ${({ theme }) =>
-    theme.isDark ? theme.color.text.primary[100] : theme.color.brand.ink[900]};
-  display: block;
-`;
-
-export const StyledTherWeekUpcomingService = styled.span`
-  font-family: ${({ theme }) => theme.typography.font.body};
-  font-size: 11.5px;
-  color: ${({ theme }) =>
-    theme.isDark ? theme.color.brand.gold[300] : theme.color.brand.ink[500]};
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  display: block;
-  margin-top: 2px;
-`;
-
-export const StyledTherWeekEmpty = styled.p`
-  font-family: ${({ theme }) => theme.typography.font.body};
-  font-size: 12.5px;
-  color: ${({ theme }) => theme.color.brand.ink[500]};
-  margin: 0;
-  padding: 4px 0;
+export const StyledBarDay = styled.span<{ readonly $today: boolean }>`
+  ${({ theme, $today }) => css`
+    font-family: ${theme.typography.font.body};
+    font-size: ${theme.typography.size.xs};
+    font-weight: ${$today ? theme.typography.weight.bold : theme.typography.weight.regular};
+    color: ${$today ? theme.color.text.primary : theme.color.text.muted};
+  `}
 `;

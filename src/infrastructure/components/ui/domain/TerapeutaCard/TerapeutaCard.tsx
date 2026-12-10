@@ -1,18 +1,69 @@
+/**
+ * TerapeutaCard — therapist card of the Terapeutas directory (redesign Fase 5).
+ *
+ * Header (stable-colour initials avatar, serif name, role with icon, «Top
+ * semana» badge, estado pill, ⋮ menu Editar / Horario de trabajo), then
+ * ESPECIALIDADES (max 2 chips + «+N»), SEMANA (hours + L–D pills: shift =
+ * soft fill, none = muted, today = gold outline), the «Próxima» strip and a
+ * footer with the week figures — or «Recepción · no realiza sesiones» for
+ * reception-only staff.
+ *
+ * Presentational: every figure comes from `ITerapeutaAggregate`; the colour,
+ * the «Top semana» flag and the team revenue maximum are derived by the page
+ * (`@infra/utils/terapeutas.directory`) so they stay consistent across cards.
+ */
+
+import { useId } from 'react';
+import type { ReactElement, SyntheticEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { SyntheticEvent } from 'react';
 import { DropdownMenu } from '@infra/components/ui/common/DropdownMenu';
+import type { DropdownEntry } from '@infra/components/ui/common/Dropdown/Dropdown.types';
+import { VisuallyHidden } from '@infra/components/ui/shared/VisuallyHidden';
 import type { ITerapeutaAggregate } from '@infra/hooks/useTerapeutas';
 import type { TTerapeutaEstado } from '@domain/types';
-import type { IHorarioRaw } from '@infra/adapters/SupabaseTerapeutasAdapter';
-import type { DropdownEntry } from '@infra/components/ui/common/Dropdown/Dropdown.types';
+import {
+  ISO_WEEKDAYS,
+  formatEurosEnteros,
+  isRecepcionOnly,
+  isoWeekday,
+  primaryRol,
+  terapeutaInitials,
+  toneForId,
+  weekdaysWithShift,
+} from '@infra/utils/terapeutas.directory';
+import type { TTerapeutaTone } from '@infra/utils/terapeutas.directory';
+import {
+  IcoCalendar,
+  IcoClock,
+  IcoDesk,
+  IcoDotsVertical,
+  IcoLotus,
+  IcoPencil,
+} from './terapeuta.icons';
 import * as S from './TerapeutaCard.styles';
 
-// ── Props interfaces ──────────────────────────────────────────────────────────
+const MAX_VISIBLE_ESPECIALIDADES = 2;
+
+// ── Formatting helpers ──────────────────────────────────────────────────────
+
+function formatHour(date: Date, locale: string): string {
+  return date.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
+}
+
+// ── Props ───────────────────────────────────────────────────────────────────
 
 interface ITerapeutaCardProps {
   readonly aggregate: ITerapeutaAggregate;
   readonly onEdit: () => void;
   readonly onManageSchedule: () => void;
+  /** Stable colour of the therapist (defaults to a round-robin by id). */
+  readonly tone?: TTerapeutaTone;
+  /** True for the single therapist with the most sessions this week. */
+  readonly isTopSemana?: boolean;
+  /** Highest weekly revenue of the team — scale of the revenue bar. */
+  readonly maxIngresosEquipo?: number;
+  /** «Today» reference for the week pills (injectable for tests). */
+  readonly today?: Date;
 }
 
 interface IActionsProps {
@@ -26,121 +77,33 @@ interface IStatusPillProps {
 }
 
 interface IWeekBarProps {
-  readonly horarios: readonly IHorarioRaw[];
+  readonly aggregate: ITerapeutaAggregate;
+  readonly today: Date;
 }
 
 interface IFootStatsProps {
   readonly sesiones: number;
   readonly ingresos: number;
+  readonly maxIngresos: number;
   readonly servicioMasRealizado: string | null;
 }
 
-// ── Icon primitives ────────────────────────────────────────────────────────
+// ── StatusPill ──────────────────────────────────────────────────────────────
 
-const IcoDotsVertical = () => (
-  <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-    <circle cx="12" cy="5" r="1.8" />
-    <circle cx="12" cy="12" r="1.8" />
-    <circle cx="12" cy="19" r="1.8" />
-  </svg>
-);
-
-const IcoPencil = () => (
-  <svg
-    width="16"
-    height="16"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.8"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-  >
-    <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
-    <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
-  </svg>
-);
-
-const IcoClock = () => (
-  <svg
-    width="16"
-    height="16"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.8"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-  >
-    <circle cx="12" cy="12" r="9" />
-    <path d="M12 7v5l3 2" />
-  </svg>
-);
-
-const IcoRoom = () => (
-  <svg
-    width="12"
-    height="12"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.8"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-  >
-    <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7z" />
-    <circle cx="12" cy="9" r="2.5" />
-  </svg>
-);
-
-const IcoCalendar = () => (
-  <svg
-    width="12"
-    height="12"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.8"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-  >
-    <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
-    <line x1="16" y1="2" x2="16" y2="6" />
-    <line x1="8" y1="2" x2="8" y2="6" />
-    <line x1="3" y1="10" x2="21" y2="10" />
-  </svg>
-);
-
-// ── Avatar initials helper ─────────────────────────────────────────────────
-
-function buildInitials(nombre: string): string {
-  return nombre
-    .split(' ')
-    .slice(0, 2)
-    .map((w) => w.charAt(0).toUpperCase())
-    .join('');
-}
-
-// ── StatusPill sub-component ───────────────────────────────────────────────
-
-const TerapeutaCardStatusPill = ({ estado }: IStatusPillProps) => {
+const TerapeutaCardStatusPill = ({ estado }: IStatusPillProps): ReactElement => {
   const { t } = useTranslation('terapeutas');
-  return (
-    <S.StyledStatusPill $estado={estado} role="status" aria-label={t(`status.${estado}`)}>
-      {t(`status.${estado}`)}
-    </S.StyledStatusPill>
-  );
+  return <S.StyledStatusPill $estado={estado}>{t(`status.${estado}`)}</S.StyledStatusPill>;
 };
 
 TerapeutaCardStatusPill.displayName = 'TerapeutaCard.StatusPill';
 
-// ── Actions sub-component (3-dots menu) ───────────────────────────────────
+// ── Actions (⋮ menu) ────────────────────────────────────────────────────────
 
-const TerapeutaCardActions = ({ nombre, onEdit, onManageSchedule }: IActionsProps) => {
+const TerapeutaCardActions = ({
+  nombre,
+  onEdit,
+  onManageSchedule,
+}: IActionsProps): ReactElement => {
   const { t } = useTranslation('terapeutas');
 
   const entries: DropdownEntry[] = [
@@ -155,17 +118,17 @@ const TerapeutaCardActions = ({ nombre, onEdit, onManageSchedule }: IActionsProp
       type: 'item',
       id: 'horario',
       label: t('card.menu.horario'),
-      icon: <IcoClock />,
+      icon: <IcoCalendar />,
       onClick: onManageSchedule,
     },
   ];
 
-  const stop = (e: SyntheticEvent) => {
+  const stop = (e: SyntheticEvent): void => {
     e.stopPropagation();
   };
 
   return (
-    <S.StyledTerapeutaCardActions onClick={stop} onKeyDown={stop}>
+    <S.StyledMenuSlot onClick={stop} onKeyDown={stop}>
       <DropdownMenu
         align="right"
         entries={entries}
@@ -179,183 +142,187 @@ const TerapeutaCardActions = ({ nombre, onEdit, onManageSchedule }: IActionsProp
           </S.StyledMenuTrigger>
         }
       />
-    </S.StyledTerapeutaCardActions>
+    </S.StyledMenuSlot>
   );
 };
 
 TerapeutaCardActions.displayName = 'TerapeutaCard.Actions';
 
-// ── WeekBar sub-component — labels on top, bars below ─────────────────────
+// ── WeekBar (L–D pills) ─────────────────────────────────────────────────────
 
-const ISO_DAYS = [1, 2, 3, 4, 5, 6, 7] as const;
-
-const TerapeutaCardWeekBar = ({ horarios }: IWeekBarProps) => {
+const TerapeutaCardWeekBar = ({ aggregate, today }: IWeekBarProps): ReactElement => {
   const { t } = useTranslation('terapeutas');
-  const today = new Date();
-  const rawDay = today.getDay();
-  const todayIso = rawDay === 0 ? 7 : rawDay;
+  const todayIso = isoWeekday(today);
+  const shiftDays = weekdaysWithShift(aggregate.horariosSemanales, today);
 
   return (
-    <S.StyledWeekBarSection>
-      <S.StyledWeekBarDayLabels aria-hidden="true">
-        {ISO_DAYS.map((day) => (
-          <S.StyledDayLabel key={day} $isToday={day === todayIso}>
-            {t(`days.${day}`)}
-          </S.StyledDayLabel>
-        ))}
-      </S.StyledWeekBarDayLabels>
-      <S.StyledWeekBarGrid role="group" aria-label={t('card.horas_semana', { hours: '' }).trim()}>
-        {ISO_DAYS.map((day) => {
-          const horario = horarios.find((h) => h.tipo === 'recurrente' && h.dia_semana === day);
-          const isToday = day === todayIso;
-
-          let heightPct = 0;
-          if (horario !== undefined) {
-            const parts0 = horario.hora_inicio.split(':');
-            const parts1 = horario.hora_fin.split(':');
-            const startH = parseInt(parts0[0] ?? '0', 10);
-            const endH = parseInt(parts1[0] ?? '0', 10);
-            const hours = Math.max(0, endH - startH);
-            heightPct = Math.min(100, Math.max(8, (hours / 10) * 100));
-          }
-
-          return (
-            <S.StyledWeekBarCol
-              key={day}
-              $hasShift={horario !== undefined}
-              $isToday={isToday}
-              $heightPct={heightPct}
-              aria-label={`${t(`days.${day}`)}${horario !== undefined ? ` · ${horario.hora_inicio}–${horario.hora_fin}` : ''}`}
-            />
-          );
-        })}
-      </S.StyledWeekBarGrid>
-    </S.StyledWeekBarSection>
+    <S.StyledWeekList aria-label={t('card.semana_aria')}>
+      {ISO_WEEKDAYS.map((day) => {
+        const hasShift = shiftDays.has(day);
+        const isToday = day === todayIso;
+        const dayName = t(`weekdays_long.${String(day)}`);
+        const dia = isToday ? t('card.dia_hoy', { dia: dayName }) : dayName;
+        return (
+          <S.StyledWeekDay key={day} $hasShift={hasShift} $isToday={isToday}>
+            <span aria-hidden="true">{t(`days.${String(day)}`)}</span>
+            <VisuallyHidden>
+              {hasShift ? t('card.dia_con_horario', { dia }) : t('card.dia_sin_horario', { dia })}
+            </VisuallyHidden>
+          </S.StyledWeekDay>
+        );
+      })}
+    </S.StyledWeekList>
   );
 };
 
 TerapeutaCardWeekBar.displayName = 'TerapeutaCard.WeekBar';
 
-// ── FootStats sub-component ────────────────────────────────────────────────
+// ── FootStats ───────────────────────────────────────────────────────────────
 
-const TerapeutaCardFootStats = ({ sesiones, ingresos, servicioMasRealizado }: IFootStatsProps) => {
-  const { t } = useTranslation('terapeutas');
+const TerapeutaCardFootStats = ({
+  sesiones,
+  ingresos,
+  maxIngresos,
+  servicioMasRealizado,
+}: IFootStatsProps): ReactElement => {
+  const { t, i18n } = useTranslation('terapeutas');
+  const pct = maxIngresos > 0 ? (ingresos / maxIngresos) * 100 : 0;
 
   return (
-    <S.StyledFootStats>
-      <S.StyledFootStatCell>
-        <S.StyledFootStatValue>{sesiones}</S.StyledFootStatValue>
-        <S.StyledFootStatLabel>{t('card.sesiones_label')}</S.StyledFootStatLabel>
-      </S.StyledFootStatCell>
-      <S.StyledFootStatCell>
-        {servicioMasRealizado !== null ? (
-          <S.StyledFootStatServicio title={servicioMasRealizado}>
-            {servicioMasRealizado}
-          </S.StyledFootStatServicio>
-        ) : (
-          <S.StyledFootStatValueMuted>{t('kpi.no_data')}</S.StyledFootStatValueMuted>
-        )}
-        <S.StyledFootStatLabel>{t('card.servicio_label')}</S.StyledFootStatLabel>
-      </S.StyledFootStatCell>
-      <S.StyledFootStatCell $last>
-        <S.StyledFootStatValueGold>€{ingresos.toFixed(0)}</S.StyledFootStatValueGold>
-        <S.StyledFootStatLabel>{t('card.ingresos_label')}</S.StyledFootStatLabel>
-      </S.StyledFootStatCell>
-    </S.StyledFootStats>
+    <S.StyledFooter>
+      <S.StyledFooterCell>
+        <S.StyledFooterValue>{sesiones}</S.StyledFooterValue>
+        <S.StyledFooterLabel>{t('card.sesiones_label')}</S.StyledFooterLabel>
+      </S.StyledFooterCell>
+      <S.StyledFooterCell>
+        <S.StyledFooterValue $variant="text" title={servicioMasRealizado ?? undefined}>
+          {servicioMasRealizado ?? t('kpi.no_data')}
+        </S.StyledFooterValue>
+        <S.StyledFooterLabel>{t('card.servicio_label')}</S.StyledFooterLabel>
+      </S.StyledFooterCell>
+      <S.StyledFooterCell>
+        <S.StyledFooterValue $variant="money">
+          {formatEurosEnteros(ingresos, i18n.language)}
+        </S.StyledFooterValue>
+        <S.StyledRevenueBar aria-hidden="true" $pct={pct} />
+        <S.StyledFooterLabel>{t('card.ingresos_label')}</S.StyledFooterLabel>
+      </S.StyledFooterCell>
+    </S.StyledFooter>
   );
 };
 
 TerapeutaCardFootStats.displayName = 'TerapeutaCard.FootStats';
 
-// ── Root card ─────────────────────────────────────────────────────────────────
+// ── Root card ───────────────────────────────────────────────────────────────
 
-const TerapeutaCardRoot = ({ aggregate, onEdit, onManageSchedule }: ITerapeutaCardProps) => {
-  const { t } = useTranslation('terapeutas');
-  const year = aggregate.createdAt.getFullYear();
-  const isMasajista = aggregate.roles.includes('masajista');
+const TerapeutaCardRoot = ({
+  aggregate,
+  onEdit,
+  onManageSchedule,
+  tone,
+  isTopSemana = false,
+  maxIngresosEquipo,
+  today = new Date(),
+}: ITerapeutaCardProps): ReactElement => {
+  const { t, i18n } = useTranslation('terapeutas');
+  const nameId = useId();
   const fullName = `${aggregate.nombre} ${aggregate.apellidos}`.trim();
+  const rol = primaryRol(aggregate.roles);
+  const recepcionOnly = isRecepcionOnly(aggregate.roles);
+  const resolvedTone = tone ?? toneForId(aggregate.usuarioId);
 
-  const primaryRole = aggregate.roles.includes('masajista')
-    ? t('roles.masajista')
-    : aggregate.roles.includes('recepcionista')
-      ? t('roles.recepcionista')
-      : (aggregate.roles[0] ?? '');
-
-  const proximaTime =
-    aggregate.proximaCita !== null
-      ? aggregate.proximaCita.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-      : null;
+  const visibles = aggregate.especialidades.slice(0, MAX_VISIBLE_ESPECIALIDADES);
+  const ocultas = aggregate.especialidades.slice(MAX_VISIBLE_ESPECIALIDADES);
 
   const proximaLabel =
-    proximaTime !== null
-      ? [t('card.proxima', { time: proximaTime }), aggregate.proximaCitaSala]
-          .filter(Boolean)
+    aggregate.proximaCita !== null
+      ? [
+          t('card.proxima', { time: formatHour(aggregate.proximaCita, i18n.language) }),
+          aggregate.proximaCitaSala,
+        ]
+          .filter((part): part is string => part !== null && part !== '')
           .join(' · ')
       : t('card.sin_proxima');
 
   return (
-    <S.StyledTerapeutaCard role="article" aria-label={fullName}>
-      {/* Row 1: horizontal header — avatar + name/role/status + 3-dots */}
-      <S.StyledCardHeader>
-        <S.StyledAvatarWrap>
-          <S.StyledAvatarCircle aria-hidden="true">
-            {buildInitials(aggregate.nombre)}
-          </S.StyledAvatarCircle>
-          <S.StyledStatusDot $estado={aggregate.estadoActual} aria-hidden="true" />
-        </S.StyledAvatarWrap>
-        <S.StyledHeaderTextBlock>
-          <S.StyledTerapeutaName>{fullName}</S.StyledTerapeutaName>
-          <S.StyledHeaderSubRow>
-            <S.StyledRoleLabel>{primaryRole}</S.StyledRoleLabel>
-            <TerapeutaCardStatusPill estado={aggregate.estadoActual} />
-          </S.StyledHeaderSubRow>
-        </S.StyledHeaderTextBlock>
-        <TerapeutaCardActions
-          nombre={aggregate.nombre}
-          onEdit={onEdit}
-          onManageSchedule={onManageSchedule}
-        />
-      </S.StyledCardHeader>
+    <S.StyledTerapeutaCard aria-labelledby={nameId}>
+      <S.StyledCardBody>
+        <S.StyledCardHeader>
+          <S.StyledAvatar $tone={resolvedTone} aria-hidden="true">
+            {terapeutaInitials(aggregate.nombre, aggregate.apellidos)}
+          </S.StyledAvatar>
+          <S.StyledHeaderText>
+            <S.StyledTerapeutaName id={nameId}>{fullName}</S.StyledTerapeutaName>
+            <S.StyledRoleRow>
+              {rol !== null && (
+                <S.StyledRoleLabel>
+                  {rol === 'masajista' ? <IcoLotus /> : <IcoDesk />}
+                  {t(`roles.${rol}`)}
+                </S.StyledRoleLabel>
+              )}
+              {isTopSemana && <S.StyledTopBadge>{t('card.top_semana')}</S.StyledTopBadge>}
+            </S.StyledRoleRow>
+          </S.StyledHeaderText>
+          <TerapeutaCardStatusPill estado={aggregate.estadoActual} />
+          <TerapeutaCardActions
+            nombre={fullName}
+            onEdit={onEdit}
+            onManageSchedule={onManageSchedule}
+          />
+        </S.StyledCardHeader>
 
-      {/* Row 2: sala (if en_sala) + creation date */}
-      <S.StyledCardInfoRow>
-        {aggregate.salaActual !== null && (
-          <S.StyledMetaItem>
-            <IcoRoom />
-            {aggregate.salaActual}
-          </S.StyledMetaItem>
+        <S.StyledSectionLabel>{t('card.especialidades_label')}</S.StyledSectionLabel>
+        {aggregate.especialidades.length > 0 ? (
+          <S.StyledChipList>
+            {visibles.map((esp) => (
+              <S.StyledEspecialidadChip key={esp} title={esp}>
+                {esp}
+              </S.StyledEspecialidadChip>
+            ))}
+            {ocultas.length > 0 && (
+              <S.StyledEspecialidadChip $more title={ocultas.join(', ')}>
+                <span aria-hidden="true">
+                  {t('card.mas_especialidades', { count: ocultas.length })}
+                </span>
+                <VisuallyHidden>
+                  {t('card.mas_especialidades_aria', {
+                    count: ocultas.length,
+                    lista: ocultas.join(', '),
+                  })}
+                </VisuallyHidden>
+              </S.StyledEspecialidadChip>
+            )}
+          </S.StyledChipList>
+        ) : (
+          <S.StyledMutedText>
+            {recepcionOnly ? t('card.sin_especialidades_recepcion') : t('card.sin_especialidades')}
+          </S.StyledMutedText>
         )}
-        <S.StyledMetaItem>
-          <IcoCalendar />
-          {t('card.desde', { year })}
-        </S.StyledMetaItem>
-      </S.StyledCardInfoRow>
 
-      {/* Row 3: service type badges */}
-      {aggregate.especialidades.length > 0 && (
-        <S.StyledEspecialidadesStrip>
-          {aggregate.especialidades.map((esp) => (
-            <S.StyledEspecialidadTag key={esp}>{esp}</S.StyledEspecialidadTag>
-          ))}
-        </S.StyledEspecialidadesStrip>
-      )}
+        <S.StyledSectionRow>
+          <S.StyledSectionLabel>{t('card.semana_label')}</S.StyledSectionLabel>
+          <S.StyledHorasLabel>
+            {t('card.horas_semana', { hours: aggregate.totalHorasSemana })}
+          </S.StyledHorasLabel>
+        </S.StyledSectionRow>
+        <TerapeutaCardWeekBar aggregate={aggregate} today={today} />
 
-      {/* Row 4: week schedule bars */}
-      <TerapeutaCardWeekBar horarios={aggregate.horariosSemanales} />
+        <S.StyledProxima $hasCita={aggregate.proximaCita !== null}>
+          <IcoClock />
+          <span>{proximaLabel}</span>
+        </S.StyledProxima>
+      </S.StyledCardBody>
 
-      {/* Row 5: total hours this week ← → proxima cita time + sala */}
-      <S.StyledWeekMetaRow>
-        <S.StyledHorasLabel>
-          {t('card.horas_semana', { hours: aggregate.totalHorasSemana })}
-        </S.StyledHorasLabel>
-        <S.StyledProximaCita aria-live="polite">{proximaLabel}</S.StyledProximaCita>
-      </S.StyledWeekMetaRow>
-
-      {/* Footer: performance stats — masajistas only */}
-      {isMasajista && (
+      {recepcionOnly ? (
+        <S.StyledFooterRecepcion>
+          <IcoDesk />
+          {t('card.recepcion_footer')}
+        </S.StyledFooterRecepcion>
+      ) : (
         <TerapeutaCardFootStats
           sesiones={aggregate.sesionesEstaSemana}
           ingresos={aggregate.ingresosSemana}
+          maxIngresos={maxIngresosEquipo ?? aggregate.ingresosSemana}
           servicioMasRealizado={aggregate.servicioMasRealizado}
         />
       )}
@@ -365,7 +332,7 @@ const TerapeutaCardRoot = ({ aggregate, onEdit, onManageSchedule }: ITerapeutaCa
 
 TerapeutaCardRoot.displayName = 'TerapeutaCard';
 
-// ── Compound component assembly ───────────────────────────────────────────────
+// ── Compound component assembly ─────────────────────────────────────────────
 
 export const TerapeutaCard = Object.assign(TerapeutaCardRoot, {
   StatusPill: TerapeutaCardStatusPill,

@@ -2,7 +2,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { SupabaseAgendaAdapter } from '@infra/adapters/SupabaseAgendaAdapter';
 import { AgendaEnrichmentService } from '@domain/services/AgendaEnrichmentService';
 import { TERAPEUTAS_QUERY_KEY } from '@infra/hooks/useAgendaTerapeutas';
-import type { TCentroId } from '@domain/types';
+import type { TCentroId, TUserId } from '@domain/types';
+import type { IWorkingWindow } from '@domain/index';
 import type {
   IAgendaAppointment,
   IAgendaTherapist,
@@ -13,6 +14,9 @@ import type {
 } from '@domain/models/agenda.models';
 
 const adapter = new SupabaseAgendaAdapter();
+
+// Module-level so the fallback keeps one identity (prop of memo(AgendaCalendarGrid)).
+const EMPTY_WINDOWS_MAP: ReadonlyMap<TUserId, readonly IWorkingWindow[]> = new Map();
 
 export interface IUseAdminAgendaDataResult {
   readonly therapists: readonly IAgendaTherapist[];
@@ -27,6 +31,11 @@ export interface IUseAdminAgendaDataResult {
   readonly kpis: readonly IAgendaKpi[];
   readonly alerts: readonly IAgendaAlert[];
   readonly legendItems: readonly IAgendaLegendItem[];
+  /**
+   * Working windows per therapist for the date (day grid: occupancy, breaks and
+   * where «Añadir cita» is offered). Stable reference per fetched result.
+   */
+  readonly workingWindowsByTherapist: ReadonlyMap<TUserId, readonly IWorkingWindow[]>;
   /** Today's total (real) citas for the active centro — drives the admin role-toggle badge. */
   readonly adminCount: number;
   readonly isLoading: boolean;
@@ -98,7 +107,19 @@ export const useAdminAgendaData = (
       // adminCount mirrors the "Reservas · Hoy" KPI (real citas only) so the
       // role-toggle badge and the KPI never disagree.
       const adminCount = kpis.find((k) => k.id === 'reservas-hoy')?.value ?? 0;
-      return { appointments, unassignedAppointments, therapists, kpis, alerts, adminCount };
+      const workingWindowsByTherapist = AgendaEnrichmentService.deriveWorkingWindows(
+        horariosMap,
+        parsedDate,
+      );
+      return {
+        appointments,
+        unassignedAppointments,
+        therapists,
+        kpis,
+        alerts,
+        adminCount,
+        workingWindowsByTherapist,
+      };
     },
     enabled: centroId !== null,
     staleTime: 60_000,
@@ -112,6 +133,7 @@ export const useAdminAgendaData = (
     alerts: data?.alerts ?? [],
     legendItems: AgendaEnrichmentService.legendItems,
     adminCount: data?.adminCount ?? 0,
+    workingWindowsByTherapist: data?.workingWindowsByTherapist ?? EMPTY_WINDOWS_MAP,
     isLoading,
     isError,
   };

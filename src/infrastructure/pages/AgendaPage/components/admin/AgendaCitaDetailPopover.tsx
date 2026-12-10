@@ -1,34 +1,41 @@
 /**
- * AgendaCitaDetailPopover — anchored read-then-act surface (Designer §1.5, §1.6, §3.2).
+ * AgendaCitaDetailPopover — anchored read-then-act surface for one cita.
  *
  * Wraps the activated event element as the Popover trigger (controlled `open`),
- * so the panel scales from the clicked block (spatial continuity) and Popover's
- * focus-return restores focus to the event on close (§5). Loads the authoritative
- * cita via `useCitaById` for estado + loading/not-found/error; the lightweight
- * `IAgendaAppointment` supplies display strings immediately (no blank flash).
+ * so the panel anchors to the clicked block and Popover's focus-return restores
+ * focus to it on close. Loads the authoritative cita via `useCitaById` for
+ * estado + loading/not-found/error; the lightweight `IAgendaAppointment`
+ * supplies display strings immediately (no blank flash).
  *
- * Lifecycle actions (Confirmar / estado menu / Editar / Cancelar) are the single
- * source of truth for the cita and are gated:
- *  - permission (canManageCitas) → HIDDEN entirely;
- *  - state legality → specific buttons OMITTED, the generic estado menu DISABLED.
+ * Layout (Fase 2 redesign): estado pill + close → client name (display font,
+ * accent bar) → meta rows (time, service · sala, therapist, centro) → notes box →
+ * actions footer (Confirmar cita / Editar / Cancelar cita).
  *
- * The actual mutations + edit modal + cancel dialog live in the parent view; this
+ * Actions are gated: permission (canManage) → HIDDEN; state legality → the
+ * confirm button only for 'pendiente'. Mutations live in the parent view; this
  * component only signals intent via callbacks.
  */
 
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { Popover, PopoverHeader, PopoverBody } from '@infra/components/ui/common/Popover';
+import { Popover } from '@infra/components/ui/common/Popover';
 import { Button } from '@infra/components/ui/common/Button';
-import { Tag } from '@infra/components/ui/common/Tag';
-import { Chip } from '@infra/components/ui/common/Chip';
 import { Empty } from '@infra/components/ui/common/Empty';
 import { useCitaById } from '@infra/hooks/useCitaById';
 import type { IAgendaAppointment } from '@domain/models/agenda.models';
 import type { TCitaId, TEstadoCita } from '@domain/types';
-import { ESTADO_GLYPH, ESTADO_TAG_COLOR } from '../shared/agendaEstado';
+import { StyledEstadoPill } from './agendaGrid.shared.styles';
 import {
+  IcoAgendaClock,
+  IcoAgendaClose,
+  IcoAgendaPin,
+  IcoAgendaService,
+  IcoAgendaUser,
+} from './agendaGrid.icons';
+import {
+  StyledDetailPopoverBody,
   StyledDetailBody,
+  StyledDetailTop,
   StyledDetailClient,
   StyledCoupleTag,
   StyledDetailMetaList,
@@ -36,6 +43,8 @@ import {
   StyledDetailMetaIcon,
   StyledDetailMetaTime,
   StyledDetailNotes,
+  StyledDetailNotesLabel,
+  StyledDetailNotesText,
   StyledDetailActions,
   StyledDetailActionsRow,
   StyledDetailSkeleton,
@@ -46,8 +55,10 @@ interface IAgendaCitaDetailPopoverProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly appointment: IAgendaAppointment;
-  /** Centre display name for the meta list (optional). */
+  /** Centre display name for the meta list (optional fallback). */
   readonly centroName?: string;
+  /** Assigned therapist display name (optional — row hidden when absent). */
+  readonly therapistName?: string;
   /** True if the current user may mutate citas (superadmin/recepcionista). */
   readonly canManage: boolean;
   /** A mutation is in flight for this cita → disable actions, show busy. */
@@ -55,8 +66,7 @@ interface IAgendaCitaDetailPopoverProps {
   readonly onConfirm: (id: TCitaId) => void;
   /**
    * Retained on the contract (parents still pass it) but no longer consumed
-   * here — the inline estado Select was replaced by a read-only differential
-   * Tag; estado transitions now go through the Edit modal.
+   * here — estado transitions go through the Edit modal.
    */
   readonly onChangeEstado: (id: TCitaId, estado: TEstadoCita) => void;
   readonly onEdit: (id: TCitaId) => void;
@@ -70,6 +80,7 @@ export const AgendaCitaDetailPopover = ({
   onOpenChange,
   appointment,
   centroName,
+  therapistName,
   canManage,
   actionPending,
   onConfirm,
@@ -90,14 +101,33 @@ export const AgendaCitaDetailPopover = ({
   // fall back to the view-level `centroName` prop for callers that still pass it.
   const centroLabel = appointment.centroName !== '' ? appointment.centroName : centroName;
 
-  const close = () => {
+  const close = (): void => {
     onOpenChange(false);
   };
+
+  const closeButton = (
+    <Button
+      variant="ghost"
+      color="neutral"
+      shape="circle"
+      size="sm"
+      iconOnly
+      type="button"
+      aria-label={t('detail.closeAria')}
+      onClick={close}
+    >
+      <IcoAgendaClose />
+    </Button>
+  );
 
   const renderContent = (): React.ReactNode => {
     if (isLoading && !cita) {
       return (
         <StyledDetailSkeleton aria-busy="true" aria-live="polite">
+          <StyledDetailTop>
+            <StyledSkeletonLine $w="30%" />
+            {closeButton}
+          </StyledDetailTop>
           <StyledSkeletonLine $w="40%" />
           <StyledSkeletonLine $w="80%" />
           <StyledSkeletonLine $w="65%" />
@@ -108,55 +138,59 @@ export const AgendaCitaDetailPopover = ({
 
     if (isError) {
       return (
-        <Empty
-          preset="error"
-          size="sm"
-          title={t('detail.errorTitle')}
-          description={t('detail.errorDescription')}
-        >
-          <Button variant="ghost" color="neutral" type="button" onClick={close}>
-            {t('detail.retry')}
-          </Button>
-        </Empty>
+        <StyledDetailBody>
+          <Empty
+            preset="error"
+            size="sm"
+            title={t('detail.errorTitle')}
+            description={t('detail.errorDescription')}
+          >
+            <Button variant="ghost" color="neutral" type="button" onClick={close}>
+              {t('detail.retry')}
+            </Button>
+          </Empty>
+        </StyledDetailBody>
       );
     }
 
     if (!isLoading && cita === null) {
       return (
-        <Empty
-          preset="no-results"
-          size="sm"
-          title={t('detail.notFoundTitle')}
-          description={t('detail.notFoundDescription')}
-        >
-          <Button variant="ghost" color="neutral" type="button" onClick={close}>
-            {t('detail.close')}
-          </Button>
-        </Empty>
+        <StyledDetailBody>
+          <Empty
+            preset="no-results"
+            size="sm"
+            title={t('detail.notFoundTitle')}
+            description={t('detail.notFoundDescription')}
+          >
+            <Button variant="ghost" color="neutral" type="button" onClick={close}>
+              {t('detail.close')}
+            </Button>
+          </Empty>
+        </StyledDetailBody>
       );
     }
 
     const showConfirm = canManage && estado === 'pendiente';
+    const hasSala = appointment.sala !== null && appointment.sala !== '';
+    const hasNotes = appointment.notes !== null && appointment.notes !== '';
 
     return (
       <StyledDetailBody>
-        <Tag
-          color={ESTADO_TAG_COLOR[estado]}
-          size="sm"
-          icon={ESTADO_GLYPH[estado]}
-          style={{ alignSelf: 'flex-start' }}
-        >
-          {t(`estado.${estado}`)}
-        </Tag>
+        <StyledDetailTop>
+          <StyledEstadoPill $estado={estado}>{t(`estado.${estado}`)}</StyledEstadoPill>
+          {closeButton}
+        </StyledDetailTop>
 
-        <StyledDetailClient>
-          {appointment.clientName}
+        <StyledDetailClient $variant={appointment.evtVariant}>
+          {appointment.clientName ?? t('rail.sinCliente')}
           {isCouple && <StyledCoupleTag>{t('detail.couple')}</StyledCoupleTag>}
         </StyledDetailClient>
 
         <StyledDetailMetaList>
           <StyledDetailMetaRow>
-            <StyledDetailMetaIcon aria-hidden="true">🕐</StyledDetailMetaIcon>
+            <StyledDetailMetaIcon>
+              <IcoAgendaClock />
+            </StyledDetailMetaIcon>
             <StyledDetailMetaTime>
               {t('detail.meta.time', {
                 start: appointment.startTime,
@@ -166,43 +200,64 @@ export const AgendaCitaDetailPopover = ({
             </StyledDetailMetaTime>
           </StyledDetailMetaRow>
           <StyledDetailMetaRow>
-            <StyledDetailMetaIcon aria-hidden="true">💆</StyledDetailMetaIcon>
-            {t('detail.meta.service', { service: appointment.serviceName, room: appointment.sala })}
+            <StyledDetailMetaIcon>
+              <IcoAgendaService />
+            </StyledDetailMetaIcon>
+            {hasSala
+              ? t('detail.meta.service', {
+                  service: appointment.serviceName,
+                  room: appointment.sala,
+                })
+              : appointment.serviceName}
           </StyledDetailMetaRow>
+          {therapistName !== undefined && therapistName !== '' && (
+            <StyledDetailMetaRow>
+              <StyledDetailMetaIcon>
+                <IcoAgendaUser />
+              </StyledDetailMetaIcon>
+              {therapistName}
+            </StyledDetailMetaRow>
+          )}
           {centroLabel !== undefined && centroLabel !== '' && (
             <StyledDetailMetaRow>
-              <StyledDetailMetaIcon aria-hidden="true">📍</StyledDetailMetaIcon>
+              <StyledDetailMetaIcon>
+                <IcoAgendaPin />
+              </StyledDetailMetaIcon>
               {t('detail.meta.center', { center: centroLabel })}
             </StyledDetailMetaRow>
           )}
         </StyledDetailMetaList>
 
-        {appointment.notes !== null && appointment.notes !== '' && (
-          <StyledDetailNotes>{appointment.notes}</StyledDetailNotes>
+        {hasNotes && (
+          <StyledDetailNotes>
+            <StyledDetailNotesLabel>{t('detail.notes')}</StyledDetailNotesLabel>
+            <StyledDetailNotesText>{appointment.notes}</StyledDetailNotesText>
+          </StyledDetailNotes>
         )}
 
         {canManage && (
           <StyledDetailActions aria-busy={actionPending}>
             {showConfirm && (
-              <StyledDetailActionsRow>
-                <Chip
-                  color="success"
-                  selected
-                  type="button"
-                  icon={ESTADO_GLYPH.confirmada}
-                  disabled={actionPending}
-                  onClick={() => {
-                    onConfirm(appointment.id);
-                  }}
-                >
-                  {t('detail.confirm')}
-                </Chip>
-              </StyledDetailActionsRow>
+              <Button
+                variant="solid"
+                color="neutralDark"
+                shape="pill"
+                fullWidth
+                type="button"
+                disabled={actionPending}
+                onClick={() => {
+                  onConfirm(appointment.id);
+                }}
+              >
+                {t('detail.confirmCita')}
+              </Button>
             )}
             <StyledDetailActionsRow>
               <Button
-                variant="ghost"
+                variant="outlined"
                 color="neutral"
+                shape="pill"
+                fullWidth
                 type="button"
                 disabled={actionPending}
                 onClick={() => {
@@ -212,8 +267,10 @@ export const AgendaCitaDetailPopover = ({
                 {t('detail.edit')}
               </Button>
               <Button
-                variant="ghost"
+                variant="outlined"
                 color="error"
+                shape="pill"
+                fullWidth
                 type="button"
                 disabled={actionPending}
                 onClick={() => {
@@ -240,7 +297,7 @@ export const AgendaCitaDetailPopover = ({
       closeOnEscape
       closeOnClickOutside
       arrow={false}
-      width={320}
+      width={340}
       maxWidth="calc(100vw - 32px)"
       content={
         // Portal-rendered content lives outside the grid track's real DOM
@@ -248,8 +305,7 @@ export const AgendaCitaDetailPopover = ({
         // guard (`closest('[data-agenda-occupied]')`) recognize a click
         // anywhere inside this popover as landing on an existing cita.
         <div data-agenda-occupied="true">
-          <PopoverHeader title={t('detail.title')} showCloseButton onClose={close} />
-          <PopoverBody padding="md">{renderContent()}</PopoverBody>
+          <StyledDetailPopoverBody padding="none">{renderContent()}</StyledDetailPopoverBody>
         </div>
       }
     >

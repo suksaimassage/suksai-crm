@@ -23,6 +23,7 @@ import type {
   TAgendaTherapistColor,
   TUserId,
 } from '../types';
+import type { IWorkingWindow } from './availability.slots';
 
 /**
  * Serializes a Date to YYYY-MM-DD using LOCAL calendar parts, never toISOString()
@@ -130,6 +131,35 @@ function enrichAppointments(
     tags: [],
     precioFinal: c.precio,
   }));
+}
+
+/**
+ * Working windows per therapist for the queried date, from the day's horario
+ * rows (already filtered to that date by the adapter). A specific-date row
+ * overrides the recurring ones for that therapist, as in
+ * `resolveWorkingWindowsForDate`. Therapists without rows are absent.
+ */
+function deriveWorkingWindows(
+  horariosMap: ReadonlyMap<TUserId, readonly IHorarioForDateRow[]>,
+  date: Date,
+): ReadonlyMap<TUserId, readonly IWorkingWindow[]> {
+  const dateStr = localDateKey(date);
+  const dayOfWeek = date.getDay() === 0 ? 7 : date.getDay();
+  const result = new Map<TUserId, readonly IWorkingWindow[]>();
+  for (const [usuarioId, rows] of horariosMap) {
+    const especificos = rows.filter((h) => h.tipo === 'especifico' && h.fecha === dateStr);
+    const source =
+      especificos.length > 0
+        ? especificos
+        : rows.filter((h) => h.tipo === 'recurrente' && h.diaSemana === dayOfWeek);
+    if (source.length > 0) {
+      result.set(
+        usuarioId,
+        source.map((h) => ({ horaInicio: h.horaInicio, horaFin: h.horaFin })),
+      );
+    }
+  }
+  return result;
 }
 
 function deriveTherapists(
@@ -548,6 +578,7 @@ function computeWeekBalance(
 export const AgendaEnrichmentService = {
   enrichAppointments,
   deriveTherapists,
+  deriveWorkingWindows,
   computeKpis,
   computeAlerts,
   computeShiftStats,

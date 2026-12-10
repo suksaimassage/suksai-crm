@@ -1,44 +1,44 @@
 /**
  * TerapeutasKpiStrip.test.tsx
  *
- * Component tests for the TerapeutasKpiStrip component.
- * Validates:
- *   - 4 KPI cells rendered with correct values
- *   - Loading state renders skeletons (aria-busy implied by skeleton presence)
- *   - Rating (valoracion_media) always shows "N/D" (kpi.no_data key)
+ * Component tests for the TerapeutasKpiStrip (redesign Fase 5): four KPI cards
+ * «Equipo activo», «En sala · ahora», «Horas · semana», «Horas · mes avg» with
+ * subtitles, initials avatars and decorative bars.
  *
- * Mocks:
- *   - react-i18next → t() returns the key (with interpolation replacement)
- *   - styled-components → wrapped in ThemeProvider with light theme
+ * Mounted with the REAL Spanish `terapeutas` catalog (i18next plurals and
+ * interpolation are part of the behaviour under test).
  */
 
-import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { describe, it, expect } from 'vitest';
+import { render, screen, within } from '@testing-library/react';
 import { ThemeProvider } from 'styled-components';
+import { I18nextProvider, initReactI18next } from 'react-i18next';
+import i18n from 'i18next';
+import type { ReactNode } from 'react';
 import { theme } from '@infra/styles/themes/light.theme';
+import esTerapeutas from '@infra/i18n/locales/es/terapeutas.json';
 import { TerapeutasKpiStrip } from '@infra/components/ui/domain/TerapeutasKpiStrip/TerapeutasKpiStrip';
+import type { ITerapeutasKpiMiembro } from '@infra/components/ui/domain/TerapeutasKpiStrip/TerapeutasKpiStrip';
 
-// ── i18n mock ──────────────────────────────────────────────────────────────────
+// ── i18n (real ES catalog) ───────────────────────────────────────────────────
 
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({
-    t: (key: string, opts?: Record<string, unknown>) => {
-      if (opts !== undefined) {
-        return Object.entries(opts).reduce((s, [k, v]) => s.replace(`{{${k}}}`, String(v)), key);
-      }
-      return key;
-    },
-    i18n: { language: 'es' },
-  }),
-}));
+const testI18n = i18n.createInstance();
+void testI18n.use(initReactI18next).init({
+  lng: 'es',
+  fallbackLng: 'es',
+  ns: ['terapeutas'],
+  defaultNS: 'terapeutas',
+  resources: { es: { terapeutas: esTerapeutas } },
+  interpolation: { escapeValue: false },
+});
 
-// ── ThemeProvider wrapper ──────────────────────────────────────────────────────
-
-const wrapper = ({ children }: { children: React.ReactNode }) => (
-  <ThemeProvider theme={theme}>{children}</ThemeProvider>
+const wrapper = ({ children }: { children: ReactNode }) => (
+  <I18nextProvider i18n={testI18n}>
+    <ThemeProvider theme={theme}>{children}</ThemeProvider>
+  </I18nextProvider>
 );
 
-// ── Default props ──────────────────────────────────────────────────────────────
+// ── Fixtures ─────────────────────────────────────────────────────────────────
 
 const defaultProps = {
   totalActivos: 5,
@@ -49,122 +49,85 @@ const defaultProps = {
   isLoading: false,
 };
 
-// ── Rendering — loaded state ───────────────────────────────────────────────────
+function miembro(id: number, initials: string, horasSemana = 10): ITerapeutasKpiMiembro {
+  return { id, nombre: `Persona ${String(id)}`, initials, tone: 'gold', horasSemana };
+}
+
+const region = () => screen.getByRole('region', { name: 'Indicadores del equipo' });
+const card = (label: string): HTMLElement => {
+  const el = screen.getByText(label).closest('li');
+  if (el === null) throw new Error(`no KPI card for ${label}`);
+  return el;
+};
+
+// ── Loaded state ─────────────────────────────────────────────────────────────
 
 describe('TerapeutasKpiStrip — loaded state', () => {
-  it('renders a region with the page.eyebrow label', () => {
+  it('renders a labelled region with four KPI cards', () => {
     render(<TerapeutasKpiStrip {...defaultProps} />, { wrapper });
-    expect(screen.getByRole('region', { name: 'page.eyebrow' })).toBeInTheDocument();
+    const kpiList = within(region()).getAllByRole('list')[0];
+    expect(kpiList).toBeDefined();
+
+    expect(within(kpiList).getAllByRole('listitem', { hidden: false })).toHaveLength(4);
   });
 
-  it('renders KPI 1 — totalActivos value with totalEquipo fraction', () => {
+  it('renders the four labels', () => {
     render(<TerapeutasKpiStrip {...defaultProps} />, { wrapper });
-    // With the raw-key i18n mock, t('kpi.equipo_activo_aria', { activos, total })
-    // returns the key string 'kpi.equipo_activo_aria' (the mock doesn't resolve
-    // translation values, only returns keys). Assert via the aria-label key.
-    expect(screen.getByLabelText('kpi.equipo_activo_aria')).toBeInTheDocument();
-    // The fraction "/7" is also visible
-    expect(screen.getByText(/\/ 7/)).toBeInTheDocument();
+    for (const label of ['Equipo activo', 'En sala · ahora', 'Horas · semana', 'Horas · mes avg']) {
+      expect(screen.getByText(label)).toBeInTheDocument();
+    }
   });
 
-  it('renders KPI 2 — enSalaAhora value', () => {
+  it('Equipo activo shows «activos / equipo» visually and a sentence for AT', () => {
     render(<TerapeutasKpiStrip {...defaultProps} />, { wrapper });
-    // enSalaAhora = 2 → rendered as text "2"
-    // Note: the value 5 is also present (totalActivos), so check for the exact node
-    const kpiValues = screen.getAllByText('2');
-    expect(kpiValues.length).toBeGreaterThanOrEqual(1);
+    const kpi = card('Equipo activo');
+    expect(within(kpi).getByText('5 / 7')).toHaveAttribute('aria-hidden', 'true');
+    expect(within(kpi).getByText('5 de 7 terapeutas activos')).toBeInTheDocument();
   });
 
-  it('renders KPI 3 — horasSemana rounded to integer', () => {
-    render(<TerapeutasKpiStrip {...defaultProps} horasSemana={37.7} />, { wrapper });
-    // toFixed(0) of 37.7 = "38"
-    expect(screen.getByText('38')).toBeInTheDocument();
-  });
-
-  it('renders KPI 3 — horasSemana of 40 as "40"', () => {
+  it('Equipo activo subtitle counts inactive therapists (plural)', () => {
     render(<TerapeutasKpiStrip {...defaultProps} />, { wrapper });
-    expect(screen.getByText('40')).toBeInTheDocument();
+    expect(within(card('Equipo activo')).getByText('2 inactivos')).toBeInTheDocument();
   });
 
-  it('renders KPI 4 — avgHorasAlMes value', () => {
-    render(<TerapeutasKpiStrip {...defaultProps} avgHorasAlMes={24} />, { wrapper });
-    // With the raw-key i18n mock, t('kpi.horas_mes_aria', { label, horas }) returns
-    // the key 'kpi.horas_mes_aria'. Assert via the aria-label key name.
-    expect(screen.getByLabelText('kpi.horas_mes_aria')).toBeInTheDocument();
-    expect(screen.getByText('24')).toBeInTheDocument();
+  it('Equipo activo subtitle uses the singular for one inactive', () => {
+    render(<TerapeutasKpiStrip {...defaultProps} totalEquipo={6} />, { wrapper });
+    expect(within(card('Equipo activo')).getByText('1 inactivo')).toBeInTheDocument();
   });
 
-  it('renders all 4 KPI label keys', () => {
+  it('Equipo activo subtitle says «todos activos» when nobody is inactive', () => {
+    render(<TerapeutasKpiStrip {...defaultProps} totalEquipo={5} />, { wrapper });
+    expect(within(card('Equipo activo')).getByText('todos activos')).toBeInTheDocument();
+  });
+
+  it('En sala shows the count and «N en sesión»', () => {
     render(<TerapeutasKpiStrip {...defaultProps} />, { wrapper });
-    expect(screen.getByText('kpi.equipo_activo')).toBeInTheDocument();
-    expect(screen.getByText('kpi.en_sala')).toBeInTheDocument();
-    expect(screen.getByText('kpi.horas_semana')).toBeInTheDocument();
-    expect(screen.getByText('kpi.horas_mes')).toBeInTheDocument();
+    const kpi = card('En sala · ahora');
+    expect(within(kpi).getByText('2')).toBeInTheDocument();
+    expect(within(kpi).getByText('2 en sesión')).toBeInTheDocument();
   });
 
-  it('avgHorasAlMes cell renders rounded integer', () => {
-    render(<TerapeutasKpiStrip {...defaultProps} avgHorasAlMes={17.6} />, { wrapper });
-    expect(screen.getByText('18')).toBeInTheDocument();
-  });
-});
-
-// ── Rendering — loading state ──────────────────────────────────────────────────
-
-describe('TerapeutasKpiStrip — loading state', () => {
-  it('does NOT render totalActivos value when isLoading is true', () => {
-    render(<TerapeutasKpiStrip {...defaultProps} isLoading={true} />, { wrapper });
-    // The aria-label 'kpi.equipo_activo_aria' only appears on the KPI value element,
-    // which is replaced by a skeleton while loading.
-    expect(screen.queryByLabelText('kpi.equipo_activo_aria')).not.toBeInTheDocument();
+  it('En sala says «nadie en sesión» at 0', () => {
+    render(<TerapeutasKpiStrip {...defaultProps} enSalaAhora={0} />, { wrapper });
+    expect(within(card('En sala · ahora')).getByText('nadie en sesión')).toBeInTheDocument();
   });
 
-  it('does NOT render enSalaAhora value when isLoading is true', () => {
-    render(<TerapeutasKpiStrip {...defaultProps} enSalaAhora={3} isLoading={true} />, { wrapper });
-    // The text "3" from enSalaAhora should not be present as a KPI value
-    // (we check the kpi value is absent — skeletons replace it)
-    expect(screen.queryByText('3')).not.toBeInTheDocument();
+  it('Horas · semana renders whole hours with «h» and «suma del equipo»', () => {
+    render(<TerapeutasKpiStrip {...defaultProps} horasSemana={37.6} />, { wrapper });
+    const kpi = card('Horas · semana');
+    expect(within(kpi).getByText('38 h')).toBeInTheDocument();
+    expect(within(kpi).getByText('suma del equipo')).toBeInTheDocument();
   });
 
-  it('does NOT render horasSemana value when isLoading is true', () => {
-    render(<TerapeutasKpiStrip {...defaultProps} horasSemana={40} isLoading={true} />, { wrapper });
-    expect(screen.queryByText('40')).not.toBeInTheDocument();
+  it('Horas · mes avg renders whole hours and an AT sentence', () => {
+    render(<TerapeutasKpiStrip {...defaultProps} avgHorasAlMes={108.4} />, { wrapper });
+    const kpi = card('Horas · mes avg');
+    expect(within(kpi).getByText('108 h')).toHaveAttribute('aria-hidden', 'true');
+    expect(within(kpi).getByText('Horas · mes avg: 108 horas')).toBeInTheDocument();
+    expect(within(kpi).getByText('media mensual')).toBeInTheDocument();
   });
 
-  it('still renders all 4 KPI label keys in loading state', () => {
-    render(<TerapeutasKpiStrip {...defaultProps} isLoading={true} />, { wrapper });
-    expect(screen.getByText('kpi.equipo_activo')).toBeInTheDocument();
-    expect(screen.getByText('kpi.en_sala')).toBeInTheDocument();
-    expect(screen.getByText('kpi.horas_semana')).toBeInTheDocument();
-    expect(screen.getByText('kpi.horas_mes')).toBeInTheDocument();
-  });
-
-  it('renders skeletons in loading state (KPI cells have skeleton children)', () => {
-    const { container } = render(<TerapeutasKpiStrip {...defaultProps} isLoading={true} />, {
-      wrapper,
-    });
-    // TerapeutasKpiStrip imports StyledKpiSkeleton from styles.
-    // We cannot query it by role, but we can assert the KPI values are absent.
-    // The skeleton elements are rendered in place of values for the first 3 cells.
-    // Verify the region is still present
-    expect(screen.getByRole('region')).toBeInTheDocument();
-    // And no numeric value from props is shown
-    expect(
-      container.querySelector('[aria-label="kpi.equipo_activo_aria"]'),
-    ).not.toBeInTheDocument();
-  });
-
-  it('does NOT render avgHorasAlMes value when isLoading is true (skeleton replaces it)', () => {
-    render(<TerapeutasKpiStrip {...defaultProps} avgHorasAlMes={24} isLoading={true} />, {
-      wrapper,
-    });
-    expect(screen.queryByText('24')).not.toBeInTheDocument();
-  });
-});
-
-// ── Edge values ───────────────────────────────────────────────────────────────
-
-describe('TerapeutasKpiStrip — edge values', () => {
-  it('renders totalActivos=0 and totalEquipo=0', () => {
+  it('renders zero values', () => {
     render(
       <TerapeutasKpiStrip
         totalActivos={0}
@@ -176,85 +139,71 @@ describe('TerapeutasKpiStrip — edge values', () => {
       />,
       { wrapper },
     );
-    // With the raw-key i18n mock, aria-label = 'kpi.equipo_activo_aria' (key, not resolved).
-    expect(screen.getByLabelText('kpi.equipo_activo_aria')).toBeInTheDocument();
+    expect(screen.getByText('0 / 0')).toBeInTheDocument();
+    expect(screen.getByText('todos activos')).toBeInTheDocument();
+    expect(within(card('Horas · semana')).getByText('0 h')).toBeInTheDocument();
   });
 
-  it('renders horasSemana=0 as "0"', () => {
-    render(<TerapeutasKpiStrip {...defaultProps} horasSemana={0} />, { wrapper });
-    expect(screen.getByText('0')).toBeInTheDocument();
+  it('has no aria-busy while loaded', () => {
+    render(<TerapeutasKpiStrip {...defaultProps} />, { wrapper });
+    expect(region()).not.toHaveAttribute('aria-busy');
+  });
+});
+
+// ── Avatars ──────────────────────────────────────────────────────────────────
+
+describe('TerapeutasKpiStrip — team avatars', () => {
+  it('shows up to 4 initials avatars and a «+N» for the rest (decorative)', () => {
+    const miembros = [1, 2, 3, 4, 5, 6].map((i) => miembro(i, `P${String(i)}`));
+    render(<TerapeutasKpiStrip {...defaultProps} miembros={miembros} />, { wrapper });
+    const kpi = card('Equipo activo');
+    expect(within(kpi).getByText('P1')).toBeInTheDocument();
+    expect(within(kpi).getByText('P4')).toBeInTheDocument();
+    expect(within(kpi).queryByText('P5')).not.toBeInTheDocument();
+    const more = within(kpi).getByText('+2');
+    expect(more.closest('[aria-hidden="true"]')).not.toBeNull();
   });
 
-  it('transitions correctly from loading to loaded (isLoading prop change)', () => {
-    const { rerender } = render(<TerapeutasKpiStrip {...defaultProps} isLoading={true} />, {
-      wrapper: ({ children }) => <ThemeProvider theme={theme}>{children}</ThemeProvider>,
+  it('names the whole team in the avatar stack tooltip', () => {
+    const miembros = [miembro(1, 'AG'), miembro(2, 'BD')];
+    render(<TerapeutasKpiStrip {...defaultProps} miembros={miembros} />, { wrapper });
+    const stack = within(card('Equipo activo')).getByText('AG').closest('ul');
+    expect(stack).toHaveAttribute('title', 'Equipo activo: Persona 1, Persona 2');
+  });
+
+  it('renders no avatar stack without miembros', () => {
+    render(<TerapeutasKpiStrip {...defaultProps} />, { wrapper });
+    expect(within(card('Equipo activo')).queryByRole('list', { hidden: true })).toBeNull();
+  });
+});
+
+// ── Loading state ────────────────────────────────────────────────────────────
+
+describe('TerapeutasKpiStrip — loading state', () => {
+  it('marks the region aria-busy="true"', () => {
+    render(<TerapeutasKpiStrip {...defaultProps} isLoading />, { wrapper });
+    expect(region()).toHaveAttribute('aria-busy', 'true');
+  });
+
+  it('keeps the labels but hides the figures and subtitles', () => {
+    render(<TerapeutasKpiStrip {...defaultProps} isLoading />, { wrapper });
+    expect(screen.getByText('Equipo activo')).toBeInTheDocument();
+    expect(screen.queryByText('5 / 7')).not.toBeInTheDocument();
+    expect(screen.queryByText('40 h')).not.toBeInTheDocument();
+    expect(screen.queryByText('2 inactivos')).not.toBeInTheDocument();
+  });
+
+  it('does not render avatars while loading', () => {
+    render(<TerapeutasKpiStrip {...defaultProps} isLoading miembros={[miembro(1, 'AG')]} />, {
+      wrapper,
     });
-
-    // Loading state: no equipo_activo_aria aria-label (KPI value is a skeleton)
-    expect(screen.queryByLabelText('kpi.equipo_activo_aria')).not.toBeInTheDocument();
-
-    rerender(
-      <ThemeProvider theme={theme}>
-        <TerapeutasKpiStrip {...defaultProps} isLoading={false} />
-      </ThemeProvider>,
-    );
-
-    // Loaded state: aria-label present on the KPI value element
-    expect(screen.getByLabelText('kpi.equipo_activo_aria')).toBeInTheDocument();
-  });
-});
-
-// ── Accessibility ─────────────────────────────────────────────────────────────
-
-describe('TerapeutasKpiStrip — accessibility', () => {
-  it('KPI 1 value has a descriptive aria-label with counts', () => {
-    render(<TerapeutasKpiStrip {...defaultProps} />, { wrapper });
-    // With the raw-key i18n mock, aria-label = key 'kpi.equipo_activo_aria'.
-    const kpi1Value = screen.getByLabelText('kpi.equipo_activo_aria');
-    expect(kpi1Value).toBeInTheDocument();
+    expect(screen.queryByText('AG')).not.toBeInTheDocument();
   });
 
-  it('KPI 4 (horas_mes) value has a descriptive aria-label', () => {
-    render(<TerapeutasKpiStrip {...defaultProps} avgHorasAlMes={24} />, { wrapper });
-    // With the raw-key i18n mock, aria-label = key 'kpi.horas_mes_aria'.
-    expect(screen.getByLabelText('kpi.horas_mes_aria')).toBeInTheDocument();
-  });
-
-  it('strip has role="region" for landmark navigation', () => {
-    render(<TerapeutasKpiStrip {...defaultProps} />, { wrapper });
-    expect(screen.getByRole('region')).toBeInTheDocument();
-  });
-});
-
-// ── Rituales-style restructure (markup standardization) ─────────────────────────
-// Validates the requirement-driven changes: aria-busy on the strip, icon boxes
-// are decorative (aria-hidden), and the label-above-value text column structure
-// (label DOM node precedes the value within each cell).
-
-describe('TerapeutasKpiStrip — restructured markup', () => {
-  it('sets aria-busy="true" on the region while loading', () => {
-    render(<TerapeutasKpiStrip {...defaultProps} isLoading={true} />, { wrapper });
-    expect(screen.getByRole('region')).toHaveAttribute('aria-busy', 'true');
-  });
-
-  it('sets aria-busy="false" on the region when loaded', () => {
-    render(<TerapeutasKpiStrip {...defaultProps} isLoading={false} />, { wrapper });
-    expect(screen.getByRole('region')).toHaveAttribute('aria-busy', 'false');
-  });
-
-  it('renders the icon boxes as aria-hidden (decorative, not announced)', () => {
-    const { container } = render(<TerapeutasKpiStrip {...defaultProps} />, { wrapper });
-    // 4 KPI cells → 4 decorative icon boxes; each SVG is aria-hidden too.
-    const hidden = container.querySelectorAll('[aria-hidden="true"]');
-    expect(hidden.length).toBeGreaterThanOrEqual(4);
-  });
-
-  it('orders the label before the value within KPI 1 (label-above-value column)', () => {
-    render(<TerapeutasKpiStrip {...defaultProps} />, { wrapper });
-    const label = screen.getByText('kpi.equipo_activo');
-    // With the raw-key i18n mock, aria-label = key 'kpi.equipo_activo_aria'.
-    const value = screen.getByLabelText('kpi.equipo_activo_aria');
-    // DOCUMENT_POSITION_FOLLOWING (4) means value comes after label in DOM order.
-    expect(label.compareDocumentPosition(value) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  it('shows the figures once loading finishes', () => {
+    const { rerender } = render(<TerapeutasKpiStrip {...defaultProps} isLoading />, { wrapper });
+    expect(screen.queryByText('5 / 7')).not.toBeInTheDocument();
+    rerender(<TerapeutasKpiStrip {...defaultProps} isLoading={false} />);
+    expect(screen.getByText('5 / 7')).toBeInTheDocument();
   });
 });

@@ -115,6 +115,16 @@ vi.mock('@infra/components/ui/domain/modals', () => ({
   },
 }));
 
+// Viewport: desktop by default; the phone tests flip it to render the month calendar.
+let isMobileReturn = false;
+vi.mock('@infra/pages/AgendaPage/components/admin/useAgendaIsMobile', () => ({
+  useAgendaIsMobile: (): boolean => isMobileReturn,
+}));
+const monthDataFn = vi.fn((..._args: unknown[]) => ({ cells: [], footerKpis: [], colorMap: {} }));
+vi.mock('@infra/hooks/useAdminMonthData', () => ({
+  useAdminMonthData: (...a: unknown[]): unknown => monthDataFn(...a),
+}));
+
 import { AgendaCalendarOverlay } from '@infra/pages/AgendaPage/components/admin/AgendaCalendarOverlay';
 import type { IAgendaCalendarOverlayProps } from '@infra/pages/AgendaPage/components/admin/AgendaCalendarOverlay';
 
@@ -211,6 +221,7 @@ beforeEach(() => {
   dayDataReturn = emptyDay;
   weekDataReturn = { ...emptyWeek, weekDays: SEVEN_WEEK_DAYS, colorMap: { 10: 'a' } };
   citaByIdReturn = { cita: null, isLoading: false };
+  isMobileReturn = false;
   vi.clearAllMocks();
 });
 
@@ -315,8 +326,9 @@ describe('AgendaCalendarOverlay — kanban cards', () => {
         name: '10:00, Masaje Thai, sala Sala 1, con Ana García, en Centro Madrid',
       }),
     ).toBeInTheDocument();
-    expect(screen.getByText('Ana García')).toBeInTheDocument();
-    expect(screen.getByText('Masaje Thai')).toBeInTheDocument();
+    // compact card: the therapist is announced (and shown as initials), the
+    // second line reads "10:00 · Masaje Thai"
+    expect(screen.getByText(/Masaje Thai/)).toBeInTheDocument();
   });
 
   it('unassigned cita uses localised placeholders (never "null")', () => {
@@ -338,9 +350,8 @@ describe('AgendaCalendarOverlay — kanban cards', () => {
       name: '10:00, Masaje Relax, sala Sala por definir, con Sin asignar, en Centro Madrid',
     });
     expect(card).toBeInTheDocument();
-    // scope to the card — "Sin asignar" is also the column header title
-    expect(within(card).getByText('Sin asignar')).toBeInTheDocument();
-    expect(within(card).getByText('Sala por definir')).toBeInTheDocument();
+    // the placeholders live in the accessible name; the literal "null" never shows
+    expect(within(card).queryByText(/null/)).not.toBeInTheDocument();
   });
 });
 
@@ -432,24 +443,38 @@ describe('AgendaCalendarOverlay — close affordances', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('calls onClose on Escape', () => {
+  it('calls onClose from the form "Cancelar" (clean form → no confirmation)', () => {
     const { onClose } = renderOverlay();
-    fireEvent.keyDown(document, { key: 'Escape' });
+    fireEvent.click(screen.getByTestId('stub-form-close'));
     expect(onClose).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('Cambios sin guardar')).not.toBeInTheDocument();
   });
 
-  it('calls onClose on a backdrop (scrim) click', () => {
+  // CRUD-modal convention: Escape and the backdrop never close the overlay —
+  // only ✕ or "Cancelar" (both behind the unsaved-changes guard).
+  it('does NOT close on Escape', () => {
+    const { onClose } = renderOverlay();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('does NOT close on a backdrop (scrim) click', () => {
     const { onClose } = renderOverlay();
     const scrim = screen.getByRole('dialog').parentElement!;
+    fireEvent.mouseDown(scrim);
     fireEvent.click(scrim);
-    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 });
 
 // ── Unsaved-changes guard ────────────────────────────────────────────────────
 // Filling in the create form then clicking a different kanban card used to
 // silently discard it (the CitaModal remounts under a new `key`). Same risk
-// closing via ✕/Escape/backdrop while dirty.
+// closing via ✕ / the form's "Cancelar" while dirty (Escape and the backdrop
+// never close the overlay at all — CRUD-modal convention).
 
 describe('AgendaCalendarOverlay — unsaved-changes guard', () => {
   function withOneCard() {
@@ -518,23 +543,44 @@ describe('AgendaCalendarOverlay — unsaved-changes guard', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('dirty: Escape asks for confirmation instead of closing immediately', () => {
+  it('dirty: the form "Cancelar" asks for confirmation instead of closing immediately', () => {
+    const { onClose } = renderOverlay();
+    fireEvent.click(screen.getByTestId('stub-form-dirty'));
+
+    fireEvent.click(screen.getByTestId('stub-form-close'));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByText('Cambios sin guardar')).toBeInTheDocument();
+  });
+
+  it('dirty + "Seguir editando" after ✕: the overlay stays open and onClose is never called', () => {
+    const { onClose } = renderOverlay();
+    fireEvent.click(screen.getByTestId('stub-form-dirty'));
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Seguir editando' }));
+
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.queryByText('Cambios sin guardar')).not.toBeInTheDocument();
+    expect(screen.getByTestId('cita-form')).toBeInTheDocument();
+  });
+
+  it('dirty: Escape neither closes the overlay nor opens the discard dialog', () => {
     const { onClose } = renderOverlay();
     fireEvent.click(screen.getByTestId('stub-form-dirty'));
 
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(onClose).not.toHaveBeenCalled();
-    expect(screen.getByText('Cambios sin guardar')).toBeInTheDocument();
+    expect(screen.queryByText('Cambios sin guardar')).not.toBeInTheDocument();
   });
 
-  it('dirty: a backdrop click asks for confirmation instead of closing immediately', () => {
+  it('dirty: a backdrop click neither closes the overlay nor opens the discard dialog', () => {
     const { onClose } = renderOverlay();
     fireEvent.click(screen.getByTestId('stub-form-dirty'));
 
     const scrim = screen.getByRole('dialog').parentElement!;
     fireEvent.click(scrim);
     expect(onClose).not.toHaveBeenCalled();
-    expect(screen.getByText('Cambios sin guardar')).toBeInTheDocument();
+    expect(screen.queryByText('Cambios sin guardar')).not.toBeInTheDocument();
   });
 
   it('a successful save resets the guard: closing right after via stub-form-close needs no confirmation', () => {
@@ -667,10 +713,16 @@ describe('AgendaCalendarOverlay — dialog a11y', () => {
     expect(title).toHaveTextContent('Nueva cita');
   });
 
-  it('does not close when the click lands inside the dialog (only the scrim closes)', () => {
+  it('the overlay title is the h2 "Nueva cita" (the embedded form owns the h3)', () => {
+    renderOverlay();
+    expect(screen.getByRole('heading', { level: 2, name: 'Nueva cita' })).toHaveAttribute(
+      'id',
+      screen.getByRole('dialog').getAttribute('aria-labelledby'),
+    );
+  });
+
+  it('does not close when the click lands inside the dialog', () => {
     const { onClose } = renderOverlay();
-    // backdrop close is gated on target === currentTarget; an inner click bubbles
-    // to the scrim but target is the card, so it must NOT close.
     fireEvent.click(screen.getByRole('dialog'));
     expect(onClose).not.toHaveBeenCalled();
   });
@@ -701,5 +753,36 @@ describe('AgendaCalendarOverlay — dialog a11y', () => {
     rerender(<Harness open={false} />);
     // …and returned to the opener when the overlay unmounts
     expect(document.activeElement).toBe(trigger);
+  });
+});
+
+// ── Month calendar + phone sheet ────────────────────────────────────────────────
+
+describe('AgendaCalendarOverlay — month calendar', () => {
+  it('renders the month calendar on every layout, on the overlay day', () => {
+    renderOverlay();
+    expect(screen.getByRole('table', { name: 'Mayo 2026' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /20 de mayo/, pressed: true })).toBeInTheDocument();
+    expect(monthDataFn).toHaveBeenCalled();
+  });
+
+  it('desktop/tablet: only the footer carries the required note', () => {
+    renderOverlay();
+    expect(screen.getAllByText('* Campos obligatorios')).toHaveLength(1);
+  });
+
+  it('phone: adds the in-scroll required note (the footer one is hidden by CSS below md)', () => {
+    isMobileReturn = true;
+    renderOverlay();
+    expect(screen.getAllByText('* Campos obligatorios')).toHaveLength(2);
+  });
+
+  it('picking a day in the month calendar re-scopes the kanban and the create prefill', () => {
+    renderOverlay();
+
+    fireEvent.click(screen.getByRole('button', { name: /22 de mayo/ }));
+
+    expect(lastDayDate()).toBe('2026-05-22');
+    expect(screen.getByTestId('cita-form')).toHaveAttribute('data-fecha', '2026-05-22');
   });
 });

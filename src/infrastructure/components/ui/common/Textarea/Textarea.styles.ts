@@ -31,6 +31,11 @@ export const StyledTextarea = styled.textarea<{ $hasError?: boolean; $disabled?:
     box-shadow 200ms ${({ theme }) => theme.transition.timing.easeOut},
     background-color 200ms ${({ theme }) => theme.transition.timing.easeOut};
 
+  /* Themed like Input/Select — the UA default grey fails contrast in dark mode. */
+  &::placeholder {
+    color: ${({ theme }) => theme.color.text.placeholder};
+  }
+
   @media (hover: hover) and (pointer: fine) {
     &:hover:not(:disabled) {
       border-color: ${({ $hasError, theme }) =>

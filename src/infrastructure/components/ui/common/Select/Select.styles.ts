@@ -30,8 +30,8 @@ const getVariant = (variant: TInputVariant, theme: DefaultTheme): IVariantTokens
       focusRing: 'rgba(115,91,254,0.12)',
       errorBorder: theme.color.error[400],
       errorRing: theme.color.intent.errorSubtle,
-      placeholderFg: theme.color.neutral[400],
-      iconFg: theme.color.neutral[400],
+      placeholderFg: theme.color.text.placeholder,
+      iconFg: theme.color.text.muted,
     },
     filled: {
       background: theme.color.background.neutral || '',
@@ -40,8 +40,8 @@ const getVariant = (variant: TInputVariant, theme: DefaultTheme): IVariantTokens
       focusRing: 'rgba(115,91,254,0.10)',
       errorBorder: theme.color.error[400],
       errorRing: theme.color.intent.errorSubtle,
-      placeholderFg: theme.color.neutral[400],
-      iconFg: theme.color.neutral[400],
+      placeholderFg: theme.color.text.placeholder,
+      iconFg: theme.color.text.muted,
     },
     ghost: {
       background: 'transparent',
@@ -50,8 +50,8 @@ const getVariant = (variant: TInputVariant, theme: DefaultTheme): IVariantTokens
       focusRing: 'transparent',
       errorBorder: theme.color.error[400],
       errorRing: 'transparent',
-      placeholderFg: theme.color.neutral[400],
-      iconFg: theme.color.neutral[400],
+      placeholderFg: theme.color.text.placeholder,
+      iconFg: theme.color.text.muted,
     },
   };
   return map[variant];
@@ -278,7 +278,7 @@ export const TriggerText = styled.span<{ $isPlaceholder: boolean }>`
       flex: 1;
       text-overflow: ellipsis;
       white-space: nowrap;
-      color: ${$isPlaceholder ? theme.color.neutral[400] : theme.color.text.primary};
+      color: ${$isPlaceholder ? theme.color.text.placeholder : theme.color.text.primary};
       overflow: hidden;
     `;
   }}
@@ -294,7 +294,7 @@ export const TriggerIcon = styled.span<{ $side: 'left' | 'right' }>`
       display: flex;
       align-items: center;
       justify-content: center;
-      color: ${theme.color.neutral[400]};
+      color: ${theme.color.text.muted};
       pointer-events: none;
       z-index: 1;
 
@@ -313,7 +313,7 @@ export const ChevronIcon = styled.span<{ $open: boolean }>`
       position: absolute;
       top: 50%;
       right: 11px;
-      color: ${theme.color.neutral[400]};
+      color: ${theme.color.text.muted};
       pointer-events: none;
       transform: translateY(-50%);
       transition: transform ${theme.transition.duration.fast} ${theme.transition.timing.easeOut};
@@ -347,12 +347,12 @@ export const ClearBtn = styled.button`
       border: none;
       border-radius: 4px;
       background: transparent;
-      color: ${theme.color.neutral[400]};
+      color: ${theme.color.text.muted};
       cursor: pointer;
       z-index: 1;
 
       &:hover {
-        color: ${theme.color.neutral[700]};
+        color: ${theme.color.text.primary};
         background: ${theme.color.background.neutral};
       }
 
@@ -383,7 +383,7 @@ export const SearchInput = styled.input`
       outline: none;
 
       &::placeholder {
-        color: ${theme.color.neutral[400]};
+        color: ${theme.color.text.placeholder};
       }
 
       @media (max-width: 767px) {
@@ -457,7 +457,7 @@ export const OptionIcon = styled.span`
   flex-shrink: 0;
   width: 20px;
   height: 20px;
-  color: ${({ theme }) => theme.color.neutral[500]};
+  color: ${({ theme }) => theme.color.text.muted};
   svg {
     width: 16px;
     height: 16px;

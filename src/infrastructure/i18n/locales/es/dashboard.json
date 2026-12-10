@@ -16,13 +16,27 @@
     "langEsAriaLabel": "Español",
     "langEnAriaLabel": "Inglés",
     "accountAriaLabel": "Mi cuenta",
-    "openMenuAriaLabel": "Abrir menú de navegación"
+    "openMenuAriaLabel": "Abrir menú de navegación",
+    "closeMenuAriaLabel": "Cerrar menú de navegación",
+    "logoSubtitle": "CRM · Estudio",
+    "lang": {
+      "es": "Español",
+      "en": "English"
+    }
+  },
+  "nav": {
+    "dashboard": "Dashboard",
+    "agenda": "Agenda",
+    "clientes": "Clientes",
+    "rituales": "Masajes",
+    "terapeutas": "Terapeutas",
+    "centros": "Centros & Salas"
   },
   "breadcrumbs": {
     "overview": "Dashboard",
     "agenda": "Agenda",
     "clientes": "Clientes",
-    "rituales": "Rituales",
+    "rituales": "Masajes",
     "terapeutas": "Terapeutas",
     "caja": "Caja",
     "informes": "Informes",
@@ -60,76 +74,191 @@
     "privacyLink": "Política de Privacidad"
   },
   "overview": {
-    "welcomeHeading": "Bienvenida, {{nombre}}",
-    "welcomeSubtitle": "{{dayName}}, {{date}}",
-    "tagline": "Que tu centro fluya con calma.",
-    "greetingWord": "Bienvenida,",
-    "goodMorning": "BUEN DÍA",
-    "weatherMock": "☀ 21° · CIELO DESPEJADO",
-    "studioPulse": "Pulso del estudio"
-  },
-  "kpi": {
-    "reservasHoy": "Reservas hoy",
-    "ingresosSemana": "Ingresos semana",
-    "ocupacionSemana": "Ocupación semana",
-    "reservasCompletadasMes": "Citas completadas (mes)",
-    "satisfaccionNPS": "Satisfacción NPS",
-    "vsPeriodoPrevio": "vs semana anterior",
-    "vsAyer": "vs ayer",
-    "vsMesAnterior": "vs mes anterior",
-    "vsMismoDiaSemanaPrevia": "vs mismo día semana previa",
-    "gridAriaLabel": "Indicadores del estudio",
-    "unavailable": "N/D"
-  },
-  "clients": {
-    "sectionTitle": "Clientes relevantes",
-    "viewAll": "Ver todos",
-    "ltv": "Valor total",
-    "nextAppointment": "Próxima cita",
-    "noNextAppointment": "Sin citas programadas",
-    "empty": "No hay clientes destacados",
-    "emptyTitle": "Sin clientes destacados",
-    "emptyDescription": "Los datos de clientes aparecerán aquí una vez que se registren citas.",
-    "errorTitle": "Error al cargar clientes",
-    "errorDescription": "Ha ocurrido un error al cargar los datos de clientes.",
-    "visits_one": "{{count}} visita",
-    "visits_other": "{{count}} visitas",
-    "durationFallback": "0 min",
-    "tag": {
-      "vip": "VIP",
-      "bono_activo": "Bono activo",
-      "frecuente": "Frecuente",
-      "nuevo": "Nuevo"
+    "eyebrow": "{{weekday}} · {{date}}",
+    "greeting": {
+      "morning": "Buenos días,",
+      "afternoon": "Buenas tardes,",
+      "evening": "Buenas noches,"
     },
-    "lastAppt": {
-      "noCitas": "Sin citas programadas",
-      "hoy": "Hoy {{time}}",
-      "ayer": "Ayer {{time}}",
-      "haceDos": "Hace dos días",
-      "haceUnaSemana": "Hace una semana",
-      "haceNMes_one": "Hace un mes",
-      "haceNMes_other": "Hace {{count}} meses",
-      "haceUnAnio": "Hace un año",
-      "ariaLabel": "Última cita"
-    }
-  },
-  "appointments": {
-    "sectionTitle": "Próximas citas",
-    "viewAgenda": "Ver agenda",
-    "empty": "No hay citas programadas",
-    "emptyTitle": "Sin citas hoy",
-    "emptyDescription": "No hay citas programadas para hoy.",
-    "errorTitle": "Error al cargar citas",
-    "errorDescription": "Ha ocurrido un error al cargar las citas.",
-    "status": {
+    "greetingName": "{{name}}.",
+    "summary": {
+      "citasHoy_one": "{{count}} cita hoy",
+      "citasHoy_other": "{{count}} citas hoy",
+      "porConfirmar_one": "{{count}} por confirmar",
+      "porConfirmar_other": "{{count}} por confirmar",
+      "completadas_one": "{{count}} completada",
+      "completadas_other": "{{count}} completadas",
+      "proxima": "próxima {{time}}"
+    },
+    "relative": {
+      "in": "en {{time}}",
+      "minutes_one": "{{count}} min",
+      "minutes_other": "{{count}} min",
+      "hours": "{{hours}} h",
+      "hoursMinutes": "{{hours}} h {{minutes}} min"
+    },
+    "duration": {
+      "minutes_one": "{{count}} min",
+      "minutes_other": "{{count}} min",
+      "hours": "{{hours}}h",
+      "hoursMinutes": "{{hours}}h {{minutes}}m"
+    },
+    "controls": {
+      "centroLabel": "Centro",
+      "periodLabel": "Periodo",
+      "period": {
+        "hoy": "Hoy",
+        "semana": "Semana",
+        "mes": "Mes"
+      },
+      "nuevoCliente": "Nuevo cliente",
+      "nuevaCita": "Nueva cita"
+    },
+    "kpi": {
+      "rowAriaLabel": "Indicadores del periodo",
+      "label": {
+        "reservas": "Reservas",
+        "misCitas": "Mis citas",
+        "ingresos": "Ingresos",
+        "ocupacion": "Ocupación",
+        "completadas": "Completadas"
+      },
+      "period": {
+        "hoy": "{{label}} hoy",
+        "semana": "{{label}} · semana",
+        "mes": "{{label}} · mes"
+      },
+      "compare": {
+        "hoy": "vs mismo día de la semana previa",
+        "semana": "vs semana anterior",
+        "mes": "vs mes anterior"
+      },
+      "compareShort": {
+        "hoy": "vs sem. previa",
+        "semana": "vs sem. ant.",
+        "mes": "vs mes ant."
+      },
+      "deltaPercent": "{{value}} %",
+      "deltaPoints": "{{value}} pts",
+      "percent": "{{value}} %",
+      "euros": "{{value}} €",
+      "eurosThousands": "{{value}}K €"
+    },
+    "estado": {
       "pendiente": "Pendiente",
       "confirmada": "Confirmada",
       "en_curso": "En curso",
       "completada": "Completada",
       "cancelada": "Cancelada",
-      "no_presentado": "No se presentó",
+      "no_presentado": "No presentado",
       "sin_asignar": "Sin asignar"
-    }
+    },
+    "agenda": {
+      "title": "Agenda de hoy",
+      "viewAll": "Ver agenda",
+      "progressAria": "Progreso de la agenda de hoy",
+      "pastSr": "ya terminada",
+      "progressLabel": "{{done}} de {{total}} citas atendidas",
+      "listAria": "Citas de hoy",
+      "now": "Ahora · {{time}}",
+      "sinAsignar": "Sin asignar",
+      "emptyTitle": "Sin citas hoy",
+      "emptyDescription": "No hay citas programadas para hoy."
+    },
+    "density": {
+      "title": "Densidad de citas",
+      "caption": "Citas por día de la semana y hora",
+      "peak": "Pico · {{day}} {{time}}",
+      "peakCell": "pico",
+      "legendLess": "Menos",
+      "legendMore": "Más",
+      "legendAria": "Escala de color: de menos a más citas",
+      "dayInitials": {
+        "mon": "L",
+        "tue": "M",
+        "wed": "X",
+        "thu": "J",
+        "fri": "V",
+        "sat": "S",
+        "sun": "D"
+      }
+    },
+    "team": {
+      "title": "Equipo hoy",
+      "viewAll": "Ver terapeutas",
+      "citas_one": "{{count}} cita",
+      "citas_other": "{{count}} citas",
+      "freeRange": "Libre de {{from}} a {{to}}",
+      "freeFrom": "Libre desde las {{from}}",
+      "occupancyAria": "Ocupación de {{name}}",
+      "emptyTitle": "Sin equipo hoy",
+      "emptyDescription": "Nadie tiene horario ni citas hoy en este centro."
+    },
+    "pending": {
+      "title": "Por confirmar",
+      "viewAll": "Ver todas",
+      "countAria_one": "{{count}} cita por confirmar",
+      "countAria_other": "{{count}} citas por confirmar",
+      "today": "Hoy",
+      "tomorrow": "Mañana",
+      "when": "{{day}} {{time}}",
+      "confirm": "Confirmar",
+      "confirmAria": "Confirmar la cita de {{cliente}}",
+      "reassign": "Reasignar",
+      "reassignAria": "Reasignar la cita de {{cliente}}",
+      "confirmedAnnounce": "Cita de {{cliente}} confirmada",
+      "emptyTitle": "Todo confirmado",
+      "emptyDescription": "No hay citas pendientes de confirmar en los próximos 7 días.",
+      "toast": {
+        "confirmed": "Cita confirmada",
+        "confirmError": "No se pudo confirmar la cita",
+        "reassigned": "Cita reasignada",
+        "reassignError": "No se pudo reasignar la cita"
+      },
+      "dialog": {
+        "title": "Reasignar cita",
+        "description": "Elige el terapeuta para {{cliente}} · {{when}}",
+        "therapistsLabel": "Terapeutas del centro",
+        "current": "Asignado actualmente",
+        "loading": "Cargando terapeutas…",
+        "empty": "No hay terapeutas en este centro.",
+        "error": "No se pudieron cargar los terapeutas.",
+        "cancel": "Cancelar",
+        "submit": "Reasignar",
+        "submitting": "Reasignando…"
+      }
+    },
+    "clients": {
+      "title": "Clientes relevantes",
+      "viewAll": "Ver todos",
+      "visits_one": "{{count}} visita",
+      "visits_other": "{{count}} visitas",
+      "next": "Próx. {{date}}",
+      "last": "Últ. {{date}}",
+      "emptyTitle": "Sin clientes destacados",
+      "emptyDescription": "Los clientes aparecerán aquí cuando tengan citas registradas."
+    },
+    "week": {
+      "title": "Tu semana",
+      "viewAll": "Ver mi semana",
+      "citas": "Citas",
+      "completadas": "Completadas",
+      "enSala": "En sala",
+      "masRealizado": "Más realizado",
+      "none": "—"
+    },
+    "upcoming": {
+      "title": "Próximos días",
+      "viewAll": "Ver agenda",
+      "range": "{{from}} – {{to}} · {{cliente}}",
+      "emptyTitle": "Sin citas próximas",
+      "emptyDescription": "No tienes citas en los próximos días."
+    },
+    "unknownCliente": "Cliente sin nombre",
+    "errorTitle": "No se pudieron cargar los datos",
+    "errorDescription": "Inténtalo de nuevo en unos minutos.",
+    "noCentroTitle": "Sin centro asignado",
+    "noCentroDescription": "Pide a un administrador que te asigne a un centro para ver su actividad."
   },
   "heatmap": {
     "sectionTitle": "Densidad de citas",
@@ -156,7 +285,15 @@
   "centros": {
     "pageTitle": "Centros & Salas",
     "pageSubtitle": "Gestión de espacios y disponibilidad en tiempo real",
-    "pageEyebrow": "RED SUKSAI · {{centros}} ESTUDIOS · {{salas}} SALAS",
+    "header": {
+      "eyebrow": "Red Suksai",
+      "estudios_one": "{{count}} estudio",
+      "estudios_other": "{{count}} estudios",
+      "salas_one": "{{count}} sala",
+      "salas_other": "{{count}} salas",
+      "readOnly": "Solo lectura",
+      "readOnlyHint": "Tu rol puede consultar los centros y sus salas, pero no modificarlos"
+    },
     "pageTitleBase": "Centros &",
     "pageTitleAccent": "salas.",
     "pageDescription": "Gestión de espacios y disponibilidad en tiempo real",
@@ -165,56 +302,86 @@
     "emptyTitle": "Sin centros registrados",
     "emptyDescription": "Aún no hay centros en el sistema. Contacta con el administrador.",
     "kpi": {
+      "ariaLabel": "Indicadores de la red",
       "centrosActivos": "Centros activos",
+      "centrosActivosSub": "{{activos}} de {{total}} en la red",
       "salasTotales": "Salas totales",
+      "salasTotalesSub": "{{desglose}} por estudio",
+      "salasTotalesEmpty": "sin salas registradas",
       "ocupacionHoy": "Ocupación hoy",
-      "enMantenimiento": "En mantenimiento"
+      "ocupacionHoySub": "{{ocupadas}} de {{total}} franjas",
+      "enMantenimiento": "En mantenimiento",
+      "enMantenimientoSub": "salas fuera de servicio"
     },
     "tabs": {
       "ariaLabel": "Filtrar centros",
       "todos": "Todos",
-      "activos": "Activos",
-      "mantenimiento": "Mantenimiento",
-      "comingSoon": "Próximamente",
       "abiertos": "Abiertos hoy",
       "suitePareja": "Con suite pareja",
-      "incidencias": "Con incidencias"
+      "incidencias": "Con incidencias",
+      "countAria_one": "{{count}} centro",
+      "countAria_other": "{{count}} centros"
     },
     "toolbar": {
-      "filterCiudad": "Ciudad",
-      "filterEquipamiento": "Equipamiento"
+      "label": "Filtros de centros",
+      "ciudad": "Ciudad",
+      "ciudadAria": "Filtrar por ciudad",
+      "orden": "Ordenar centros",
+      "sort": {
+        "nombreAsc": "Nombre · A-Z",
+        "nombreDesc": "Nombre · Z-A",
+        "ocupacionDesc": "Ocupación · mayor",
+        "salasDesc": "Salas · más"
+      },
+      "sortShort": {
+        "nombreAsc": "A-Z",
+        "nombreDesc": "Z-A",
+        "ocupacionDesc": "Ocupación",
+        "salasDesc": "Salas"
+      },
+      "buscar": "Buscar centro por nombre, ciudad o dirección",
+      "buscarPlaceholder": "Buscar centro…"
     },
     "list": {
       "ariaLabel": "Lista de centros",
-      "searchPlaceholder": "Buscar centro…",
-      "loading": "Cargando centros…",
-      "empty": "Sin centros",
-      "noResults": "Sin resultados",
-      "statsSummary": "{{salas}} salas · {{staff}} personas",
-      "inactiveBadge": "Inactivo",
-      "inactiveAriaLabel": "{{nombre}} (inactivo)",
-      "headerTitle": "Estudios",
-      "headerTitleAccent": "de la red",
-      "centrosCount": "{{count}} centros",
+      "headerTitle": "Estudios de la red",
+      "centrosCount_one": "{{count}} centro",
+      "centrosCount_other": "{{count}} centros",
+      "noResults": "Ningún centro coincide con los filtros",
+      "noResultsHint": "Prueba con otra ciudad, otra pestaña u otra búsqueda.",
+      "clearFilters": "Quitar filtros",
       "addCentro": "Añadir centro",
-      "statsSalas": "{{count}} salas",
+      "statsSalas_one": "{{count}} sala",
+      "statsSalas_other": "{{count}} salas",
       "statsStaff": "{{count}} personal",
-      "occupancyToday": "HOY",
-      "incidentWarningAriaLabel": "Este centro tiene incidencias"
+      "occupancyToday": "Hoy",
+      "occupancyAria": "Ocupación hoy: {{pct}}",
+      "status": {
+        "abierto": "Abierto",
+        "cerrado": "Cerrado",
+        "inactivo": "Inactivo"
+      },
+      "summary": {
+        "title": "Resumen de la red",
+        "salas_one": "sala",
+        "salas_other": "salas",
+        "personal": "personal",
+        "franjas": "franjas hoy"
+      }
     },
     "detail": {
-      "selectPrompt": "Selecciona un centro para ver el detalle",
-      "telefono": "Teléfono",
-      "email": "Email",
-      "desde": "Desde",
-      "salasTitle": "Salas",
-      "editButtonAriaLabel": "Editar este centro",
+      "selectPrompt": "Selecciona un centro",
+      "selectPromptHint": "Elige un estudio de la lista para ver sus salas y la ocupación de hoy.",
       "namePrefix": "Estudio",
-      "eyebrow": "SEDE FUNDACIONAL · DESDE {{year}}",
-      "schedule": "Lun-Sáb · 10:00–21:30",
-      "openNow": "ABIERTO AHORA",
-      "responsable": "Responsable:",
+      "eyebrowFounding": "Sede fundacional · desde {{year}}",
+      "eyebrow": "Estudio de la red · desde {{year}}",
+      "openNow": "Abierto ahora",
+      "closed": "Cerrado",
+      "verAgenda": "Ver agenda",
+      "verAgendaAriaLabel": "Ver agenda de {{nombre}}",
+      "editButtonAriaLabel": "Editar centro {{nombre}}",
       "kpi": {
+        "ariaLabel": "Indicadores de hoy del centro",
         "salas": "Salas",
         "ocupacion": "Ocupación",
         "sesionesHoy": "Sesiones hoy",
@@ -228,50 +395,61 @@
       "errorTitle": "Error al cargar salas",
       "errorDescription": "No se han podido cargar las salas.",
       "addLabel": "Añadir sala",
-      "addAriaLabel": "Añadir nueva sala",
-      "slotBarAriaLabel": "{{used}} de {{total}} slots ocupados",
-      "imagePlaceholderLabel": "F 1600 × 1080",
-      "sectionTitlePrefix": "Salas del",
-      "sectionTitleAccent": "estudio",
-      "sectionSubtitle": "Disponibilidad en tiempo real · franjas de 30 min",
-      "todayLabel": "HOY",
+      "addHint": "Nueva sala en este estudio",
+      "addAriaLabel": "Añadir sala",
+      "slotBarAriaLabel": "Hoy: {{used}} de {{total}} franjas ocupadas",
+      "sectionTitle": "Salas del estudio",
+      "sectionSubtitle": "Disponibilidad en tiempo real · franjas de {{minutes}} min",
+      "todayLabel": "Hoy",
       "slotFraction": "{{used}} / {{total}} franjas",
+      "slotFractionShort": "{{used}} / {{total}}",
+      "legend": {
+        "ariaLabel": "Leyenda de franjas",
+        "libre": "Libre",
+        "ocupada": "Ocupada",
+        "bloqueada": "Bloqueada"
+      },
+      "tipo": {
+        "tratamiento": "Sala de tratamiento",
+        "pareja": "Suite de pareja"
+      },
+      "plazas_one": "{{count}} plaza",
+      "plazas_other": "{{count}} plazas",
+      "code": "SA · {{code}}",
       "viewToggle": {
         "grid": "Cuadrícula",
         "list": "Lista",
         "schedule": "Horario",
-        "scheduleComingSoon": "Próximamente",
-        "ariaLabel": "Cambiar vista de salas"
+        "ariaLabel": "Vista de las salas"
       },
       "list": {
+        "caption": "Salas de {{nombre}}",
         "colNombre": "Sala",
-        "colEstado": "Estado",
         "colCapacidad": "Capacidad",
-        "colSlots": "Slots hoy",
-        "emptyText": "No hay salas en este centro"
+        "colEstado": "Estado",
+        "colHoy": "Hoy",
+        "colAcciones": "Acciones"
+      },
+      "schedule": {
+        "ariaLabel": "Franjas de hoy por sala",
+        "now": "Ahora · {{time}}"
       },
       "status": {
         "enSesion": "En sesión",
         "disponible": "Disponible",
-        "mantenimiento": "Mantenimiento"
+        "mantenimiento": "Inactiva"
       },
       "menu": {
         "ariaLabel": "Más opciones para {{nombre}}",
         "editar": "Editar",
-        "deshabilitar": "Deshabilitar",
-        "habilitar": "Habilitar",
+        "deshabilitar": "Desactivar",
+        "habilitar": "Activar",
         "eliminar": "Eliminar"
       },
       "toast": {
-        "disabled": "Sala deshabilitada",
-        "enabled": "Sala habilitada",
+        "disabled": "Sala desactivada",
+        "enabled": "Sala activada",
         "error": "No se pudo actualizar la sala"
-      },
-      "deleteDialog": {
-        "title": "Eliminar sala",
-        "message": "¿Seguro que quieres eliminar la sala «{{nombre}}»? Esta acción no se puede deshacer.",
-        "confirm": "Eliminar",
-        "cancel": "Cancelar"
       }
     },
     "actions": {
@@ -280,10 +458,29 @@
     },
     "modal": {
       "create": {
-        "title": "Nuevo centro"
+        "title": "Nuevo centro",
+        "eyebrow_one": "Red Suksai · {{count}} estudio",
+        "eyebrow_other": "Red Suksai · {{count}} estudios",
+        "eyebrowFallback": "Red Suksai",
+        "subtitle": "Añade un estudio a la red."
       },
       "edit": {
-        "title": "Editar centro"
+        "title": "Editar centro",
+        "eyebrowFallback": "Estudio",
+        "subtitle": "Actualiza los datos de contacto del estudio."
+      },
+      "required": "obligatorio",
+      "genericError": "No se pudo guardar el centro. Inténtalo de nuevo.",
+      "discard": {
+        "title": "¿Descartar los cambios?",
+        "message": "Has modificado el formulario. Si sales ahora, los cambios no se guardarán.",
+        "keep": "Seguir editando",
+        "confirm": "Descartar"
+      },
+      "guard": {
+        "title": "No se puede eliminar",
+        "message": "{{nombre}} tiene {{count}} cita(s) activa(s) en los próximos 30 días.",
+        "ok": "Entendido"
       },
       "submit": {
         "create": "Crear centro",
@@ -299,7 +496,9 @@
       },
       "deleteDialog": {
         "title": "Eliminar centro",
-        "message": "¿Seguro que quieres eliminar este centro? Esta acción no se puede deshacer.",
+        "message": "¿Seguro que quieres eliminar este centro? El centro dejará de estar disponible. Podrás reactivarlo desde Editar centro.",
+        "messageNamed": "¿Seguro que quieres eliminar «{{nombre}}»? El centro dejará de estar disponible. Podrás reactivarlo desde Editar centro.",
+        "confirming": "Eliminando…",
         "confirm": "Eliminar",
         "cancel": "Cancelar"
       }
@@ -339,7 +538,8 @@
       "updated": "Centro actualizado",
       "deleted": "Centro eliminado",
       "deactivated": "Centro desactivado",
-      "reactivated": "Centro reactivado"
+      "reactivated": "Centro reactivado",
+      "errorDelete": "No se pudo eliminar el centro"
     },
     "validation": {
       "nombre": {
@@ -386,10 +586,22 @@
   "salas": {
     "modal": {
       "create": {
-        "title": "Nueva sala"
+        "title": "Nueva sala",
+        "eyebrow": "Salas del estudio",
+        "subtitle": "Añade una sala a este estudio."
       },
       "edit": {
-        "title": "Editar sala"
+        "title": "Editar sala",
+        "eyebrow": "SA · {{code}}",
+        "subtitle": "Cambia el nombre, la capacidad o el estado."
+      },
+      "required": "obligatorio",
+      "genericError": "No se pudo guardar la sala. Inténtalo de nuevo.",
+      "discard": {
+        "title": "¿Descartar los cambios?",
+        "message": "Has modificado el formulario. Si sales ahora, los cambios no se guardarán.",
+        "keep": "Seguir editando",
+        "confirm": "Descartar"
       },
       "submit": {
         "create": "Crear sala",
@@ -427,7 +639,18 @@
       }
     },
     "guard": {
-      "description": "Esta sala tiene {{count}} cita(s) activa(s) en los próximos 30 días."
+      "description": "Esta sala tiene {{count}} cita(s) activa(s) en los próximos 30 días.",
+      "title": "No se puede eliminar",
+      "messageNamed": "{{nombre}} tiene {{count}} cita(s) activa(s) en los próximos 30 días.",
+      "ok": "Entendido"
+    },
+    "deleteDialog": {
+      "title": "Eliminar sala",
+      "message": "¿Seguro que quieres eliminar esta sala? La sala dejará de estar disponible para nuevas citas. Podrás reactivarla desde Editar sala.",
+      "messageNamed": "¿Seguro que quieres eliminar la sala «{{nombre}}»? La sala dejará de estar disponible para nuevas citas. Podrás reactivarla desde Editar sala.",
+      "confirm": "Eliminar",
+      "confirming": "Eliminando…",
+      "cancel": "Cancelar"
     },
     "toast": {
       "created": "Sala creada con éxito",

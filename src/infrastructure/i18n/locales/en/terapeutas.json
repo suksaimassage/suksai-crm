@@ -8,17 +8,68 @@
   },
   "actions": {
     "add": "New therapist",
-    "export": "Export"
+    "export": "Export",
+    "exportAria": "Export the filtered therapists to CSV",
+    "exportEmpty": "There are no therapists to export"
+  },
+  "csv": {
+    "headers": {
+      "nombre": "First name",
+      "apellidos": "Last name",
+      "roles": "Role",
+      "estado": "Status",
+      "centro": "Centre",
+      "horasSemana": "Hours this week",
+      "sesionesSemana": "Sessions this week",
+      "topServicio": "Top service",
+      "ingresosSemana": "Revenue this week (€)"
+    }
+  },
+  "directorio": {
+    "title": "Directory",
+    "masajistas_one": "{{count}} massage therapist",
+    "masajistas_other": "{{count}} massage therapists",
+    "recepcionistas_one": "{{count}} receptionist",
+    "recepcionistas_other": "{{count}} receptionists",
+    "total_one": "{{count}} therapist",
+    "total_other": "{{count}} therapists",
+    "resumen": "{{total}} · sort: {{orden}}",
+    "listLabel": "Directory therapists",
+    "view": {
+      "label": "Directory view",
+      "grid": "Grid",
+      "list": "List"
+    }
+  },
+  "weekdays_long": {
+    "1": "Monday",
+    "2": "Tuesday",
+    "3": "Wednesday",
+    "4": "Thursday",
+    "5": "Friday",
+    "6": "Saturday",
+    "7": "Sunday"
   },
   "kpi": {
     "equipo_activo": "Active team",
     "en_sala": "In room · now",
     "horas_semana": "Hours · week",
     "horas_mes": "Hours · month avg",
-    "valoracion_media": "Average rating",
     "no_data": "N/A",
     "equipo_activo_aria": "{{activos}} of {{total}} active therapists",
-    "horas_mes_aria": "{{label}}: {{horas}} hours"
+    "horas_mes_aria": "{{label}}: {{horas}} hours",
+    "groupLabel": "Team indicators",
+    "horas_value": "{{horas}} h",
+    "todos_activos": "all active",
+    "inactivos_one": "{{count}} inactive",
+    "inactivos_other": "{{count}} inactive",
+    "nadie_en_sesion": "nobody in session",
+    "en_sesion_one": "{{count}} in session",
+    "en_sesion_other": "{{count}} in session",
+    "suma_equipo": "team total",
+    "media_mensual": "monthly average",
+    "miembros_aria": "Active team: {{nombres}}",
+    "mas_miembros": "+{{count}}"
   },
   "tabs": {
     "directorio": "Directory",
@@ -39,7 +90,18 @@
     "sort_nombre_asc": "Name · A–Z",
     "sort_nombre_desc": "Name · Z–A",
     "sort_sesiones_desc": "Sessions ↓",
-    "sort_ingresos_desc": "Revenue ↓"
+    "sort_ingresos_desc": "Revenue ↓",
+    "sort_short_nombre_asc": "A–Z",
+    "sort_short_nombre_desc": "Z–A",
+    "sort_short_sesiones_desc": "Sessions",
+    "sort_short_ingresos_desc": "Revenue",
+    "label": "Team filters",
+    "centro_aria": "Filter by centre",
+    "especialidad_aria": "Filter by speciality",
+    "sort_aria": "Sort therapists",
+    "search_aria": "Search therapists by name or speciality",
+    "count_aria_one": "{{count}} therapist",
+    "count_aria_other": "{{count}} therapists"
   },
   "schedule": {
     "loading": "Loading schedules",
@@ -62,17 +124,28 @@
     }
   },
   "card": {
-    "desde": "Since {{year}}",
     "horas_semana": "{{hours}} h this week",
     "proxima": "Next · {{time}}",
     "sin_proxima": "No upcoming appointments",
     "sesiones_label": "Sessions · wk",
     "servicio_label": "Top service",
-    "valoracion_label": "Rating",
     "ingresos_label": "Generated · wk",
     "add_label": "Add a new pair of hands",
     "add_description": "Register a new therapist and set up their schedule, specialities and commission.",
     "editAriaLabel": "Edit therapist {{nombre}}",
+    "especialidades_label": "Specialities",
+    "semana_label": "Week",
+    "semana_aria": "Days with a shift this week",
+    "sin_especialidades": "No specialities recorded",
+    "sin_especialidades_recepcion": "No specialities · reception role",
+    "mas_especialidades": "+{{count}}",
+    "mas_especialidades_aria": "and {{count}} more: {{lista}}",
+    "top_semana": "Top this week",
+    "recepcion_footer": "Reception · does not perform sessions",
+    "dia_con_horario": "{{dia}}: with shift",
+    "dia_sin_horario": "{{dia}}: no shift",
+    "dia_hoy": "{{dia}} (today)",
+    "proxima_label": "Next",
     "menu": {
       "ariaLabel": "Actions for {{nombre}}",
       "editar": "Edit",
@@ -130,7 +203,25 @@
       "confirmCta": "Deactivate"
     },
     "reactivate": {
-      "label": "Reactivate therapist"
+      "label": "Reactivate therapist",
+      "confirmTitle": "Reactivate therapist",
+      "confirmMessage": "Reactivate {{nombre}}? They will be able to operate in the system again.",
+      "confirmCta": "Reactivate"
+    },
+    "createEyebrow": "Team · Therapists",
+    "subtitle": "Contact details, role and assigned centres.",
+    "close": "Close",
+    "required": "required",
+    "requiredNote": "Required fields",
+    "sectionDatos": "Personal details",
+    "validationError": "Please review the form",
+    "missingId": "The therapist ID is missing",
+    "genericError": "An unexpected error occurred. Please try again.",
+    "discard": {
+      "title": "Unsaved changes",
+      "message": "If you close now you will lose the changes to this therapist.",
+      "keep": "Keep editing",
+      "confirm": "Discard changes"
     }
   },
   "form": {
@@ -152,10 +243,13 @@
       "placeholder": "+34 600 000 000"
     },
     "centros": {
-      "label": "Assigned centres"
+      "label": "Assigned centres",
+      "count": "{{selected}} of {{total}}",
+      "empty": "No centres available"
     },
     "principal": {
       "label": "Primary centre",
+      "badge": "Primary",
       "help": "Choose which of the selected centres is the primary one.",
       "radioAriaLabel": "Set {{centro}} as primary centre",
       "error_not_selected": "The primary centre must be one of the assigned centres."
@@ -172,6 +266,10 @@
     "recepcionista": "Receptionist"
   },
   "guard": {
+    "title": "Has active appointments",
+    "citasCount_one": "{{count}} appointment",
+    "citasCount_other": "{{count}} appointments",
+    "viewAgenda": "View in agenda",
     "description": "This therapist has {{count}} active appointment(s) in the next 30 days.",
     "check_error": "Could not verify the therapist's active appointments"
   },
@@ -220,6 +318,39 @@
     "addShiftShort": "Add shift",
     "monthDayCellAriaLabel": "{{date}} — {{count}} employee(s)",
     "weekDayToDayViewAriaLabel": "{{date}} — switch to day view",
+    "legendReadOnly": "Recurring schedule · read-only",
+    "durationSummary": "Duration · {{value}}",
+    "matrix": {
+      "shiftAriaLabel": "{{name}}, {{date}}: {{time}}",
+      "roleHours": "{{role}} · {{hours}} h",
+      "hours": "{{hours}} h",
+      "emptyWeek": "No schedule this week",
+      "totalWeek": "Week total · {{hours}} h"
+    },
+    "phone": {
+      "dayStripAriaLabel": "Days of the week",
+      "noShift": "No shift"
+    },
+    "popover": {
+      "readOnly": "Recurring · not editable"
+    },
+    "duration": {
+      "hours": "{{hours}} h",
+      "hoursMinutes": "{{hours}} h {{minutes}} min",
+      "minutes": "{{minutes}} min"
+    },
+    "addModal": {
+      "eyebrow": "Schedules · {{centro}}",
+      "eyebrowNoContext": "Schedules",
+      "subtitle": "Assign a shift to a therapist"
+    },
+    "errors": {
+      "overlapTitle": "The shift overlaps",
+      "overlapDescription": "This therapist already has a shift at that time. Adjust the hours or pick another day.",
+      "invalidRangeTitle": "Invalid time range",
+      "invalidRangeDescription": "The end time must be later than the start time.",
+      "dismiss": "Dismiss warning"
+    },
     "weekdays": {
       "1": "Monday",
       "2": "Tuesday",
@@ -240,6 +371,8 @@
     },
     "editModal": {
       "title": "Edit shift",
+      "eyebrow": "{{name}} · {{date}}",
+      "subtitle": "Change the shift's time, label or colour",
       "employee": "Employee",
       "date": "Date",
       "start": "Start",
@@ -270,6 +403,8 @@
       "toLabel": "To",
       "timeValue": "{{horaInicio}}–{{horaFin}}",
       "employeeAndTimeValue": "{{therapist}} · {{horaInicio}}–{{horaFin}}",
+      "dateTimeValue": "{{fecha}} · {{horaInicio}}–{{horaFin}}",
+      "employeeDateTimeValue": "{{therapist}} · {{fecha}} · {{horaInicio}}–{{horaFin}}",
       "reassignBadge": "Reassignment",
       "confirm": "Confirm",
       "cancel": "Cancel",

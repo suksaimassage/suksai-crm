@@ -12,6 +12,8 @@ export function useCreateSala(centroId: TCentroId) {
     mutationFn: (dto: ICreateSalaDTO) => adapter.create(dto),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['centro-detail', centroId, 'salas'] });
+      // Network totals of the Centros page (salas, mantenimiento, suite pareja).
+      void qc.invalidateQueries({ queryKey: ['centros-page', 'salas'] });
     },
   });
 }

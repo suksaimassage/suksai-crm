@@ -52,10 +52,42 @@ describe('TerapeutaAddCard — rendering', () => {
     expect(screen.queryByText(/Invita/)).not.toBeInTheDocument();
   });
 
-  it('wraps the button in an li element', () => {
+  it('is a standalone full-width band (no longer a grid list item)', () => {
     render(<TerapeutaAddCard onAddClick={() => {}} label="Añadir terapeuta" />, { wrapper });
     const btn = screen.getByRole('button', { name: 'Añadir terapeuta' });
-    expect(btn.closest('li')).toBeInTheDocument();
+    expect(btn.closest('li')).toBeNull();
+  });
+
+  it('exposes the description as the button accessible description', () => {
+    render(
+      <TerapeutaAddCard
+        onAddClick={() => {}}
+        label="Sumar una nueva mano"
+        description="Invita a un nuevo miembro del equipo"
+      />,
+      { wrapper },
+    );
+    expect(
+      screen.getByRole('button', { name: 'Sumar una nueva mano' }),
+    ).toHaveAccessibleDescription('Invita a un nuevo miembro del equipo');
+  });
+
+  it('has no accessible description when description is omitted', () => {
+    render(<TerapeutaAddCard onAddClick={() => {}} label="Añadir terapeuta" />, { wrapper });
+    expect(screen.getByRole('button')).not.toHaveAttribute('aria-describedby');
+  });
+
+  it('renders the decorative action pill without polluting the accessible name', () => {
+    render(
+      <TerapeutaAddCard
+        onAddClick={() => {}}
+        label="Sumar una nueva mano"
+        actionLabel="Nuevo terapeuta"
+      />,
+      { wrapper },
+    );
+    expect(screen.getByText('Nuevo terapeuta')).toHaveAttribute('aria-hidden', 'true');
+    expect(screen.getByRole('button', { name: 'Sumar una nueva mano' })).toBeInTheDocument();
   });
 
   it('renders the button with type="button" (not submit)', () => {

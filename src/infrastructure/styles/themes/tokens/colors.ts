@@ -25,7 +25,8 @@ export const primary = {
   900: 'oklch(0.26 0.04 67)', // #3f2410
 } as const;
 
-export const secondary = {
+// Gold — brand accent (formerly "secondary")
+export const accent = {
   50: 'oklch(0.98 0.02 79)', // #fdfaee
   100: 'oklch(0.95 0.04 79)', // #f7f0cc
   200: 'oklch(0.90 0.07 79)', // #ede39a
@@ -36,6 +37,20 @@ export const secondary = {
   700: 'oklch(0.54 0.11 79)', // #8f7520
   800: 'oklch(0.42 0.09 79)', // #6a5616
   900: 'oklch(0.30 0.06 79)', // #45380d
+} as const;
+
+// Deep petrol — secondary brand colour; base #002C36 = oklch(0.27 0.048 217)
+export const secondary = {
+  50: 'oklch(0.97 0.012 217)',
+  100: 'oklch(0.93 0.022 217)',
+  200: 'oklch(0.86 0.035 217)',
+  300: 'oklch(0.76 0.05 217)',
+  400: 'oklch(0.64 0.06 217)',
+  500: 'oklch(0.52 0.065 217)',
+  600: 'oklch(0.42 0.06 217)',
+  700: 'oklch(0.34 0.055 217)',
+  800: 'oklch(0.27 0.048 217)', // #002c36 — base
+  900: 'oklch(0.20 0.04 217)',
 } as const;
 
 export const tertiary = {
@@ -136,18 +151,18 @@ export const neutralWarm = {
   900: 'oklch(0.22 0.01 67)', // #28201c
 } as const;
 
-// Deep teal-dark — dark mode background scale (base at 900 = #052026)
+// Deep petrol — dark mode surface scale, built on #002C36 (hue 217)
 export const neutralDark = {
-  50: 'oklch(0.97 0.01 204)', // #eef5f6
-  100: 'oklch(0.92 0.02 204)', // #d6e8ea
-  200: 'oklch(0.83 0.03 204)', // #b3d0d4
-  300: 'oklch(0.70 0.04 204)', // #84afb5
-  400: 'oklch(0.56 0.05 204)', // #558b93
-  500: 'oklch(0.43 0.05 204)', // #376b73
-  600: 'oklch(0.32 0.05 204)', // #244f56
-  700: 'oklch(0.23 0.04 204)', // #163840
-  800: 'oklch(0.16 0.03 204)', // #0c272e
-  900: 'oklch(0.11 0.03 204)', // #052026 — base
+  50: 'oklch(0.96 0.01 217)',
+  100: 'oklch(0.90 0.016 217)',
+  200: 'oklch(0.80 0.024 217)',
+  300: 'oklch(0.68 0.032 217)',
+  400: 'oklch(0.56 0.04 217)',
+  500: 'oklch(0.46 0.045 217)',
+  600: 'oklch(0.37 0.048 217)',
+  700: 'oklch(0.32 0.048 217)',
+  800: 'oklch(0.27 0.048 217)', // #002c36 — base (dark page background)
+  900: 'oklch(0.21 0.042 217)',
 } as const;
 
 // ── Token type helpers ─────────────────────────────────────────────────────

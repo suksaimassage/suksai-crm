@@ -136,9 +136,9 @@ describe('WorkScheduleCalendar — recurrente shifts are read-only (not draggabl
     );
 
     // esp: card → draggable; rec: card → not draggable. Both addressed by their
-    // accessible name. formatTimeRange renders 12h "h:mm AM/PM – h:mm AM/PM"; the
-    // read-only one carries the hint suffix.
-    const espCard = screen.getByRole('button', { name: /Ana.*10:00 AM/ });
+    // accessible name. The redesign renders 24h "HH:MM – HH:MM"; the read-only
+    // one carries the hint suffix.
+    const espCard = screen.getByRole('button', { name: ANA_10AM });
     expect(espCard).toHaveAttribute('draggable', 'true');
 
     const recCard = screen.getByRole('button', { name: /recurrente, no editable/ });
@@ -206,15 +206,26 @@ describe('WorkScheduleCalendar — recurrente shifts are read-only (not draggabl
 // CONFIRM FLOW — Week drag (time shape), fully drivable in jsdom
 // ════════════════════════════════════════════════════════════════════════════
 
-/** The 7 week columns in render order (Sun..Sat); index by weekday offset from Sunday. */
-function weekColumns(): HTMLElement[] {
-  return screen.getAllByRole('gridcell');
+/**
+ * The Week view is a therapist × day MATRIX (semantic <table>): one row per
+ * therapist (rowheader = name) and seven day cells in render order (Sun..Sat).
+ * A therapist with no shift this week renders a single spanning cell unless a
+ * drag is in progress (then all seven cells exist as drop targets).
+ */
+function rowCells(employeeName: string): HTMLElement[] {
+  const rowHeader = screen.getByRole('rowheader', { name: new RegExp(`^${employeeName}`) });
+  const row = rowHeader.closest('tr');
+  if (row === null) throw new Error(`no matrix row for ${employeeName}`);
+  return within(row).getAllByRole('cell');
 }
-/** Monday is index 1 (Sun=0); Tuesday index 2. */
-const colFor = (key: string): HTMLElement => {
+/** Monday is index 1 (Sun=0); Tuesday index 2. Defaults to Ana's row. */
+const colFor = (key: string, employeeName = 'Ana'): HTMLElement => {
   const offset: Record<string, number> = { [MON_KEY]: 1, [TUE_KEY]: 2 };
-  return weekColumns()[offset[key]];
+  return rowCells(employeeName)[offset[key]];
 };
+
+/** jsdom has no DataTransfer; the matrix writes effectAllowed on dragStart. */
+const DRAG_INIT = { dataTransfer: { effectAllowed: '', dropEffect: '' } };
 
 function renderWeek(props: Partial<React.ComponentProps<typeof WorkScheduleCalendar>> = {}) {
   return render(
@@ -231,8 +242,8 @@ function renderWeek(props: Partial<React.ComponentProps<typeof WorkScheduleCalen
   );
 }
 
-/** Matches Ana's 10:00 shift card/block by accessible name (12h AM/PM format). */
-const ANA_10AM = /Ana.*10:00 AM/;
+/** Matches Ana's 10:00 shift card/block by accessible name (24h format). */
+const ANA_10AM = /Ana.*10:00 – 12:00/;
 
 /**
  * Drag the Ana/Monday esp card onto Tuesday's column. dragStart and drop are in
@@ -243,7 +254,7 @@ const ANA_10AM = /Ana.*10:00 AM/;
 function dragMondayToTuesday(): void {
   const card = within(colFor(MON_KEY)).getByRole('button', { name: ANA_10AM });
   act(() => {
-    fireEvent.dragStart(card);
+    fireEvent.dragStart(card, DRAG_INIT);
   });
   act(() => {
     fireEvent.drop(colFor(TUE_KEY));
@@ -358,7 +369,7 @@ describe('WorkScheduleCalendar — Week drag opens the confirm Dialog (deferred 
 
     const card = screen.getByRole('button', { name: ANA_10AM });
     act(() => {
-      fireEvent.dragStart(card);
+      fireEvent.dragStart(card, DRAG_INIT);
     });
     act(() => {
       fireEvent.drop(colFor(MON_KEY)); // dropped back on its own column
@@ -384,7 +395,7 @@ describe('WorkScheduleCalendar — Week drag opens the confirm Dialog (deferred 
     );
     const card = screen.getByRole('button', { name: ANA_10AM });
     act(() => {
-      fireEvent.dragStart(card);
+      fireEvent.dragStart(card, DRAG_INIT);
     });
     act(() => {
       fireEvent.drop(colFor(TUE_KEY));
@@ -394,6 +405,40 @@ describe('WorkScheduleCalendar — Week drag opens the confirm Dialog (deferred 
     // Legacy path persisted immediately via onShiftUpdate with the new date.
     expect(onShiftUpdate).toHaveBeenCalledTimes(1);
     expect((onShiftUpdate.mock.calls[0][0] as Shift).date).toBe(TUE_KEY);
+  });
+
+  it('a drop on ANOTHER therapist\'s cell proposes a reassignment ("¿Reasignar y mover…")', () => {
+    const onShiftReschedule = rescheduleFn(true);
+    renderWeek({ onShiftReschedule });
+
+    const card = within(colFor(MON_KEY)).getByRole('button', { name: ANA_10AM });
+    act(() => {
+      fireEvent.dragStart(card, DRAG_INIT);
+    });
+    // While dragging, Bruno's empty-week row expands into seven drop cells.
+    act(() => {
+      fireEvent.drop(colFor(TUE_KEY, 'Bruno'));
+    });
+
+    expect(screen.getByText(TITLE_BOTH)).toBeInTheDocument();
+    expect(screen.getByText(REASSIGN_BADGE)).toBeInTheDocument();
+
+    act(() => {
+      fireEvent.click(screen.getByRole('button', { name: 'Confirmar' }));
+    });
+    const proposed = onShiftReschedule.mock.calls[0][0];
+    expect(proposed.employeeId).toBe('2');
+    expect(proposed.date).toBe(TUE_KEY);
+  });
+
+  it('a therapist with no shift this week shows the empty-week row (no drop cells)', () => {
+    renderWeek();
+    const brunoRow = screen.getByRole('rowheader', { name: /^Bruno/ }).closest('tr');
+    expect(brunoRow).not.toBeNull();
+
+    const cells = within(brunoRow!).getAllByRole('cell');
+    expect(cells).toHaveLength(1);
+    expect(within(cells[0]).getByText('Sin horario esta semana')).toBeInTheDocument();
   });
 });
 

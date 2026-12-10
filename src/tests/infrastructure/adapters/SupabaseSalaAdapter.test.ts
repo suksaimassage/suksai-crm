@@ -140,7 +140,7 @@ describe('SupabaseSalaAdapter', () => {
   // ── findByCentro ───────────────────────────────────────────────────────
   describe('findByCentro', () => {
     it('returns salas for a given centro', async () => {
-      mockChain.eq.mockResolvedValue({ success: true, data: [salaRow], error: null, count: null });
+      mockChain.setResolution({ success: true, data: [salaRow], error: null, count: null });
 
       const result = await adapter.findByCentro(10);
 
@@ -148,15 +148,24 @@ describe('SupabaseSalaAdapter', () => {
       expect(result[0].centroId).toBe(10);
     });
 
+    it('filters by centro_id and orders by id ascending (stable sala codes)', async () => {
+      mockChain.setResolution({ success: true, data: [salaRow], error: null, count: null });
+
+      await adapter.findByCentro(10);
+
+      expect(mockChain.eq).toHaveBeenCalledWith('centro_id', 10);
+      expect(mockChain.order).toHaveBeenCalledWith('id', { ascending: true });
+    });
+
     it('returns empty array when no salas in centro', async () => {
-      mockChain.eq.mockResolvedValue({ success: true, data: [], error: null, count: null });
+      mockChain.setResolution({ success: true, data: [], error: null, count: null });
 
       const result = await adapter.findByCentro(10);
       expect(result).toHaveLength(0);
     });
 
     it('throws Error on DB error', async () => {
-      mockChain.eq.mockResolvedValue({
+      mockChain.setResolution({
         success: false,
         data: null,
         error: { message: 'query failed' },
@@ -174,6 +183,15 @@ describe('SupabaseSalaAdapter', () => {
 
       const result = await adapter.findActivasByCentro(10);
       expect(result).toHaveLength(1);
+    });
+
+    it('filters activa = true and orders by id ascending', async () => {
+      mockChain.setResolution({ success: true, data: [salaRow], error: null, count: null });
+
+      await adapter.findActivasByCentro(10);
+
+      expect(mockChain.eq).toHaveBeenCalledWith('activa', true);
+      expect(mockChain.order).toHaveBeenCalledWith('id', { ascending: true });
     });
 
     it('throws Error on DB error', async () => {

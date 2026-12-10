@@ -15,9 +15,10 @@
  * Both are surprising and destructive, so recurrente shifts render READ-ONLY.
  *
  * The `Shift` type carries no domain link beyond `id: string`, so origin is
- * encoded in the id (and the color) to make a calendar write safely classifiable:
- *   - especifico → id = `esp:<horarioId>`            , color = 'primary'   (editable)
- *   - recurrente → id = `rec:<horarioId>:<YYYY-MM-DD>`, color = 'secondary' (read-only)
+ * encoded in the id to make a calendar write safely classifiable:
+ *   - especifico → id = `esp:<horarioId>`            , color = stored `color` (editable)
+ *   - recurrente → id = `rec:<horarioId>:<YYYY-MM-DD>`, no color (read-only)
+ * A shift with no `color` is painted with the therapist's stable tone.
  *
  * Write handlers MUST call `isRecurrenteShiftId(shift.id)` and no-op for recurrente
  * shifts. `parseEspecificoHorarioId` recovers the domain id for especifico writes.
@@ -92,7 +93,7 @@ export interface IMapHorariosParams {
    * omitting it (e.g. in unit tests) simply yields no marker.
    */
   readonly recurrenteLabel?: string;
-  /** Optional localized note shown in the DetailPanel explaining read-only status. */
+  /** Optional note for recurrente shifts (the popover already shows its own read-only badge). */
   readonly recurrenteNote?: string;
 }
 
@@ -133,7 +134,10 @@ export function mapHorariosToShifts({
         date: dateKey,
         startTime: horario.horaInicio,
         endTime: horario.horaFin,
-        color: 'primary',
+        // Stored colour; null → therapist tone (resolved by the calendar).
+        color: horario.color ?? undefined,
+        label: horario.etiqueta ?? undefined,
+        note: horario.notas ?? undefined,
       });
       continue;
     }
@@ -151,12 +155,12 @@ export function mapHorariosToShifts({
           date: dateKey,
           startTime: horario.horaInicio,
           endTime: horario.horaFin,
-          color: 'secondary',
+          // No colour → the calendar paints it with the therapist's stable tone.
           // Non-color cue (WCAG 1.4.1): a textual marker + explanatory note so a
           // recurrente (read-only) shift is distinguishable from an especifico
           // (editable) one without relying on the secondary/primary hue.
-          label: recurrenteLabel,
-          note: recurrenteNote,
+          label: horario.etiqueta ?? recurrenteLabel,
+          note: horario.notas ?? recurrenteNote,
         });
       }
       cursor.setDate(cursor.getDate() + 1);

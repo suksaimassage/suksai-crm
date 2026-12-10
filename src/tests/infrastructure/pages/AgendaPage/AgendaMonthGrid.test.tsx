@@ -12,8 +12,8 @@
  * about the callback pass their own vi.fn().
  */
 
-import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import { ThemeProvider as StyledThemeProvider } from 'styled-components';
 import { I18nextProvider } from 'react-i18next';
 import i18n from 'i18next';
@@ -142,7 +142,7 @@ describe('AgendaMonthGrid — cell rendering', () => {
     renderGrid(cells);
     // Each cell has an aria-label with its dateNumber
     expect(screen.getByLabelText('7 · 2 citas')).toBeInTheDocument();
-    expect(screen.getByLabelText('20 (hoy) · 1 citas')).toBeInTheDocument();
+    expect(screen.getByLabelText('20 (hoy) · 1 cita')).toBeInTheDocument();
     expect(screen.getByLabelText('30 · 0 citas')).toBeInTheDocument();
   });
 
@@ -154,7 +154,7 @@ describe('AgendaMonthGrid — cell rendering', () => {
 
   it('today cell aria-label includes "(hoy)"', () => {
     renderGrid([TODAY_CELL]);
-    expect(screen.getByLabelText('20 (hoy) · 1 citas')).toBeInTheDocument();
+    expect(screen.getByLabelText('20 (hoy) · 1 cita')).toBeInTheDocument();
   });
 
   it('today cell renders accent bar (aria-hidden="true")', () => {
@@ -302,7 +302,7 @@ describe('AgendaMonthGrid — day-click navigation', () => {
   it("clicking one cell does not fire onDayClick with a DIFFERENT cell's dateStr", () => {
     const onDayClick = vi.fn();
     renderGrid([BASE_CELL, TODAY_CELL], EMPTY_FOOTER, onDayClick);
-    fireEvent.click(screen.getByLabelText('20 (hoy) · 1 citas'));
+    fireEvent.click(screen.getByLabelText('20 (hoy) · 1 cita'));
     expect(onDayClick).toHaveBeenCalledWith('2026-05-20');
     expect(onDayClick).not.toHaveBeenCalledWith('2026-05-07');
   });
@@ -347,5 +347,177 @@ describe('AgendaMonthGrid — drag & drop wiring', () => {
     );
     fireEvent.click(screen.getByText('Client 1'));
     expect(onDayClick).toHaveBeenCalledWith('2026-05-07');
+  });
+});
+
+// ── Fase 2 — mobile layout (number grid + selected-day list) ────────────────────
+
+describe('AgendaMonthGrid — móvil', () => {
+  const originalMatchMedia = window.matchMedia;
+
+  beforeEach(() => {
+    // useAgendaIsMobile → (max-width: md-1) matches.
+    window.matchMedia = (query: string): MediaQueryList => ({
+      matches: true,
+      media: query,
+      onchange: null,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      dispatchEvent: () => false,
+    });
+  });
+
+  afterEach(() => {
+    window.matchMedia = originalMatchMedia;
+  });
+
+  // jueves 7 (2 citas) · jueves 14 (vacío) · miércoles 20 = hoy (1 cita) · 21 (overflow)
+  const DAY_7 = makeCell({
+    dateStr: '2026-05-07',
+    dateNumber: 7,
+    citaCount: 2,
+    densityLevel: 1,
+    chips: [makeChip(1, { startTime: '10:00' }), makeChip(2, { startTime: '12:30' })],
+  });
+  const DAY_14 = makeCell({ dateStr: '2026-05-14', dateNumber: 14 });
+  const DAY_20_TODAY = makeCell({
+    dateStr: '2026-05-20',
+    dateNumber: 20,
+    isToday: true,
+    citaCount: 1,
+    densityLevel: 1,
+    chips: [makeChip(3, { startTime: '17:00', serviceName: 'Reflexología' })],
+  });
+  const DAY_21_OVERFLOW = makeCell({
+    dateStr: '2026-05-21',
+    dateNumber: 21,
+    citaCount: 5,
+    densityLevel: 2,
+    chips: [makeChip(4), makeChip(5), makeChip(6)],
+    overflowCount: 2,
+  });
+  const MOBILE_CELLS = [PREV_MONTH_CELL, DAY_7, DAY_14, DAY_20_TODAY, DAY_21_OVERFLOW];
+
+  /** Selected-day panel: the region labelled by its heading (the month root is a region too). */
+  const dayPanel = (): HTMLElement => {
+    const panel = screen.getAllByRole('region').find((r) => r.hasAttribute('aria-labelledby'));
+    if (panel === undefined) throw new Error('selected-day panel not found');
+    return panel;
+  };
+
+  it('renders number buttons (not the desktop chip grid)', () => {
+    renderGrid(MOBILE_CELLS);
+    expect(screen.getByRole('button', { name: '7 · 2 citas' })).toBeInTheDocument();
+    // Desktop-only controls are absent.
+    expect(screen.queryByRole('button', { name: 'Ver el día 7' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Client 1 · 10:00' })).not.toBeInTheDocument();
+  });
+
+  it('uses narrow weekday initials (L M X J V S D)', () => {
+    renderGrid(MOBILE_CELLS);
+    expect(screen.getByText('X')).toBeInTheDocument();
+    expect(screen.queryByText('MIÉ')).not.toBeInTheDocument();
+  });
+
+  it('selects today by default and lists its citas', () => {
+    renderGrid(MOBILE_CELLS);
+    expect(screen.getByRole('button', { name: '20 (hoy) · 1 cita' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(within(dayPanel()).getByRole('heading', { name: 'Miércoles 20' })).toBeInTheDocument();
+    expect(
+      within(dayPanel()).getByRole('button', { name: '17:00 · Client 3 · Reflexología' }),
+    ).toBeInTheDocument();
+  });
+
+  it('without today, selects the first day of the month (not the padding day)', () => {
+    renderGrid([PREV_MONTH_CELL, DAY_7, DAY_14]);
+    expect(within(dayPanel()).getByRole('heading', { name: 'Jueves 7' })).toBeInTheDocument();
+  });
+
+  it('the panel is a region labelled by the selected day', () => {
+    renderGrid(MOBILE_CELLS);
+    expect(screen.getByRole('region', { name: 'Miércoles 20' })).toBeInTheDocument();
+  });
+
+  it('tapping a day selects it WITHOUT navigating to Day view', () => {
+    const onDayClick = vi.fn();
+    renderGrid(MOBILE_CELLS, EMPTY_FOOTER, onDayClick);
+    fireEvent.click(screen.getByRole('button', { name: '7 · 2 citas' }));
+    expect(onDayClick).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: '7 · 2 citas' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(screen.getByRole('button', { name: '20 (hoy) · 1 cita' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+  });
+
+  it('the selected day lists its citas in order with the day count', () => {
+    renderGrid(MOBILE_CELLS);
+    fireEvent.click(screen.getByRole('button', { name: '7 · 2 citas' }));
+    const panel = dayPanel();
+    expect(within(panel).getByRole('heading', { name: 'Jueves 7' })).toBeInTheDocument();
+    expect(within(panel).getByText('2 citas')).toBeInTheDocument();
+    const items = within(panel).getAllByRole('button', { name: / · Masaje$/ });
+    expect(items.map((b) => b.getAttribute('aria-label'))).toEqual([
+      '10:00 · Client 1 · Masaje',
+      '12:30 · Client 2 · Masaje',
+    ]);
+  });
+
+  it('tapping a cita row of the list opens that day (onDayClick)', () => {
+    const onDayClick = vi.fn();
+    renderGrid(MOBILE_CELLS, EMPTY_FOOTER, onDayClick);
+    fireEvent.click(screen.getByRole('button', { name: '7 · 2 citas' }));
+    fireEvent.click(screen.getByRole('button', { name: '10:00 · Client 1 · Masaje' }));
+    expect(onDayClick).toHaveBeenCalledWith('2026-05-07');
+  });
+
+  it('«Ver el día completo» opens the selected day', () => {
+    const onDayClick = vi.fn();
+    renderGrid(MOBILE_CELLS, EMPTY_FOOTER, onDayClick);
+    fireEvent.click(screen.getByRole('button', { name: 'Ver el día completo' }));
+    expect(onDayClick).toHaveBeenCalledWith('2026-05-20');
+  });
+
+  it('with overflow, the button reads «+N más · Ver el día completo»', () => {
+    renderGrid(MOBILE_CELLS);
+    fireEvent.click(screen.getByRole('button', { name: '21 · 5 citas' }));
+    expect(
+      screen.getByRole('button', { name: '+2 más · Ver el día completo' }),
+    ).toBeInTheDocument();
+  });
+
+  it('an empty day shows «Sin citas este día» and no «Ver el día completo»', () => {
+    renderGrid(MOBILE_CELLS);
+    fireEvent.click(screen.getByRole('button', { name: '14 · 0 citas' }));
+    expect(within(dayPanel()).getByText('Sin citas este día')).toBeInTheDocument();
+    expect(within(dayPanel()).getByText('0 citas')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Ver el día completo/ })).not.toBeInTheDocument();
+  });
+
+  it('the selected-day header is a polite live region', () => {
+    renderGrid(MOBILE_CELLS);
+    const heading = within(dayPanel()).getByRole('heading', { name: 'Miércoles 20' });
+    expect(heading.closest('[aria-live="polite"]')).not.toBeNull();
+  });
+
+  it('a new month (stale selection) falls back to the default day', () => {
+    const { rerender } = renderGrid(MOBILE_CELLS);
+    fireEvent.click(screen.getByRole('button', { name: '7 · 2 citas' }));
+    rerender(
+      <AgendaMonthGrid
+        cells={[makeCell({ dateStr: '2026-06-01', dateNumber: 1 })]}
+        footerKpis={EMPTY_FOOTER}
+        onDayClick={() => undefined}
+      />,
+    );
+    expect(within(dayPanel()).getByRole('heading', { name: 'Lunes 1' })).toBeInTheDocument();
   });
 });

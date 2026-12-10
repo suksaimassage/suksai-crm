@@ -1,124 +1,131 @@
+/**
+ * ServicioCard — grid card of a service.
+ *
+ *   header (category tint)   [glyph] MA · 03 / Masaje tailandés        [● Activo]
+ *   body                     name (serif) · description
+ *                            [⏱ 45 min] [Bono] [-10 %]
+ *                            ⌖ Disponible en 1 centro
+ *   footer                   40 €                          [✎ Editar] [⋯]
+ *
+ * An `<article>` labelled by the service name; actions are real buttons (the
+ * card itself is not clickable, so there are no nested interactive roles).
+ */
+
+import { useId } from 'react';
+import type { ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Tag } from '@infra/components/ui/common/Tag';
-import type { IServicio } from '@domain/models';
-import type { TServicioId } from '@domain/types';
+import type { IServicioCatalogo } from '@domain/models';
+import { deriveServicioCode } from '@infra/utils/rituales.stats';
 import { getServiceIcon } from './rituales.utils';
-import type { TTone } from './ServicioCard.styles';
+import type { TCategoriaTone } from './rituales.utils';
+import { IcoClock, IcoPencil, IcoPin } from './rituales.icons';
+import { StyledEditPill, StyledMetaChip } from './rituales.shared.styles';
+import { ServicioActionsMenu } from './ServicioActionsMenu';
+import { EstadoPill, PriceBlock } from './ServicioParts';
+import { buildServicioActions } from './servicio.actions';
+import type { IServicioHandlers } from './servicio.actions';
 import {
-  StyledServicioCard,
-  StyledCardHero,
-  StyledCardGlyph,
-  StyledStatusPill,
-  StyledPricePill,
+  StyledCard,
+  StyledCardActions,
   StyledCardBody,
+  StyledCardCategoria,
   StyledCardCode,
-  StyledCardName,
   StyledCardDesc,
   StyledCardFooter,
-  StyledDurationPill,
+  StyledCardGlyph,
+  StyledCardHeader,
+  StyledCardHeading,
+  StyledCardLocation,
+  StyledCardMeta,
+  StyledCardName,
+  StyledCardTags,
 } from './ServicioCard.styles';
 
-// ── Helpers ────────────────────────────────────────────────────────────────────
-
-function formatPrice(price: number, locale: string): string {
-  return new Intl.NumberFormat(locale === 'es' ? 'es-ES' : 'en-GB', {
-    style: 'currency',
-    currency: 'EUR',
-    maximumFractionDigits: 0,
-  }).format(price);
-}
-
-function deriveServiceCode(tipoNombre: string, serviceId: TServicioId): string {
-  const prefix = tipoNombre.slice(0, 2).toUpperCase();
-  return `${prefix} · ${String(serviceId).padStart(2, '0')}`;
-}
-
-// ── Props ──────────────────────────────────────────────────────────────────────
-
-export interface IServicioCardProps {
-  readonly servicio: IServicio;
+export interface IServicioItemProps {
+  readonly servicio: IServicioCatalogo;
   readonly tipoNombre: string;
-  readonly tone: TTone;
+  readonly tone: TCategoriaTone;
   readonly locale: string;
-  readonly onEdit: (servicio: IServicio) => void;
+  /** False hides Editar / «…» (read-only roles). */
+  readonly canManage: boolean;
+  readonly handlers: IServicioHandlers;
 }
-
-// ── Component ──────────────────────────────────────────────────────────────────
 
 export const ServicioCard = ({
   servicio,
   tipoNombre,
   tone,
   locale,
-  onEdit,
-}: IServicioCardProps) => {
-  const { t } = useTranslation(['rituales']);
-  const iconNode = getServiceIcon(tipoNombre, 32);
-  const code = deriveServiceCode(tipoNombre, servicio.id);
-  const formattedPrice = formatPrice(servicio.precioBase, locale);
-
-  const statusColor =
-    servicio.estado === 'activo'
-      ? 'success'
-      : servicio.estado === 'inactivo'
-        ? 'warning'
-        : 'neutral';
-
-  const statusLabel =
-    servicio.estado === 'activo'
-      ? t('rituales:card.activo')
-      : servicio.estado === 'inactivo'
-        ? t('rituales:card.inactivo')
-        : t('rituales:card.archivado');
+  canManage,
+  handlers,
+}: IServicioItemProps): ReactElement => {
+  const { t } = useTranslation('rituales');
+  const nameId = useId();
+  const code = deriveServicioCode(tipoNombre, servicio.id);
+  const hasDiscount = servicio.tieneDescuento && servicio.porcentajeDescuento > 0;
 
   return (
-    <StyledServicioCard
-      $tone={tone}
-      tabIndex={0}
-      aria-label={t('rituales:card.editAriaLabel', { nombre: servicio.nombre })}
-      onClick={() => {
-        onEdit(servicio);
-      }}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          onEdit(servicio);
-        }
-      }}
-    >
-      <StyledCardHero $tone={tone}>
-        <StyledCardGlyph $tone={tone} aria-hidden="true">
-          {iconNode}
+    <StyledCard aria-labelledby={nameId} $tone={tone}>
+      <StyledCardHeader $tone={tone}>
+        <StyledCardGlyph aria-hidden="true" $tone={tone}>
+          {getServiceIcon(tipoNombre, 18)}
         </StyledCardGlyph>
-        <StyledStatusPill>
-          <Tag color={statusColor}>{statusLabel}</Tag>
-        </StyledStatusPill>
-        <StyledPricePill aria-hidden="true">{formattedPrice}</StyledPricePill>
-      </StyledCardHero>
+        <StyledCardHeading>
+          <StyledCardCode $tone={tone}>{code}</StyledCardCode>
+          <StyledCardCategoria $tone={tone}>{tipoNombre}</StyledCardCategoria>
+        </StyledCardHeading>
+        <EstadoPill estado={servicio.estado} />
+      </StyledCardHeader>
 
       <StyledCardBody>
-        <div>
-          <StyledCardCode>{code}</StyledCardCode>
-          <StyledCardName>{servicio.nombre}</StyledCardName>
-        </div>
+        <StyledCardName id={nameId}>{servicio.nombre}</StyledCardName>
+        {servicio.descripcion !== null && servicio.descripcion.trim() !== '' && (
+          <StyledCardDesc>{servicio.descripcion}</StyledCardDesc>
+        )}
 
-        {servicio.descripcion !== null && <StyledCardDesc>{servicio.descripcion}</StyledCardDesc>}
+        <StyledCardMeta>
+          <StyledCardTags>
+            <StyledMetaChip>
+              <IcoClock />
+              {t('card.minutos', { min: servicio.duracionMinutos })}
+            </StyledMetaChip>
+            {servicio.esBono && <StyledMetaChip $variant="gold">{t('card.bono')}</StyledMetaChip>}
+            {hasDiscount && (
+              <StyledMetaChip $variant="lotus">
+                {t('card.descuento', { pct: servicio.porcentajeDescuento })}
+              </StyledMetaChip>
+            )}
+          </StyledCardTags>
+          <StyledCardLocation>
+            <IcoPin />
+            {servicio.centroIds.length === 0
+              ? t('card.sinCentros')
+              : t('card.disponibleEn', { count: servicio.centroIds.length })}
+          </StyledCardLocation>
+        </StyledCardMeta>
 
         <StyledCardFooter>
-          <StyledDurationPill>
-            <i className="ph-light ph-clock" aria-hidden="true" />
-            {servicio.duracionMinutos} min
-          </StyledDurationPill>
-
-          {servicio.tieneDescuento && servicio.porcentajeDescuento > 0 && (
-            <Tag color="info">
-              {t('rituales:card.descuento', { pct: servicio.porcentajeDescuento })}
-            </Tag>
+          <PriceBlock servicio={servicio} locale={locale} />
+          {canManage && (
+            <StyledCardActions>
+              <StyledEditPill
+                type="button"
+                aria-label={t('card.editAria', { nombre: servicio.nombre })}
+                onClick={() => {
+                  handlers.onEdit(servicio);
+                }}
+              >
+                <IcoPencil />
+                {t('card.editar')}
+              </StyledEditPill>
+              <ServicioActionsMenu
+                label={t('card.menu.aria', { nombre: servicio.nombre })}
+                actions={buildServicioActions(servicio, handlers, t)}
+              />
+            </StyledCardActions>
           )}
-
-          {servicio.esBono && <Tag color="secondary">{t('rituales:card.bono')}</Tag>}
         </StyledCardFooter>
       </StyledCardBody>
-    </StyledServicioCard>
+    </StyledCard>
   );
 };

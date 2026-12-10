@@ -32,23 +32,113 @@
     "frecuencia": "Visit frequency"
   },
   "toolbar": {
+    "label": "Client list filters",
     "buscar": "Client search",
-    "buscarPlaceholder": "Search by name, email or phone…"
+    "buscarPlaceholder": "Search by name, email or phone…",
+    "buscarCorto": "Search client…",
+    "orden": "Sort by",
+    "countAria_one": "{{count}} client",
+    "countAria_other": "{{count}} clients"
+  },
+  "header": {
+    "title": "Clients.",
+    "summaryClientes_one": "{{count}} client",
+    "summaryClientes_other": "{{count}} clients",
+    "summaryNuevos_one": "{{count}} new in the last 30 days",
+    "summaryNuevos_other": "{{count}} new in the last 30 days",
+    "export": "Export",
+    "exportAria": "Export the current list as CSV",
+    "exportEmpty": "There are no clients to export"
+  },
+  "kpiCard": {
+    "groupLabel": "Client indicators",
+    "nuevos_one": "{{count}} new",
+    "nuevos_other": "{{count}} new",
+    "inactivos_one": "{{count}} inactive",
+    "inactivos_other": "{{count}} inactive",
+    "nuevosSub": "{{pct}} of total",
+    "recurrenciaSub": "book again",
+    "gastoSub": "average per client",
+    "gastoSubShort": "per client"
+  },
+  "sort": {
+    "ultimaVisita": "Last visit",
+    "nombre": "Name",
+    "proximaCita": "Next appointment",
+    "gastoAnual": "Yearly spend",
+    "frecuencia": "Frequency"
+  },
+  "view": {
+    "label": "View mode",
+    "lista": "List view",
+    "cuadricula": "Grid view"
+  },
+  "list": {
+    "label": "Clients"
+  },
+  "pagination": {
+    "label": "Client pagination",
+    "mostrando_one": "Showing {{from}}–{{to}} of {{total}} client",
+    "mostrando_other": "Showing {{from}}–{{to}} of {{total}} clients",
+    "rango": "{{from}}–{{to}} of {{total}}",
+    "porPagina": "{{count}} / page",
+    "porPaginaLabel": "Clients per page",
+    "anterior": "Previous page",
+    "siguiente": "Next page",
+    "pagina": "Page {{page}}"
+  },
+  "relative": {
+    "hoy": "today",
+    "ayer": "yesterday",
+    "dias_one": "{{count}} day ago",
+    "dias_other": "{{count}} days ago",
+    "meses_one": "{{count}} month ago",
+    "meses_other": "{{count}} months ago",
+    "anios_one": "{{count}} year ago",
+    "anios_other": "{{count}} years ago",
+    "sinVisitas": "No visits"
+  },
+  "nextCita": {
+    "hoy": "Today {{time}}",
+    "manana": "tomorrow {{time}}"
+  },
+  "csv": {
+    "filename": "clientes",
+    "headers": {
+      "nombre": "Name",
+      "email": "Email",
+      "telefono": "Phone",
+      "estado": "Status",
+      "frecuencia": "Frequency (visits/month)",
+      "ultimaVisita": "Last visit",
+      "proximaCita": "Next appointment",
+      "servicioFavorito": "Most requested service",
+      "visitasAnio": "Visits (year)",
+      "gastoAnio": "Spend this year (€)"
+    }
   },
   "table": {
+    "caption": "Client list",
     "cliente": "Client",
     "estado": "Status",
     "frecuencia": "Frequency",
     "ultimaVisita": "Last visit",
+    "proximaCita": "Next appointment",
     "servicioTop": "Most requested service",
+    "accionesHeader": "Actions",
+    "ordenarPor": "Sort by {{column}}",
     "sinVisita": "No visits recorded",
     "sinServicio": "No service recorded",
+    "sinProximaCita": "No upcoming appointment",
     "mostrando": "{{count}} of {{total}} clients",
     "verDetalle": "View detail for",
+    "verDetalleDe": "View details of {{name}}",
     "acciones": {
       "editar": "Edit",
       "agendar": "Schedule",
+      "agendarDe": "Schedule an appointment for {{name}}",
       "email": "Send email to",
+      "emailA": "Send email to {{email}}",
       "mas": "More options for"
     }
   },
@@ -68,7 +158,36 @@
     "puntos": "Points",
     "autorDesconocido": "Unknown author",
     "error": "Could not load client detail.",
-    "miembroDesde": "Member since {{date}}"
+    "miembroDesde": "Member since {{date}}",
+    "acciones": "Client actions",
+    "llamar": "Call {{telefono}}",
+    "sinTelefono": "No phone on file",
+    "proximaCita": "Next appointment",
+    "sinProximaCita": "No upcoming appointments",
+    "historialReciente": "Recent history",
+    "verTodo": "View all",
+    "verTodoAria": "View full appointment history",
+    "hoy": "Today",
+    "manana": "Tomorrow",
+    "conTerapeuta": "with {{terapeuta}} · {{sala}}",
+    "sinNota": "No notes for this client.",
+    "editarNota": "Edit note",
+    "editarNotaAria": "Edit {{name}}'s note",
+    "tabs": {
+      "label": "Client detail sections",
+      "resumen": "Summary",
+      "historial": "History",
+      "notas": "Notes"
+    },
+    "estado": {
+      "sin_asignar": "Unassigned",
+      "pendiente": "To confirm",
+      "confirmada": "Confirmed",
+      "en_curso": "In progress",
+      "completada": "Done",
+      "cancelada": "Cancelled",
+      "no_presentado": "No-show"
+    }
   },
   "actions": {
     "add": "New client",
@@ -89,10 +208,29 @@
     "confirmBtnWarning": "Confirm deletion",
     "countError": "Could not verify pending appointments. Please try again."
   },
+  "delete": {
+    "title": "Delete client",
+    "question": "Are you sure you want to delete {{name}}?",
+    "questionFallback": "Are you sure you want to delete this client?",
+    "citasWarning_one": "This client has {{count}} upcoming appointment that will be cancelled automatically.",
+    "citasWarning_other": "This client has {{count}} upcoming appointments that will be cancelled automatically.",
+    "nextCita": "{{day}} {{time}} · {{servicio}}",
+    "today": "Today",
+    "tomorrow": "Tomorrow",
+    "reactivateHint": "You can reactivate them from the «Inactive» filter.",
+    "loading": "Checking upcoming appointments…",
+    "countError": "Could not verify pending appointments. Please try again.",
+    "cancel": "Cancel",
+    "confirm": "Confirm deletion",
+    "confirming": "Deleting…"
+  },
   "empty": {
     "title": "No clients",
     "description": "No clients match the selected filters.",
-    "action": "Clear filters"
+    "action": "Clear filters",
+    "filteredTitle": "No results",
+    "absoluteTitle": "No clients yet",
+    "absoluteDescription": "Create the first client to start managing their history."
   },
   "error": {
     "title": "Load error",
@@ -111,6 +249,32 @@
       "edit": "Save changes"
     },
     "cancel": "Cancel",
+    "eyebrow": {
+      "create": "New client sign-up",
+      "edit": "Client from the record"
+    },
+    "close": "Close",
+    "optional": "optional",
+    "required": "required",
+    "requiredNote": "Required fields",
+    "telefonoHint": "Digits only (optional + prefix)",
+    "loading": "Loading client…",
+    "loadError": "Could not load the client. Close and try again.",
+    "genericError": "Could not save the client. Please try again.",
+    "validation": {
+      "nombreRequired": "First name is required",
+      "apellidosRequired": "Last name is required",
+      "emailInvalid": "Enter a valid email address",
+      "telefonoFormat": "Digits only (optional + prefix)",
+      "telefonoLength": "Enter between 6 and 14 digits",
+      "observacionesMax": "Maximum 1000 characters"
+    },
+    "discard": {
+      "title": "Unsaved changes",
+      "message": "If you close now you will lose the data entered in the form.",
+      "keep": "Keep editing",
+      "confirm": "Discard changes"
+    },
     "delete": {
       "label": "Delete client",
       "entityLabel": "this client"
@@ -131,7 +295,7 @@
     },
     "telefono": {
       "label": "Phone",
-      "placeholder": "+44 7700 000000"
+      "placeholder": "7700000000"
     },
     "observaciones": {
       "label": "Notes",

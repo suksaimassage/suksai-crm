@@ -211,17 +211,15 @@ vi.mock('@infra/components/ui/common/CentroCheckboxList', () => ({
   ),
 }));
 
-// ── DeleteGuardDialog stub ────────────────────────────────────────────────────
-
-vi.mock('@infra/components/ui/common/DeleteGuardDialog', () => ({
-  DeleteGuardDialog: ({ open }: { open: boolean }) =>
-    open ? <div data-testid="guard-dialog" role="alertdialog" /> : null,
-}));
+// The «Tiene citas activas» guard is now the REAL TerapeutaGuardDialog
+// (shared/ActionDialog), rendered through the pass-through Modal mock above.
 
 // ── Router mock ───────────────────────────────────────────────────────────────
 
+const mockNavigate = vi.fn();
+
 vi.mock('@tanstack/react-router', () => ({
-  useNavigate: () => vi.fn(),
+  useNavigate: () => mockNavigate,
   useSearch: () => ({}),
   useParams: () => ({}),
   Link: ({ children }: { children: ReactNode }) => <span>{children}</span>,
@@ -748,7 +746,7 @@ describe('TerapeutaModal — deactivate flow (confirm Dialog)', () => {
     await waitFor(() => {
       expect(screen.getByText(confirmMessageRe)).toBeInTheDocument();
     });
-    expect(screen.queryByTestId('guard-dialog')).not.toBeInTheDocument();
+    expect(screen.queryByText(enTerapeutas.guard.title)).not.toBeInTheDocument();
     // The confirm Dialog exposes a "Deactivate" confirm button.
     expect(getConfirmDialogButton()).toBeInTheDocument();
   });
@@ -759,10 +757,55 @@ describe('TerapeutaModal — deactivate flow (confirm Dialog)', () => {
     fireEvent.click(screen.getByRole('button', { name: /deactivate therapist/i }));
 
     await waitFor(() => {
-      expect(screen.getByTestId('guard-dialog')).toBeInTheDocument();
+      expect(screen.getByText(enTerapeutas.guard.title)).toBeInTheDocument();
     });
     expect(screen.queryByText(confirmMessageRe)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^deactivate$/i })).not.toBeInTheDocument();
+  });
+
+  it('the guard dialog names the therapist and the active-appointment count (plural)', async () => {
+    mockCheckCitas.mockResolvedValue(3);
+    render(<TerapeutaModal {...defaultEditProps} />, { wrapper: createWrapper() });
+    fireEvent.click(screen.getByRole('button', { name: /deactivate therapist/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('3 appointments')).toBeInTheDocument();
+    });
+    expect(
+      screen.getByText('This therapist has 3 active appointment(s) in the next 30 days.'),
+    ).toBeInTheDocument();
+  });
+
+  it('«View in agenda» closes the modal and navigates to the agenda', async () => {
+    mockCheckCitas.mockResolvedValue(1);
+    const onClose = vi.fn();
+    render(<TerapeutaModal {...defaultEditProps} onClose={onClose} />, {
+      wrapper: createWrapper(),
+    });
+    fireEvent.click(screen.getByRole('button', { name: /deactivate therapist/i }));
+
+    const viewAgenda = await screen.findByRole('button', { name: enTerapeutas.guard.viewAgenda });
+    fireEvent.click(viewAgenda);
+
+    expect(onClose).toHaveBeenCalled();
+    expect(mockNavigate).toHaveBeenCalledWith({ to: '/dashboard/agenda' });
+    expect(mockUpdateMutateAsync).not.toHaveBeenCalled();
+  });
+
+  it('cancelling the guard dialog never deactivates', async () => {
+    mockCheckCitas.mockResolvedValue(2);
+    render(<TerapeutaModal {...defaultEditProps} />, { wrapper: createWrapper() });
+    fireEvent.click(screen.getByRole('button', { name: /deactivate therapist/i }));
+    await screen.findByText(enTerapeutas.guard.title);
+
+    const cancelButtons = screen.getAllByRole('button', { name: enTerapeutas.modal.cancel });
+
+    fireEvent.click(cancelButtons.at(-1)!);
+
+    await waitFor(() => {
+      expect(screen.queryByText(enTerapeutas.guard.title)).not.toBeInTheDocument();
+    });
+    expect(mockUpdateMutateAsync).not.toHaveBeenCalled();
   });
 
   it('confirming deactivation calls updateMutation with dto: { activo: false }', async () => {
@@ -897,24 +940,26 @@ describe('TerapeutaModal — reactivate flow (inactive therapist)', () => {
   });
 
   /**
-   * The "Reactivate therapist" footer button opens a confirmation Dialog
-   * (isReactivateDialogOpen=true). The Dialog renders a confirm button with the
-   * same i18n label via its `confirmText` prop. After clicking the trigger,
-   * wait for the dialog to open, then click the confirm button inside the Dialog
-   * (the last `.modal` in the DOM — Dialog renders after the edit modal).
+   * The "Reactivate therapist" footer button opens the TerapeutaStatusDialog
+   * (kind="reactivate", shared/ActionDialog). Its confirm CTA is the i18n
+   * `modal.reactivate.confirmCta` ("Reactivate") and its message interpolates
+   * the therapist name — both translated (no hardcoded Spanish).
    */
   async function triggerReactivateConfirm(): Promise<void> {
-    // Step 1: click the trigger in the footer
     fireEvent.click(screen.getByRole('button', { name: /reactivate therapist/i }));
-    // Step 2: wait for the reactivate confirmation Dialog to open
-    await waitFor(() => {
-      // Dialog's confirm button is a second "Reactivate therapist" button
-      expect(screen.getAllByRole('button', { name: /reactivate therapist/i })).toHaveLength(2);
+    const confirm = await screen.findByRole('button', {
+      name: enTerapeutas.modal.reactivate.confirmCta,
     });
-    // Step 3: click the confirm button (last one = inside the dialog modal)
-    const reactivateBtns = screen.getAllByRole('button', { name: /reactivate therapist/i });
-    fireEvent.click(reactivateBtns[reactivateBtns.length - 1]);
+    fireEvent.click(confirm);
   }
+
+  it('opens a translated confirmation naming the therapist (no mutation yet)', async () => {
+    render(<TerapeutaModal {...defaultEditInactiveProps} />, { wrapper: createWrapper() });
+    fireEvent.click(screen.getByRole('button', { name: /reactivate therapist/i }));
+
+    expect(await screen.findByText(/^Reactivate Ana\?/)).toBeInTheDocument();
+    expect(mockUpdateMutateAsync).not.toHaveBeenCalled();
+  });
 
   it('clicking Reactivate therapist calls updateMutation with dto: { activo: true }', async () => {
     render(<TerapeutaModal {...defaultEditInactiveProps} />, { wrapper: createWrapper() });

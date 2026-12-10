@@ -39,6 +39,22 @@ export type TNombreRol = 'superadmin' | 'masajista' | 'recepcionista';
 /** 'recurrente' = repeating weekly | 'especifico' = one-off date */
 export type TTipoHorario = 'recurrente' | 'especifico';
 
+/**
+ * Palette key of a shift (horarios_trabajo.color, DB CHECK check_horario_color).
+ * null in the row = "use the therapist's stable colour".
+ */
+export const HorarioColorValues = {
+  PRIMARY: 'primary',
+  SECONDARY: 'secondary',
+  SUCCESS: 'success',
+  WARNING: 'warning',
+  ERROR: 'error',
+} as const;
+export type THorarioColor = (typeof HorarioColorValues)[keyof typeof HorarioColorValues];
+
+/** Max length of horarios_trabajo.etiqueta (DB CHECK check_horario_etiqueta_len). */
+export const HORARIO_ETIQUETA_MAX_LENGTH = 60;
+
 /** ISO weekday: 1 = Monday … 7 = Sunday */
 export type TDiaSemana = 1 | 2 | 3 | 4 | 5 | 6 | 7;
 

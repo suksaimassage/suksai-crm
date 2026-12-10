@@ -17,7 +17,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import { ThemeProvider as StyledThemeProvider } from 'styled-components';
 import { I18nextProvider } from 'react-i18next';
 import i18n from 'i18next';
@@ -297,10 +297,21 @@ describe('ClienteDetailPanel — note section', () => {
     expect(instances.length).toBeGreaterThanOrEqual(1);
   });
 
-  it('does not render note section when notaEstudio is null', () => {
+  it('falls back to cliente.observaciones when notaEstudio is null', () => {
     const detalleNoNota = { ...MOCK_LUCIA_DETALLE, notaEstudio: null };
     render(<ClienteDetailPanel {...makeProps({ detalle: detalleNoNota })} />, { wrapper: Wrapper });
+    expect(screen.getByText(/Tensión recurrente/)).toBeInTheDocument();
+  });
+
+  it('shows the «no notes» placeholder when both notaEstudio and observaciones are empty', () => {
+    const detalleNoNota: IClienteDetalle = {
+      ...MOCK_LUCIA_DETALLE,
+      notaEstudio: null,
+      cliente: { ...MOCK_LUCIA_DETALLE.cliente, observaciones: '   ' },
+    };
+    render(<ClienteDetailPanel {...makeProps({ detalle: detalleNoNota })} />, { wrapper: Wrapper });
     expect(screen.queryByText(/Tensión recurrente/)).not.toBeInTheDocument();
+    expect(screen.getByText('No notes for this client.')).toBeInTheDocument();
   });
 });
 
@@ -315,12 +326,19 @@ describe('ClienteDetailPanel — stats section', () => {
     expect(screen.getByText('22')).toBeInTheDocument();
   });
 
-  it('renders loyalty points', () => {
+  it('renders the annual spend formatted as euros', () => {
+    const detalle: IClienteDetalle = { ...MOCK_LUCIA_DETALLE, gastoAnio: 560 };
+    render(<ClienteDetailPanel {...makeProps({ detalle })} />, { wrapper: Wrapper });
+    expect(screen.getByText('Annual spend')).toBeInTheDocument();
+    expect(screen.getByText('€560')).toBeInTheDocument();
+  });
+
+  it('no longer renders loyalty points (removed in the redesign)', () => {
     render(<ClienteDetailPanel {...makeProps({ detalle: MOCK_LUCIA_DETALLE })} />, {
       wrapper: Wrapper,
     });
-    // puntos = 340
-    expect(screen.getByText('340')).toBeInTheDocument();
+    expect(screen.queryByText('Points')).not.toBeInTheDocument();
+    expect(screen.queryByText('340')).not.toBeInTheDocument();
   });
 });
 
@@ -344,13 +362,40 @@ describe('ClienteDetailPanel — appointments section', () => {
     expect(screen.getByText(/Aceites Cálidos/)).toBeInTheDocument();
   });
 
-  it('renders therapist name for past citas', () => {
+  it('renders therapist and room for past citas in the History tab', () => {
     render(<ClienteDetailPanel {...makeProps({ detalle: MOCK_LUCIA_DETALLE })} />, {
       wrapper: Wrapper,
     });
-    // All citas have terapeutaNombre 'Naree Apinya' — multiple instances present
-    const names = screen.getAllByText('Naree Apinya');
-    expect(names.length).toBeGreaterThanOrEqual(1);
+    fireEvent.click(screen.getByRole('tab', { name: 'History' }));
+
+    const panel = screen.getByRole('tabpanel', { name: 'History' });
+    const [firstPast] = MOCK_LUCIA_DETALLE.citasRecientes;
+    expect(firstPast).toBeDefined();
+    expect(
+      within(panel).getAllByText(`with ${firstPast.terapeutaNombre} · ${firstPast.salaNombre}`)
+        .length,
+    ).toBeGreaterThanOrEqual(1);
+  });
+
+  it('the Summary preview shows at most 2 recent citas; History shows all of them', () => {
+    const base = MOCK_LUCIA_DETALLE.citasRecientes[0];
+    expect(base).toBeDefined();
+    const citas = [1, 2, 3].map((n) => ({
+      ...base,
+      citaId: 900 + n,
+      servicioNombre: `Servicio ${String(n)}`,
+    }));
+    const detalle: IClienteDetalle = { ...MOCK_LUCIA_DETALLE, citasRecientes: citas };
+    render(<ClienteDetailPanel {...makeProps({ detalle })} />, { wrapper: Wrapper });
+
+    expect(screen.getByText('Servicio 1')).toBeInTheDocument();
+    expect(screen.getByText('Servicio 2')).toBeInTheDocument();
+    expect(screen.queryByText('Servicio 3')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'View full appointment history' }));
+
+    expect(screen.getByRole('tab', { name: 'History' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByText('Servicio 3')).toBeInTheDocument();
   });
 
   it('shows "No appointments on record" when there are no citas and no proximaCita', () => {
@@ -448,5 +493,197 @@ describe('ClienteDetailPanel — accessibility', () => {
     });
     const alert = screen.getByRole('alert');
     expect(alert).toHaveAttribute('aria-live', 'assertive');
+  });
+});
+
+// ── Tabs (WAI-ARIA Tabs pattern) ──────────────────────────────────────────────
+
+describe('ClienteDetailPanel — tabs', () => {
+  const renderReady = (overrides: Partial<IClienteDetailPanelProps> = {}) =>
+    render(<ClienteDetailPanel {...makeProps({ detalle: MOCK_LUCIA_DETALLE, ...overrides })} />, {
+      wrapper: Wrapper,
+    });
+
+  it('renders a labelled tablist with Summary / History / Notes, Summary selected', () => {
+    renderReady();
+    const tablist = screen.getByRole('tablist', { name: 'Client detail sections' });
+    const tabs = within(tablist).getAllByRole('tab');
+    expect(tabs.map((tab) => tab.textContent)).toEqual(['Summary', 'History', 'Notes']);
+    expect(tabs[0]).toHaveAttribute('aria-selected', 'true');
+    expect(tabs[1]).toHaveAttribute('aria-selected', 'false');
+  });
+
+  it('roving tabindex: only the selected tab is in the tab order', () => {
+    renderReady();
+    const [summary, history, notes] = screen.getAllByRole('tab');
+    expect(summary).toHaveAttribute('tabindex', '0');
+    expect(history).toHaveAttribute('tabindex', '-1');
+    expect(notes).toHaveAttribute('tabindex', '-1');
+  });
+
+  it('each tab controls its tabpanel, which is labelled by the tab', () => {
+    renderReady();
+    const summary = screen.getByRole('tab', { name: 'Summary' });
+    const panel = screen.getByRole('tabpanel', { name: 'Summary' });
+    expect(summary).toHaveAttribute('aria-controls', panel.id);
+    expect(panel).toHaveAttribute('aria-labelledby', summary.id);
+  });
+
+  it('clicking a tab shows its panel and hides the others', () => {
+    renderReady();
+    fireEvent.click(screen.getByRole('tab', { name: 'Notes' }));
+    expect(screen.getByRole('tab', { name: 'Notes' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tabpanel', { name: 'Notes' })).toBeVisible();
+    expect(screen.queryByRole('tabpanel', { name: 'Summary' })).not.toBeInTheDocument();
+  });
+
+  it('ArrowRight / ArrowLeft move selection and focus, wrapping around', () => {
+    renderReady();
+    const summary = screen.getByRole('tab', { name: 'Summary' });
+    summary.focus();
+
+    fireEvent.keyDown(summary, { key: 'ArrowRight' });
+    const history = screen.getByRole('tab', { name: 'History' });
+    expect(history).toHaveAttribute('aria-selected', 'true');
+    expect(history).toHaveFocus();
+
+    fireEvent.keyDown(history, { key: 'ArrowLeft' });
+    fireEvent.keyDown(screen.getByRole('tab', { name: 'Summary' }), { key: 'ArrowLeft' });
+    const notes = screen.getByRole('tab', { name: 'Notes' });
+    expect(notes).toHaveAttribute('aria-selected', 'true');
+    expect(notes).toHaveFocus();
+  });
+
+  it('Home / End jump to the first / last tab', () => {
+    renderReady();
+    const summary = screen.getByRole('tab', { name: 'Summary' });
+    fireEvent.keyDown(summary, { key: 'End' });
+    expect(screen.getByRole('tab', { name: 'Notes' })).toHaveFocus();
+
+    fireEvent.keyDown(screen.getByRole('tab', { name: 'Notes' }), { key: 'Home' });
+    expect(screen.getByRole('tab', { name: 'Summary' })).toHaveFocus();
+    expect(screen.getByRole('tab', { name: 'Summary' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('other keys do not change the selected tab', () => {
+    renderReady();
+    const summary = screen.getByRole('tab', { name: 'Summary' });
+    fireEvent.keyDown(summary, { key: 'Enter' });
+    expect(summary).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('tab selection resets to Summary when another client is shown', () => {
+    const { rerender } = renderReady();
+    fireEvent.click(screen.getByRole('tab', { name: 'Notes' }));
+
+    const other: IClienteDetalle = {
+      ...MOCK_LUCIA_DETALLE,
+      cliente: { ...MOCK_LUCIA_DETALLE.cliente, id: 999, nombre: 'Otra' },
+    };
+    rerender(<ClienteDetailPanel {...makeProps({ detalle: other })} />);
+
+    expect(screen.getByRole('tab', { name: 'Summary' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('Notes tab «Edit note» calls onEdit and is disabled while reactivating', () => {
+    const onEdit = vi.fn();
+    const { rerender } = renderReady({ onEdit });
+    fireEvent.click(screen.getByRole('tab', { name: 'Notes' }));
+
+    fireEvent.click(screen.getByRole('button', { name: "Edit Lucía Ramos's note" }));
+    expect(onEdit).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <ClienteDetailPanel
+        {...makeProps({ detalle: MOCK_LUCIA_DETALLE, onEdit, isReactivatePending: true })}
+      />,
+    );
+    expect(screen.getByRole('button', { name: "Edit Lucía Ramos's note" })).toBeDisabled();
+  });
+});
+
+// ── Optional props / contact ─────────────────────────────────────────────────
+
+describe('ClienteDetailPanel — optional props and contact links', () => {
+  it('shows the frequency chip only when frecuenciaVisitas is provided', () => {
+    const { rerender } = render(
+      <ClienteDetailPanel {...makeProps({ detalle: MOCK_LUCIA_DETALLE })} />,
+      { wrapper: Wrapper },
+    );
+    expect(screen.queryByText('Monthly')).not.toBeInTheDocument();
+
+    rerender(
+      <ClienteDetailPanel
+        {...makeProps({ detalle: MOCK_LUCIA_DETALLE, frecuenciaVisitas: 1.2 })}
+      />,
+    );
+    expect(screen.getByText('Monthly')).toBeInTheDocument();
+  });
+
+  it.each([
+    [4, 'Weekly'],
+    [3, 'Frequent'],
+    [2, 'Regular'],
+    [0.5, 'Occasional'],
+    [0, 'No data'],
+  ])('frecuenciaVisitas %d → chip «%s»', (frecuenciaVisitas, label) => {
+    render(
+      <ClienteDetailPanel {...makeProps({ detalle: MOCK_LUCIA_DETALLE, frecuenciaVisitas })} />,
+      {
+        wrapper: Wrapper,
+      },
+    );
+    expect(screen.getByText(label)).toBeInTheDocument();
+  });
+
+  it('onMessage, when provided, handles «Message» even without an email', () => {
+    const onMessage = vi.fn();
+    const detalle: IClienteDetalle = {
+      ...MOCK_LUCIA_DETALLE,
+      cliente: { ...MOCK_LUCIA_DETALLE.cliente, email: null },
+    };
+    render(<ClienteDetailPanel {...makeProps({ detalle, onMessage })} />, { wrapper: Wrapper });
+
+    const btn = screen.getByRole('button', { name: /^message$/i });
+    expect(btn).not.toBeDisabled();
+    fireEvent.click(btn);
+    expect(onMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it('phone renders as a tel: link without spaces', () => {
+    render(<ClienteDetailPanel {...makeProps({ detalle: MOCK_LUCIA_DETALLE })} />, {
+      wrapper: Wrapper,
+    });
+    expect(screen.getByRole('link', { name: 'Call +34 611 234 567' })).toHaveAttribute(
+      'href',
+      'tel:+34611234567',
+    );
+  });
+
+  it('shows «No phone on file» when the phone is empty', () => {
+    const detalle: IClienteDetalle = {
+      ...MOCK_LUCIA_DETALLE,
+      cliente: { ...MOCK_LUCIA_DETALLE.cliente, telefono: '' },
+    };
+    render(<ClienteDetailPanel {...makeProps({ detalle })} />, { wrapper: Wrapper });
+    expect(screen.getByText('No phone on file')).toBeInTheDocument();
+  });
+
+  it('shows «No upcoming appointments» when proximaCita is null', () => {
+    const detalle: IClienteDetalle = { ...MOCK_LUCIA_DETALLE, proximaCita: null };
+    render(<ClienteDetailPanel {...makeProps({ detalle })} />, { wrapper: Wrapper });
+    expect(screen.getByText('No upcoming appointments')).toBeInTheDocument();
+  });
+
+  it('loading state sets aria-busy on the panel', () => {
+    render(<ClienteDetailPanel {...makeProps({ isLoading: true })} />, { wrapper: Wrapper });
+    expect(screen.getByRole('complementary')).toHaveAttribute('aria-busy', 'true');
+  });
+
+  it('moves focus to the panel when it opens', () => {
+    render(<ClienteDetailPanel {...makeProps({ detalle: MOCK_LUCIA_DETALLE })} />, {
+      wrapper: Wrapper,
+    });
+    expect(screen.getByRole('complementary')).toHaveFocus();
   });
 });

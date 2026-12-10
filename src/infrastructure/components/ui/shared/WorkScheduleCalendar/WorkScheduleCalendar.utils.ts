@@ -5,6 +5,8 @@
 
 import type {
   Employee,
+  EmployeeTone,
+  ShiftColor,
   MonthDayCell,
   MonthWeekRow,
   ScheduleDensity,
@@ -342,6 +344,105 @@ export const getVisibleDateRange = (
   const end = new Date(year, month, 1 + (totalCells - 1 - startOffset));
   return { start, end };
 };
+
+// ─── Redesign helpers (Fase 5) ────────────────────────────────────────────────
+
+/** The five palette keys, in the order the "Editar turno" colour chips show them. */
+export const SHIFT_COLORS: readonly ShiftColor[] = [
+  'primary',
+  'secondary',
+  'success',
+  'warning',
+  'error',
+];
+
+/** Identity-tone order — mirrors TERAPEUTA_TONES (gold, jungle, clay, violet, teal, lotus). */
+export const EMPLOYEE_TONE_ORDER: readonly EmployeeTone[] = ['e', 'd', 'c', 'f', 'a', 'b'];
+
+/** Round-robin tone for the n-th employee of a stable (unfiltered) list. */
+export const toneForIndex = (index: number): EmployeeTone =>
+  EMPLOYEE_TONE_ORDER[
+    ((index % EMPLOYEE_TONE_ORDER.length) + EMPLOYEE_TONE_ORDER.length) % EMPLOYEE_TONE_ORDER.length
+  ];
+
+/** employeeId → tone, honouring an explicit `tone` and falling back to index. */
+export const buildToneIndex = (employees: readonly Employee[]): Map<string, EmployeeTone> => {
+  const index = new Map<string, EmployeeTone>();
+  employees.forEach((employee, i) => {
+    index.set(employee.id, employee.tone ?? toneForIndex(i));
+  });
+  return index;
+};
+
+/** 24h "HH:MM – HH:MM" (the redesign shows 24h times everywhere). */
+export const formatTimeRange24 = (start: string, end: string): string => `${start} – ${end}`;
+
+/** Duration of a shift in minutes (0 when end is not after start). */
+export const shiftMinutes = (start: string, end: string): number =>
+  Math.max(0, timeToMinutes(end) - timeToMinutes(start));
+
+/** Locale-formatted hour count with at most one decimal ("70", "7,5"). */
+export const formatHours = (minutes: number, locale: string): string =>
+  new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(minutes / 60);
+
+/** Two-letter initials ("Anong Muestra" → "AM", "Lucía" → "LU"). */
+export const getInitials = (name: string): string => {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return '';
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  return `${words[0].charAt(0)}${words[1].charAt(0)}`.toUpperCase();
+};
+
+/** "YYYY-MM-DD" → local-midnight Date (no UTC off-by-one). */
+export const dateFromKey = (dateKey: string): Date => new Date(`${dateKey}T00:00:00`);
+
+/**
+ * Toolbar title of the redesign: the shown range in a long ("6 – 12 de
+ * diciembre de 2026") or compact ("6 – 12 dic 2026") form. Day view → the full
+ * date; Month view → "diciembre de 2026".
+ */
+export const getRangeTitle = (
+  view: ScheduleView,
+  selectedDate: Date,
+  weekDays: readonly Date[],
+  locale: string,
+  compact: boolean,
+): string => {
+  const month = compact ? 'short' : 'long';
+  if (view === 'month') {
+    return new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric' }).format(selectedDate);
+  }
+  if (view === 'day') {
+    return new Intl.DateTimeFormat(locale, {
+      weekday: compact ? 'short' : 'long',
+      day: 'numeric',
+      month,
+      year: 'numeric',
+    }).format(selectedDate);
+  }
+  if (weekDays.length === 0) return '';
+  const start = weekDays[0];
+  const end = weekDays[weekDays.length - 1];
+  const fmt = new Intl.DateTimeFormat(locale, { day: 'numeric', month, year: 'numeric' });
+  return fmt.formatRange(start, end);
+};
+
+/** "Lunes 7 de diciembre" — capitalised long weekday + day + month. */
+export const formatLongDay = (date: Date, locale: string): string => {
+  const text = new Intl.DateTimeFormat(locale, {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+  }).format(date);
+  return text.charAt(0).toLocaleUpperCase(locale) + text.slice(1);
+};
+
+/** "lunes 7 dic" — compact weekday + day + short month (modal eyebrows). */
+export const formatShortDay = (date: Date, locale: string): string =>
+  new Intl.DateTimeFormat(locale, { weekday: 'long', day: 'numeric', month: 'short' })
+    .format(date)
+    .replace(/,/g, '')
+    .replace(/\./g, '');
 
 // ─── ID generation ────────────────────────────────────────────────────────────
 

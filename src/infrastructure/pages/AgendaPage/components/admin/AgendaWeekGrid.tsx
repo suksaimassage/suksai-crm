@@ -1,4 +1,4 @@
-import React, { memo, useCallback, useMemo } from 'react';
+import React, { memo, useCallback, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import type {
   IAgendaWeekDay,
@@ -6,10 +6,11 @@ import type {
   TTherapistColorMap,
   IAgendaTherapist,
 } from '@domain/models/agenda.models';
-import type { TAgendaTherapistColor, TCitaId, TEstadoCita } from '@domain/types';
+import type { TAgendaTherapistColor, TCitaId, TEstadoCita, TUserId } from '@domain/types';
 import { isTerminalEstado } from '@domain/index';
 import { AgendaCitaDetailPopover } from './AgendaCitaDetailPopover';
 import { AgendaCitaClusterPopover } from './AgendaCitaClusterPopover';
+import { useAgendaCompactViewport } from './useAgendaCompactViewport';
 import {
   StyledWeekCal,
   StyledWeekScrollArea,
@@ -22,6 +23,7 @@ import {
   StyledWeekBody,
   StyledWeekHourCol,
   StyledWeekHourLbl,
+  StyledWeekNowPill,
   StyledWeekTrack,
   StyledWeekTrackInner,
   StyledWeekNowLine,
@@ -40,19 +42,30 @@ import {
   StyledWeekGhost,
   StyledWeekGhostGlyph,
   StyledWeekGhostChip,
+  StyledWeekStrip,
+  StyledWeekStripDay,
+  StyledWeekStripLetter,
+  StyledWeekStripNumber,
+  StyledWeekList,
+  StyledWeekListGroup,
+  StyledWeekListHeading,
+  StyledWeekListCount,
+  StyledWeekListEmpty,
+  StyledWeekListRow,
+  StyledWeekListTime,
+  StyledWeekListClient,
+  StyledWeekListService,
 } from './AgendaWeekGrid.styles';
 import {
-  AGENDA_SLOT_HEIGHT_PX,
+  AGENDA_GRID_SLOT_PX,
+  AGENDA_GRID_TRACK_PX,
+  AGENDA_SLOT_MIN,
   AGENDA_DAY_START_HOUR,
   AGENDA_DAY_END_HOUR,
-  AGENDA_TOTAL_SLOTS,
+  isHourLabelUnderNowPill,
 } from '../../agenda.constants';
-import {
-  timeToTopOffset,
-  durationToHeight,
-  formatHoraLabel,
-  topOffsetToTime,
-} from '@infra/utils/agenda.utils';
+import { timeToTopOffset, durationToHeight, topOffsetToTime } from '@infra/utils/agenda.utils';
+import { minutesToTime, timeToMinutes } from '@infra/utils/agenda.dayGrid';
 import {
   clusterDayAppointments,
   type TAgendaDaySlot,
@@ -97,12 +110,32 @@ interface IAgendaWeekGridProps {
   readonly onDayHeaderClick: (dateStr: string) => void;
 }
 
-const TRACK_HEIGHT = AGENDA_TOTAL_SLOTS * AGENDA_SLOT_HEIGHT_PX;
 const DEFAULT_COLOR: TAgendaTherapistColor = 'a';
-/** Below this folder height the mono start label is hidden (mirrors StyledWeekEvt). */
+/** Below this folder height the start label is hidden. */
 const CLUSTER_LABEL_MIN_HEIGHT = 34;
 /** Below this folder height the back-card rims are suppressed (avoids a smear). */
 const CLUSTER_STACK_MIN_HEIGHT = 24;
+const DAY_START_MIN = AGENDA_DAY_START_HOUR * 60;
+const DAY_END_MIN = AGENDA_DAY_END_HOUR * 60;
+const HOURS = Array.from(
+  { length: AGENDA_DAY_END_HOUR - AGENDA_DAY_START_HOUR },
+  (_, i) => AGENDA_DAY_START_HOUR + i,
+);
+
+function colorFor(
+  therapistId: TUserId | null,
+  colorMap: TTherapistColorMap,
+): TAgendaTherapistColor {
+  return (
+    (therapistId !== null
+      ? (colorMap as Record<number, TAgendaTherapistColor>)[therapistId]
+      : undefined) ?? DEFAULT_COLOR
+  );
+}
+
+function isPendingLike(estado: TEstadoCita): boolean {
+  return estado === 'pendiente' || estado === 'sin_asignar';
+}
 
 /**
  * Resolve a cluster's therapist color: homogeneous (all members share one
@@ -119,9 +152,7 @@ function resolveClusterVariant(
   if (!allSame) {
     return { variant: 'heterogeneous', color: DEFAULT_COLOR };
   }
-  const color =
-    (colorMap as Record<number, TAgendaTherapistColor>)[firstTherapist] ?? DEFAULT_COLOR;
-  return { variant: 'homogeneous', color };
+  return { variant: 'homogeneous', color: colorFor(firstTherapist, colorMap) };
 }
 
 /** The latest-ending member supplies the union range's end time for labels. */
@@ -129,14 +160,30 @@ function clusterRangeEnd(appointments: readonly IAgendaAppointment[]): string {
   let endTime = appointments[0].endTime;
   let maxEnd = -Infinity;
   for (const a of appointments) {
-    const top = timeToTopOffset(a.startTime, AGENDA_DAY_START_HOUR, AGENDA_SLOT_HEIGHT_PX);
-    const end = top + durationToHeight(a.durationMin, AGENDA_SLOT_HEIGHT_PX);
+    const end = timeToMinutes(a.startTime) + a.durationMin;
     if (end > maxEnd) {
       maxEnd = end;
       endTime = a.endTime;
     }
   }
   return endTime;
+}
+
+/** Localized calendar parts of a `YYYY-MM-DD` (parsed as a LOCAL date). */
+function dayParts(
+  dateStr: string,
+  locale: string,
+): { weekday: string; narrow: string; day: number; month: string; monthShort: string } {
+  const d = new Date(`${dateStr}T00:00:00`);
+  const fmt = (opts: Intl.DateTimeFormatOptions): string =>
+    new Intl.DateTimeFormat(locale, opts).format(d);
+  return {
+    weekday: fmt({ weekday: 'long' }),
+    narrow: fmt({ weekday: 'narrow' }),
+    day: d.getDate(),
+    month: fmt({ month: 'long' }),
+    monthShort: fmt({ month: 'short' }),
+  };
 }
 
 const AgendaWeekGridInner = ({
@@ -161,8 +208,10 @@ const AgendaWeekGridInner = ({
   onCreateAtSlot,
   onDayHeaderClick,
 }: IAgendaWeekGridProps): React.ReactElement => {
-  const { t } = useTranslation('agenda');
-  const slots = Array.from({ length: AGENDA_TOTAL_SLOTS }, (_, i) => i);
+  const { t, i18n } = useTranslation('agenda');
+  const locale = i18n.language;
+  const isCompact = useAgendaCompactViewport();
+  const groupRefs = useRef(new Map<string, HTMLElement>());
 
   // Pointer drag & drop (Surface A). The hook never moves the real block; on a
   // net-change drop it calls onRescheduleDrop with a self-contained snapshot.
@@ -172,9 +221,10 @@ const AgendaWeekGridInner = ({
   });
 
   const now = new Date();
-  const nowMinutes = (now.getHours() - AGENDA_DAY_START_HOUR) * 60 + now.getMinutes();
-  const nowTop = (nowMinutes / 30) * AGENDA_SLOT_HEIGHT_PX;
-  const isNowInRange = nowMinutes >= 0 && nowMinutes <= AGENDA_TOTAL_SLOTS * 30;
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+  const nowTop = ((nowMin - DAY_START_MIN) / AGENDA_SLOT_MIN) * AGENDA_GRID_SLOT_PX;
+  const isNowInRange = nowMin >= DAY_START_MIN && nowMin <= DAY_END_MIN;
+  const weekHasToday = weekDays.some((d) => d.isToday);
 
   // Derive end date — last available day in the range
   const weekEndDateStr = weekDays.at(-1)?.dateStr ?? '';
@@ -191,7 +241,7 @@ const AgendaWeekGridInner = ({
     [weekDays],
   );
 
-  // Stable folder toggle (D10/E8): re-activating the open folder closes it.
+  // Stable folder toggle: re-activating the open folder closes it.
   const handleClusterActivate = useCallback(
     (key: string) => {
       onClusterOpenChange(openClusterKey === key ? null : key);
@@ -199,15 +249,151 @@ const AgendaWeekGridInner = ({
     [onClusterOpenChange, openClusterKey],
   );
 
+  const therapistNameById = new Map<TUserId, string>(
+    therapists.map((th) => [th.id, th.apellidos ? `${th.nombre} ${th.apellidos}` : th.nombre]),
+  );
+
+  /** Wrap the selected cita's trigger in the detail popover (anchors + focus-return). */
+  const withDetail = (appt: IAgendaAppointment, trigger: React.ReactElement): React.ReactNode =>
+    selectedId === appt.id ? (
+      <AgendaCitaDetailPopover
+        key={appt.id}
+        open
+        onOpenChange={onDetailOpenChange}
+        appointment={appt}
+        centroName={centroName}
+        therapistName={
+          appt.therapistId !== null ? therapistNameById.get(appt.therapistId) : undefined
+        }
+        canManage={canManage}
+        actionPending={actionPending}
+        onConfirm={onConfirm}
+        onChangeEstado={onChangeEstado}
+        onEdit={onEdit}
+        onCancel={onCancel}
+      >
+        {trigger}
+      </AgendaCitaDetailPopover>
+    ) : (
+      <React.Fragment key={appt.id}>{trigger}</React.Fragment>
+    );
+
+  const activateKeys = (id: TCitaId) => (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      onActivate(id);
+    }
+  };
+
+  const weekTitle = t('week.title', { start: weekDays[0]?.dateStr ?? '', end: weekEndDateStr });
+
+  // ── Compact (phone): 7-day strip + list grouped by day ──────────────────────
+  if (isCompact) {
+    const scrollToDay = (dateStr: string): void => {
+      const el = groupRefs.current.get(dateStr);
+      if (el === undefined) return;
+      const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      el.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+    };
+
+    return (
+      <StyledWeekCal aria-label={weekTitle}>
+        <StyledWeekStrip role="group" aria-label={t('week.mobileStripAria')}>
+          {weekDays.map((day) => {
+            const parts = dayParts(day.dateStr, locale);
+            return (
+              <StyledWeekStripDay
+                key={day.dateStr}
+                type="button"
+                $isToday={day.isToday}
+                aria-current={day.isToday ? 'date' : undefined}
+                aria-label={t('week.mobileDayJump', {
+                  day: `${parts.weekday} ${parts.day}`,
+                  count: day.citaCount,
+                })}
+                onClick={() => {
+                  scrollToDay(day.dateStr);
+                }}
+              >
+                <StyledWeekStripLetter $isToday={day.isToday} aria-hidden="true">
+                  {parts.narrow}
+                </StyledWeekStripLetter>
+                <StyledWeekStripNumber aria-hidden="true">{day.dateNumber}</StyledWeekStripNumber>
+              </StyledWeekStripDay>
+            );
+          })}
+        </StyledWeekStrip>
+
+        <StyledWeekList>
+          {weekDays.map((day) => {
+            const parts = dayParts(day.dateStr, locale);
+            const heading = t('week.mobileDayHeading', {
+              weekday: parts.weekday,
+              day: parts.day,
+              month: parts.month,
+            });
+            const sorted = [...day.appointments].sort(
+              (a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime),
+            );
+            return (
+              <StyledWeekListGroup
+                key={day.dateStr}
+                ref={(el: HTMLElement | null) => {
+                  if (el === null) groupRefs.current.delete(day.dateStr);
+                  else groupRefs.current.set(day.dateStr, el);
+                }}
+                aria-label={heading}
+              >
+                <StyledWeekListHeading $isToday={day.isToday}>
+                  <span>{day.isToday ? t('week.mobileTodayHeading', { heading }) : heading}</span>
+                  <StyledWeekListCount>
+                    {t('week.dayCitaCount', { count: day.citaCount })}
+                  </StyledWeekListCount>
+                </StyledWeekListHeading>
+                {sorted.length === 0 ? (
+                  <StyledWeekListEmpty>{t('week.noAppointments')}</StyledWeekListEmpty>
+                ) : (
+                  sorted.map((appt) => {
+                    const isTerminal = isTerminalEstado(appt.estado);
+                    const label = `${appt.clientName ?? '—'} · ${appt.startTime}–${appt.endTime} · ${appt.serviceName}${
+                      isTerminal ? ` ${t('a11y.lockedHint')}` : ''
+                    }`;
+                    return withDetail(
+                      appt,
+                      <StyledWeekListRow
+                        $color={colorFor(appt.therapistId, colorMap)}
+                        $selected={selectedId === appt.id}
+                        $optimistic={optimisticId === appt.id}
+                        role="button"
+                        tabIndex={0}
+                        aria-haspopup="dialog"
+                        aria-expanded={selectedId === appt.id}
+                        aria-label={label}
+                        onClick={() => {
+                          onActivate(appt.id);
+                        }}
+                        onKeyDown={activateKeys(appt.id)}
+                      >
+                        <StyledWeekListTime>{appt.startTime}</StyledWeekListTime>
+                        <StyledWeekListClient>{appt.clientName ?? '—'}</StyledWeekListClient>
+                        <StyledWeekListService>{appt.serviceName}</StyledWeekListService>
+                      </StyledWeekListRow>,
+                    );
+                  })
+                )}
+              </StyledWeekListGroup>
+            );
+          })}
+        </StyledWeekList>
+      </StyledWeekCal>
+    );
+  }
+
+  // ── Grid (≥ md) ──────────────────────────────────────────────────────────────
   return (
-    <StyledWeekCal
-      aria-label={t('week.title', {
-        start: weekDays[0]?.dateStr ?? '',
-        end: weekEndDateStr,
-      })}
-    >
-      {/* Header + body share one horizontal-scroll ancestor (mobile) so the
-          day-header row and the appointment columns scroll in lock-step. */}
+    <StyledWeekCal aria-label={weekTitle}>
+      {/* Header + body share one horizontal-scroll ancestor so the day-header row
+          and the appointment columns scroll in lock-step. */}
       <StyledWeekScrollArea>
         <StyledWeekHead>
           <StyledWeekCorner />
@@ -217,6 +403,7 @@ const AgendaWeekGridInner = ({
               $isToday={day.isToday}
               role="button"
               tabIndex={0}
+              aria-current={day.isToday ? 'date' : undefined}
               aria-label={t('week.viewDayAriaLabel', { day: `${day.label} ${day.dateNumber}` })}
               onClick={() => {
                 onDayHeaderClick(day.dateStr);
@@ -228,7 +415,7 @@ const AgendaWeekGridInner = ({
                 }
               }}
             >
-              <StyledWeekDayLabel>{day.label}</StyledWeekDayLabel>
+              <StyledWeekDayLabel $isToday={day.isToday}>{day.label}</StyledWeekDayLabel>
               <StyledWeekDayNumber $isToday={day.isToday}>{day.dateNumber}</StyledWeekDayNumber>
               <StyledWeekDayCount>
                 {day.citaCount > 0 ? t('week.dayCitaCount', { count: day.citaCount }) : ' '}
@@ -237,289 +424,270 @@ const AgendaWeekGridInner = ({
           ))}
         </StyledWeekHead>
 
-        {/* Body */}
         <StyledWeekBody>
-          {/* Hour labels */}
           <StyledWeekHourCol aria-hidden="true">
-            {slots.map((slot) => (
-              <StyledWeekHourLbl key={slot}>
-                {formatHoraLabel(slot, AGENDA_DAY_START_HOUR)}
+            {HOURS.map((hour) => (
+              <StyledWeekHourLbl
+                key={hour}
+                $hidden={weekHasToday && isNowInRange && isHourLabelUnderNowPill(hour, nowMin)}
+              >
+                {minutesToTime(hour * 60)}
               </StyledWeekHourLbl>
             ))}
+            {weekHasToday && isNowInRange && (
+              <StyledWeekNowPill $top={nowTop}>{minutesToTime(nowMin)}</StyledWeekNowPill>
+            )}
           </StyledWeekHourCol>
 
-          {/* Day tracks */}
-          {daySlots.map(({ day, slots: columnSlots }) => (
-            <StyledWeekTrack
-              key={day.dateStr}
-              ref={(el) => {
-                registerTrack(day.dateStr, el);
-              }}
-              $isToday={day.isToday}
-              $dropTarget={dropTargetDateStr === day.dateStr}
-            >
-              <StyledWeekTrackInner
-                $height={TRACK_HEIGHT}
-                onDoubleClick={
-                  canManage
-                    ? (e) => {
-                        if ((e.target as HTMLElement).closest('[data-agenda-occupied]')) return;
-                        const rect = e.currentTarget.getBoundingClientRect();
-                        const horaInicio = topOffsetToTime(
-                          e.clientY - rect.top,
-                          AGENDA_DAY_START_HOUR,
-                          AGENDA_SLOT_HEIGHT_PX,
-                          30,
-                          AGENDA_DAY_END_HOUR,
-                          0,
-                        );
-                        onCreateAtSlot({ dateStr: day.dateStr, horaInicio });
-                      }
-                    : undefined
-                }
+          {daySlots.map(({ day, slots: columnSlots }) => {
+            const dateParts = dayParts(day.dateStr, locale);
+            const dateLabel = t('week.cluster.dateLabel', {
+              weekday: dateParts.weekday,
+              day: dateParts.day,
+              month: dateParts.monthShort,
+            });
+            return (
+              <StyledWeekTrack
+                key={day.dateStr}
+                ref={(el) => {
+                  registerTrack(day.dateStr, el);
+                }}
+                $isToday={day.isToday}
+                $dropTarget={dropTargetDateStr === day.dateStr}
               >
-                {day.isToday && isNowInRange && (
-                  <StyledWeekNowLine $top={nowTop} aria-hidden="true" />
-                )}
+                <StyledWeekTrackInner
+                  $height={AGENDA_GRID_TRACK_PX}
+                  onDoubleClick={
+                    canManage
+                      ? (e) => {
+                          if ((e.target as HTMLElement).closest('[data-agenda-occupied]')) return;
+                          const rect = e.currentTarget.getBoundingClientRect();
+                          const horaInicio = topOffsetToTime(
+                            e.clientY - rect.top,
+                            AGENDA_DAY_START_HOUR,
+                            AGENDA_GRID_SLOT_PX,
+                            AGENDA_SLOT_MIN,
+                            AGENDA_DAY_END_HOUR,
+                            0,
+                          );
+                          onCreateAtSlot({ dateStr: day.dateStr, horaInicio });
+                        }
+                      : undefined
+                  }
+                >
+                  {day.isToday && isNowInRange && (
+                    <StyledWeekNowLine $top={nowTop} aria-hidden="true" />
+                  )}
 
-                {/* Preview ghost — snapped landing slot for the dragged cita
-                  (pessimistic commit; the real block never moves). Rendered in
-                  the target column only; decorative for SR (aria-hidden). */}
-                {preview !== null && preview.dateStr === day.dateStr && (
-                  <StyledWeekGhost
-                    $top={preview.topPx}
-                    $height={preview.heightPx}
-                    $overlap={preview.overlap}
-                    aria-hidden="true"
-                  >
-                    <StyledWeekGhostGlyph>↳</StyledWeekGhostGlyph>
-                    <StyledWeekGhostChip>
-                      {preview.startTime}–{preview.endTime}
-                    </StyledWeekGhostChip>
-                  </StyledWeekGhost>
-                )}
+                  {/* Preview ghost — snapped landing slot for the dragged cita
+                    (pessimistic commit; the real block never moves). */}
+                  {preview !== null && preview.dateStr === day.dateStr && (
+                    <StyledWeekGhost
+                      $top={preview.topPx}
+                      $height={preview.heightPx}
+                      $overlap={preview.overlap}
+                      aria-hidden="true"
+                    >
+                      <StyledWeekGhostGlyph>↳</StyledWeekGhostGlyph>
+                      <StyledWeekGhostChip>
+                        {preview.startTime}–{preview.endTime}
+                      </StyledWeekGhostChip>
+                    </StyledWeekGhost>
+                  )}
 
-                {columnSlots.map((slot) => {
-                  if (slot.kind === 'singleton') {
-                    const appt = slot.appointment;
-                    const color: TAgendaTherapistColor =
-                      (appt.therapistId !== null
-                        ? (colorMap as Record<number, TAgendaTherapistColor>)[appt.therapistId]
-                        : undefined) ?? DEFAULT_COLOR;
-                    const top = timeToTopOffset(
-                      appt.startTime,
-                      AGENDA_DAY_START_HOUR,
-                      AGENDA_SLOT_HEIGHT_PX,
+                  {columnSlots.map((slot) => {
+                    if (slot.kind === 'singleton') {
+                      const appt = slot.appointment;
+                      const top = timeToTopOffset(
+                        appt.startTime,
+                        AGENDA_DAY_START_HOUR,
+                        AGENDA_GRID_SLOT_PX,
+                      );
+                      const height = durationToHeight(appt.durationMin, AGENDA_GRID_SLOT_PX);
+                      const isSelected = selectedId === appt.id;
+
+                      // Drag eligibility: authorised users only; terminal-estado
+                      // citas are blocked at the source (read affordance kept).
+                      const isTerminal = isTerminalEstado(appt.estado);
+                      const isDraggable = canManage && !isTerminal;
+                      const isDragging = draggingId === appt.id;
+                      const ariaLabel = `${appt.clientName ?? '—'} · ${appt.startTime}–${appt.endTime} · ${appt.serviceName}${
+                        isTerminal ? ` ${t('a11y.lockedHint')}` : ''
+                      }`;
+                      const timeRange = t('grid.timeRange', {
+                        start: appt.startTime,
+                        end: appt.endTime,
+                      });
+
+                      return withDetail(
+                        appt,
+                        <StyledWeekEvt
+                          $color={colorFor(appt.therapistId, colorMap)}
+                          $top={top}
+                          $height={height}
+                          $selected={isSelected}
+                          $optimistic={optimisticId === appt.id}
+                          $draggable={isDraggable}
+                          $lifted={isDragging}
+                          $dragging={isDragging}
+                          $dragDisabled={isDraggable && rescheduleBusy}
+                          $pending={isPendingLike(appt.estado)}
+                          tabIndex={0}
+                          role="button"
+                          aria-haspopup="dialog"
+                          aria-expanded={isSelected}
+                          aria-label={ariaLabel}
+                          data-agenda-occupied="true"
+                          onPointerDown={
+                            isDraggable && !rescheduleBusy
+                              ? (e) => {
+                                  beginDrag(appt, day.dateStr, e);
+                                }
+                              : undefined
+                          }
+                          onClick={() => {
+                            onActivate(appt.id);
+                          }}
+                          onKeyDown={activateKeys(appt.id)}
+                        >
+                          {isTerminal && (
+                            <StyledWeekEvtLock aria-hidden="true">🔒</StyledWeekEvtLock>
+                          )}
+                          {height >= 80 && <StyledWeekEvtTime>{timeRange}</StyledWeekEvtTime>}
+                          <StyledWeekEvtClient>{appt.clientName ?? '—'}</StyledWeekEvtClient>
+                          {height >= 80 && (
+                            <StyledWeekEvtService>{appt.serviceName}</StyledWeekEvtService>
+                          )}
+                          {height >= 40 && height < 80 && (
+                            <StyledWeekEvtTime>{timeRange}</StyledWeekEvtTime>
+                          )}
+                        </StyledWeekEvt>,
+                      );
+                    }
+
+                    // ── Cluster ("folder") ────────────────────────────────────────
+                    const cluster: IAgendaClusterSlot = slot;
+                    const top = (cluster.startMin / AGENDA_SLOT_MIN) * AGENDA_GRID_SLOT_PX;
+                    const height = (cluster.spanMin / AGENDA_SLOT_MIN) * AGENDA_GRID_SLOT_PX;
+                    const renderedHeight = Math.max(height - 4, 20);
+                    const { variant, color } = resolveClusterVariant(
+                      cluster.appointments,
+                      colorMap,
                     );
-                    const height = durationToHeight(appt.durationMin, AGENDA_SLOT_HEIGHT_PX);
-                    const isSelected = selectedId === appt.id;
+                    const isOpen = openClusterKey === cluster.key;
+                    const hasOptimisticMember =
+                      optimisticId !== null &&
+                      cluster.appointments.some((a) => a.id === optimisticId);
+                    const rangeStart = cluster.appointments[0]?.startTime ?? '';
+                    const rangeEnd = clusterRangeEnd(cluster.appointments);
+                    const triggerLabel = t('week.cluster.triggerLabel', {
+                      count: cluster.appointments.length,
+                      start: rangeStart,
+                      end: rangeEnd,
+                    });
 
-                    // Drag eligibility (Analyst OQ-A5/§8): only authorised users may
-                    // drag, and terminal-estado citas are blocked at the source so
-                    // historical records aren't moved accidentally. Locked blocks
-                    // keep their read affordance (press still opens the detail).
-                    const isTerminal = isTerminalEstado(appt.estado);
-                    const isDraggable = canManage && !isTerminal;
-                    const isDragging = draggingId === appt.id;
-                    // Non-color cue: terminal blocks gain a lock glyph + a label
-                    // suffix so SR users know why the block can't be moved.
-                    const ariaLabel = `${appt.clientName ?? '—'} · ${appt.startTime}–${appt.endTime} · ${appt.serviceName}${
-                      isTerminal ? ` ${t('a11y.lockedHint')}` : ''
-                    }`;
+                    // The folder CARD is the focusable popover trigger; the two
+                    // back-card rims are TRACK-level SIBLINGS (Bug 1 fix) so their
+                    // geometry resolves against StyledWeekTrackInner.
+                    const stackEdges = renderedHeight >= CLUSTER_STACK_MIN_HEIGHT && (
+                      <>
+                        <StyledWeekClusterStackEdge
+                          aria-hidden="true"
+                          $top={top}
+                          $height={height}
+                          $variant={variant}
+                          $color={color}
+                          $depth={2}
+                        />
+                        <StyledWeekClusterStackEdge
+                          aria-hidden="true"
+                          $top={top}
+                          $height={height}
+                          $variant={variant}
+                          $color={color}
+                          $depth={1}
+                        />
+                      </>
+                    );
 
-                    const eventEl = (
-                      <StyledWeekEvt
+                    const folderCard = (
+                      <StyledWeekCluster
+                        $variant={variant}
                         $color={color}
                         $top={top}
                         $height={height}
-                        $selected={isSelected}
-                        $optimistic={optimisticId === appt.id}
-                        $draggable={isDraggable}
-                        $lifted={isDragging}
-                        $dragging={isDragging}
-                        $dragDisabled={isDraggable && rescheduleBusy}
+                        $open={isOpen}
+                        $optimistic={hasOptimisticMember}
                         tabIndex={0}
                         role="button"
                         aria-haspopup="dialog"
-                        aria-expanded={isSelected}
-                        aria-label={ariaLabel}
+                        aria-expanded={isOpen}
+                        aria-label={triggerLabel}
                         data-agenda-occupied="true"
-                        onPointerDown={
-                          isDraggable && !rescheduleBusy
-                            ? (e) => {
-                                beginDrag(appt, day.dateStr, e);
-                              }
-                            : undefined
-                        }
                         onClick={() => {
-                          onActivate(appt.id);
+                          handleClusterActivate(cluster.key);
                         }}
                         onKeyDown={(e) => {
                           if (e.key === 'Enter' || e.key === ' ') {
                             e.preventDefault();
-                            onActivate(appt.id);
+                            handleClusterActivate(cluster.key);
                           }
                         }}
                       >
-                        <StyledWeekEvtTime>{appt.startTime}</StyledWeekEvtTime>
-                        {isTerminal && <StyledWeekEvtLock aria-hidden="true">🔒</StyledWeekEvtLock>}
-                        <StyledWeekEvtClient>{appt.clientName ?? '—'}</StyledWeekEvtClient>
-                        {height >= 48 && (
-                          <StyledWeekEvtService>{appt.serviceName}</StyledWeekEvtService>
+                        <StyledWeekClusterGlyph $variant={variant} aria-hidden="true">
+                          ⧉
+                        </StyledWeekClusterGlyph>
+                        <StyledWeekClusterCount $variant={variant}>
+                          {cluster.appointments.length}
+                        </StyledWeekClusterCount>
+                        {renderedHeight >= CLUSTER_LABEL_MIN_HEIGHT && (
+                          <StyledWeekClusterLabel>{rangeStart}</StyledWeekClusterLabel>
                         )}
-                      </StyledWeekEvt>
+                      </StyledWeekCluster>
                     );
 
-                    // Wrap only the selected event in the detail popover so it
-                    // anchors to (and restores focus to) the clicked block.
-                    return isSelected ? (
-                      <AgendaCitaDetailPopover
-                        key={appt.id}
-                        open
-                        onOpenChange={onDetailOpenChange}
-                        appointment={appt}
-                        centroName={centroName}
-                        canManage={canManage}
-                        actionPending={actionPending}
-                        onConfirm={onConfirm}
-                        onChangeEstado={onChangeEstado}
-                        onEdit={onEdit}
-                        onCancel={onCancel}
-                      >
-                        {eventEl}
-                      </AgendaCitaDetailPopover>
-                    ) : (
-                      <React.Fragment key={appt.id}>{eventEl}</React.Fragment>
+                    // Wrap only the OPEN cluster's CARD in its list popup so
+                    // focus-return on close lands on the trigger. Rims stay siblings.
+                    return (
+                      <React.Fragment key={cluster.key}>
+                        {stackEdges}
+                        {isOpen ? (
+                          <AgendaCitaClusterPopover
+                            open
+                            onOpenChange={(next) => {
+                              onClusterOpenChange(next ? cluster.key : null);
+                            }}
+                            appointments={cluster.appointments}
+                            colorMap={colorMap}
+                            optimisticId={optimisticId}
+                            rangeStart={rangeStart}
+                            rangeEnd={rangeEnd}
+                            dateLabel={dateLabel}
+                            onEdit={onEdit}
+                          >
+                            {folderCard}
+                          </AgendaCitaClusterPopover>
+                        ) : (
+                          folderCard
+                        )}
+                      </React.Fragment>
                     );
-                  }
-
-                  // ── Cluster ("folder") ──────────────────────────────────────────
-                  const cluster: IAgendaClusterSlot = slot;
-                  const top = (cluster.startMin / 30) * AGENDA_SLOT_HEIGHT_PX;
-                  const height = (cluster.spanMin / 30) * AGENDA_SLOT_HEIGHT_PX;
-                  const renderedHeight = Math.max(height - 4, 18);
-                  const { variant, color } = resolveClusterVariant(cluster.appointments, colorMap);
-                  const isOpen = openClusterKey === cluster.key;
-                  const hasOptimisticMember =
-                    optimisticId !== null &&
-                    cluster.appointments.some((a) => a.id === optimisticId);
-                  const rangeStart = cluster.appointments[0]?.startTime ?? '';
-                  const rangeEnd = clusterRangeEnd(cluster.appointments);
-                  const triggerLabel = t('week.cluster.triggerLabel', {
-                    count: cluster.appointments.length,
-                    start: rangeStart,
-                    end: rangeEnd,
-                  });
-
-                  // The folder CARD is the focusable popover trigger; the two
-                  // back-card rims are TRACK-level SIBLINGS of the card (not its
-                  // children) so their absolute geometry resolves against the
-                  // relatively-positioned StyledWeekTrackInner — NOT against the
-                  // already-offset card — keeping them inside the column and behind
-                  // the card (Bug 1 fix). They are decorative (aria-hidden, no
-                  // pointer events) and self-position via their track-relative styles.
-                  const stackEdges = renderedHeight >= CLUSTER_STACK_MIN_HEIGHT && (
-                    <>
-                      <StyledWeekClusterStackEdge
-                        aria-hidden="true"
-                        $top={top}
-                        $height={height}
-                        $variant={variant}
-                        $color={color}
-                        $depth={2}
-                      />
-                      <StyledWeekClusterStackEdge
-                        aria-hidden="true"
-                        $top={top}
-                        $height={height}
-                        $variant={variant}
-                        $color={color}
-                        $depth={1}
-                      />
-                    </>
-                  );
-
-                  const folderCard = (
-                    <StyledWeekCluster
-                      $variant={variant}
-                      $color={color}
-                      $top={top}
-                      $height={height}
-                      $open={isOpen}
-                      $optimistic={hasOptimisticMember}
-                      tabIndex={0}
-                      role="button"
-                      aria-haspopup="dialog"
-                      aria-expanded={isOpen}
-                      aria-label={triggerLabel}
-                      data-agenda-occupied="true"
-                      onClick={() => {
-                        handleClusterActivate(cluster.key);
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          handleClusterActivate(cluster.key);
-                        }
-                      }}
-                    >
-                      <StyledWeekClusterGlyph $variant={variant} aria-hidden="true">
-                        ⧉
-                      </StyledWeekClusterGlyph>
-                      <StyledWeekClusterCount $variant={variant}>
-                        {cluster.appointments.length}
-                      </StyledWeekClusterCount>
-                      {renderedHeight >= CLUSTER_LABEL_MIN_HEIGHT && (
-                        <StyledWeekClusterLabel>{rangeStart}</StyledWeekClusterLabel>
-                      )}
-                    </StyledWeekCluster>
-                  );
-
-                  // Wrap only the OPEN cluster's CARD in its list popup (mirrors the
-                  // selected-singleton detail-popover wrap above) so focus-return on
-                  // close still lands on the focusable trigger. The rims stay siblings.
-                  return (
-                    <React.Fragment key={cluster.key}>
-                      {stackEdges}
-                      {isOpen ? (
-                        <AgendaCitaClusterPopover
-                          open
-                          onOpenChange={(next) => {
-                            onClusterOpenChange(next ? cluster.key : null);
-                          }}
-                          appointments={cluster.appointments}
-                          colorMap={colorMap}
-                          optimisticId={optimisticId}
-                          rangeStart={rangeStart}
-                          rangeEnd={rangeEnd}
-                          onEdit={onEdit}
-                        >
-                          {folderCard}
-                        </AgendaCitaClusterPopover>
-                      ) : (
-                        folderCard
-                      )}
-                    </React.Fragment>
-                  );
-                })}
-              </StyledWeekTrackInner>
-            </StyledWeekTrack>
-          ))}
+                  })}
+                </StyledWeekTrackInner>
+              </StyledWeekTrack>
+            );
+          })}
         </StyledWeekBody>
       </StyledWeekScrollArea>
 
-      {/* Therapist color legend */}
+      {/* Therapist color legend — the bar colour identifies the therapist. */}
       {therapists.length > 0 && (
         <StyledWeekLegend aria-label={t('week.legend')}>
-          {therapists.map((th) => {
-            const color: TAgendaTherapistColor =
-              (colorMap as Record<number, TAgendaTherapistColor>)[th.id] ?? DEFAULT_COLOR;
-            return (
-              <StyledWeekLegendItem key={th.id} $color={color}>
-                {th.apellidos ? `${th.nombre} ${th.apellidos}` : th.nombre}
-              </StyledWeekLegendItem>
-            );
-          })}
+          {therapists.map((th) => (
+            <StyledWeekLegendItem key={th.id} $color={colorFor(th.id, colorMap)}>
+              {therapistNameById.get(th.id)}
+            </StyledWeekLegendItem>
+          ))}
         </StyledWeekLegend>
       )}
     </StyledWeekCal>

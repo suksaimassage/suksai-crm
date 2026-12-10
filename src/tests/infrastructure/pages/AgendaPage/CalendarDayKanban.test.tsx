@@ -168,7 +168,7 @@ describe('CalendarDayKanban — column partition', () => {
 // ── Card content ──────────────────────────────────────────────────────────────
 
 describe('CalendarDayKanban — card content', () => {
-  it('renders hour, service and the meta line (therapist · room · centre)', () => {
+  it('compact card: client + "start · service" visible, full detail in the accessible name', () => {
     renderKanban({
       dayCitas: [
         buildAppointment({
@@ -186,14 +186,13 @@ describe('CalendarDayKanban — card content', () => {
       name: '10:00, Masaje Thai, sala Sala 1, con Naree Anongphan, en Centro Madrid',
     });
     expect(card).toBeInTheDocument();
-    // hour + service + each meta segment are visible
+    // the second line reads "10:00 · Masaje Thai"
     expect(within(card).getByText('10:00')).toBeInTheDocument();
-    expect(within(card).getByText('Masaje Thai')).toBeInTheDocument();
-    expect(within(card).getByText('Naree Anongphan')).toBeInTheDocument();
-    expect(within(card).getByText('Sala 1')).toBeInTheDocument();
-    expect(within(card).getByText('Centro Madrid')).toBeInTheDocument();
-    // meta segments are joined by the '·' separator
-    expect(within(card).getAllByText('·')).toHaveLength(2);
+    expect(within(card).getByText(/Masaje Thai/)).toBeInTheDocument();
+    // therapist · room · centre are no longer printed — only announced
+    expect(within(card).queryByText('Naree Anongphan')).not.toBeInTheDocument();
+    expect(within(card).queryByText('Sala 1')).not.toBeInTheDocument();
+    expect(within(card).queryByText('Centro Madrid')).not.toBeInTheDocument();
   });
 
   it('localises the placeholders for null therapist / null room — never the literal "null"', () => {
@@ -213,10 +212,8 @@ describe('CalendarDayKanban — card content', () => {
     const card = screen.getByRole('button', {
       name: '10:00, Masaje Relax, sala Sala por definir, con Sin asignar, en Centro Madrid',
     });
-    expect(within(card).getByText('Sin asignar')).toBeInTheDocument();
-    expect(within(card).getByText('Sala por definir')).toBeInTheDocument();
-    // the centre still comes from the centroName prop
-    expect(within(card).getByText('Centro Madrid')).toBeInTheDocument();
+    // no therapist → no initials disc
+    expect(within(card).queryByText(/^[A-Z]{2}$/)).not.toBeInTheDocument();
     // the literal "null" never leaks into the card
     expect(within(card).queryByText('null')).not.toBeInTheDocument();
   });
@@ -270,5 +267,50 @@ describe('CalendarDayKanban — error state', () => {
 
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
     expect(screen.queryByRole('group', { name: 'Sin asignar' })).not.toBeInTheDocument();
+  });
+});
+
+// ── Phone collapse ("+N más") ─────────────────────────────────────────────────
+// The quota is applied by CSS below md (jsdom ignores @media, so the toggle is
+// display:none here and has no computed accessible name) — it is found by its
+// text; the behaviour under test is its label, count, aria-expanded state and
+// that the active card never counts as hidden.
+
+const toggleIn = (group: HTMLElement, label: string): HTMLElement => {
+  const button = within(group).getByText(label).closest('button');
+  if (button === null) throw new Error(`no toggle "${label}"`);
+  return button;
+};
+
+describe('CalendarDayKanban — phone "+N más" toggle', () => {
+  const fourAssigned = [1, 2, 3, 4].map((id) =>
+    buildAppointment({ id, estado: 'confirmada', therapistId: 1 }),
+  );
+
+  it('offers "+N más" for the cards beyond the first two of a column', () => {
+    renderKanban({ dayCitas: fourAssigned });
+
+    const toggle = toggleIn(columnGroup('Asignadas'), '+2 más');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    // a column with ≤ 2 cards has no toggle
+    expect(within(columnGroup('Sin asignar')).queryByText(/más/)).not.toBeInTheDocument();
+  });
+
+  it('switches to "Ver menos" (aria-expanded) and back', () => {
+    renderKanban({ dayCitas: fourAssigned });
+    const group = columnGroup('Asignadas');
+
+    fireEvent.click(toggleIn(group, '+2 más'));
+    const less = toggleIn(group, 'Ver menos');
+    expect(less).toHaveAttribute('aria-expanded', 'true');
+
+    fireEvent.click(less);
+    expect(toggleIn(group, '+2 más')).toBeInTheDocument();
+  });
+
+  it('never hides the card being edited — it is excluded from the count', () => {
+    renderKanban({ dayCitas: fourAssigned, activeCitaId: 4 });
+
+    expect(toggleIn(columnGroup('Asignadas'), '+1 más')).toBeInTheDocument();
   });
 });

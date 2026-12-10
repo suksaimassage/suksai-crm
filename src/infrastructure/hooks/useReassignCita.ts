@@ -5,7 +5,7 @@
  * rule set still runs (the new therapist must be free, assigned to the centro,
  * within work hours, not on leave) — reassignment is just an edit of one field.
  *
- * Cache ownership: invalidates `['agenda']` on success. Page handlers MUST NOT
+ * Cache ownership: invalidates `['agenda']` and `['dashboard']` on success. Page handlers MUST NOT
  * refetch.
  */
 
@@ -27,6 +27,7 @@ export function useReassignCita() {
       citaService.reschedule(citaId, { usuarioId }),
     onSuccess: (cita) => {
       void qc.invalidateQueries({ queryKey: ['agenda'] });
+      void qc.invalidateQueries({ queryKey: ['dashboard'] });
       void qc.invalidateQueries({ queryKey: ['cita', cita.id] });
     },
   });

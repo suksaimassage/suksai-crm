@@ -1,181 +1,192 @@
+/**
+ * CenterList — «Estudios de la red»: one selectable card per centre (icon,
+ * «Estudio …», ciudad · dirección, % hoy, salas, personal, Abierto / Cerrado /
+ * Inactivo pill and occupancy bar), «+ Añadir centro» (managers only) and the
+ * «Resumen de la red» (salas, personal, franjas hoy — desktop only).
+ *
+ * Each card is a toggle button (`aria-pressed`) that selects the centre shown
+ * in the detail panel.
+ */
+
+import type { ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Button } from '@infra/components/ui/common/Button';
 import type { ICentro } from '@domain/models';
 import type { TCentroId } from '@domain/types';
-import { IcoBuildingSmall, IcoPeople, IcoWarning, IcoPlusCircle } from './centros.icons';
-import type { ICentroStatsEntry } from './centros.types';
+import type { ICentroStats } from '@infra/hooks/useCentrosPage';
+import { VisuallyHidden } from '@infra/components/ui/shared/VisuallyHidden';
+import { centroDisplayName, centroOpenStatus } from '../centros.view';
+import { IcoDoor, IcoPerson, IcoPin, IcoPlus } from './centros.icons';
 import {
-  StyledCenterListCard,
-  StyledSidebarHeader,
-  StyledSidebarTitle,
-  StyledSidebarTitleAccent,
-  StyledSidebarCount,
-  StyledCenterListItem,
-  StyledCenterAvatarSquare,
-  StyledCenterItemBody,
-  StyledCenterItemName,
-  StyledCenterItemNameAccent,
-  StyledCenterItemMeta,
-  StyledCenterItemStats,
-  StyledCenterItemStatText,
-  StyledCenterItemStatIcon,
-  StyledCenterItemRight,
-  StyledCenterOccupancy,
-  StyledCenterTodayLabel,
-  StyledSidebarFooter,
-  StyledInactiveBadge,
+  StyledCountChip,
+  StyledOutlinePill,
+  StyledProgress,
+  StyledStatusPill,
+  centroStatusTone,
+} from './centros.shared.styles';
+import {
+  StyledCenterCard,
+  StyledCenterGlyph,
+  StyledCenterHead,
+  StyledCenterMeta,
+  StyledCenterName,
+  StyledCenterOcc,
+  StyledCenterOccLabel,
+  StyledCenterOccValue,
+  StyledCenterStat,
+  StyledCenterStats,
+  StyledCenterText,
+  StyledCenterItems,
   StyledEmptyList,
+  StyledListCard,
+  StyledListHeader,
+  StyledListTitle,
+  StyledSummary,
+  StyledSummaryCell,
+  StyledSummaryLabel,
+  StyledSummaryTitle,
+  StyledSummaryValue,
 } from './CenterList.styles';
+
+export interface INetworkSummary {
+  readonly salas: number;
+  readonly personal: number;
+  readonly franjas: number;
+}
 
 interface ICenterListProps {
   readonly centros: readonly ICentro[];
+  readonly centroStats: ReadonlyMap<TCentroId, ICentroStats>;
   readonly selectedId: TCentroId | null;
+  readonly summary: INetworkSummary;
+  readonly isLoading: boolean;
   readonly onSelect: (id: TCentroId) => void;
-  readonly centroStats: ReadonlyMap<TCentroId, ICentroStatsEntry>;
   readonly onAddCentro: (() => void) | null;
 }
 
 export const CenterList = ({
   centros,
-  selectedId,
-  onSelect,
   centroStats,
+  selectedId,
+  summary,
+  isLoading,
+  onSelect,
   onAddCentro,
-}: ICenterListProps) => {
-  const { t } = useTranslation(['dashboard']);
-
-  if (centros.length === 0) {
-    return (
-      <StyledCenterListCard>
-        <StyledSidebarHeader>
-          <StyledSidebarTitle>
-            {t('dashboard:centros.list.headerTitle')}{' '}
-            <StyledSidebarTitleAccent>
-              {t('dashboard:centros.list.headerTitleAccent')}
-            </StyledSidebarTitleAccent>
-          </StyledSidebarTitle>
-          <StyledSidebarCount>
-            {t('dashboard:centros.list.centrosCount', { count: 0 })}
-          </StyledSidebarCount>
-        </StyledSidebarHeader>
-        <StyledEmptyList>
-          <span>{t('dashboard:centros.list.empty')}</span>
-        </StyledEmptyList>
-      </StyledCenterListCard>
-    );
-  }
+}: ICenterListProps): ReactElement => {
+  const { t, i18n } = useTranslation(['dashboard']);
+  const integer = new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 0 });
+  const percent = new Intl.NumberFormat(i18n.language, {
+    style: 'percent',
+    maximumFractionDigits: 0,
+  });
+  const prefix = t('dashboard:centros.detail.namePrefix');
 
   return (
-    <StyledCenterListCard>
-      <StyledSidebarHeader>
-        <StyledSidebarTitle>
-          {t('dashboard:centros.list.headerTitle')}{' '}
-          <StyledSidebarTitleAccent>
-            {t('dashboard:centros.list.headerTitleAccent')}
-          </StyledSidebarTitleAccent>
-        </StyledSidebarTitle>
-        <StyledSidebarCount>
+    <StyledListCard aria-labelledby="centros-list-title">
+      <StyledListHeader>
+        <StyledListTitle id="centros-list-title">
+          {t('dashboard:centros.list.headerTitle')}
+        </StyledListTitle>
+        <StyledCountChip>
           {t('dashboard:centros.list.centrosCount', { count: centros.length })}
-        </StyledSidebarCount>
-      </StyledSidebarHeader>
+        </StyledCountChip>
+      </StyledListHeader>
 
-      <div role="list" aria-label={t('dashboard:centros.list.ariaLabel')}>
-        {centros.map((centro, idx) => {
-          const stats = centroStats.get(centro.id);
-          const isSelected = centro.id === selectedId;
-          const isInactive = !centro.activo;
-          const initial = centro.nombre.charAt(0).toUpperCase();
-          const colorIndex = idx % 5;
+      {centros.length === 0 && !isLoading ? (
+        <StyledEmptyList>{t('dashboard:centros.list.noResults')}</StyledEmptyList>
+      ) : (
+        <StyledCenterItems aria-label={t('dashboard:centros.list.ariaLabel')}>
+          {centros.map((centro) => {
+            const stats = centroStats.get(centro.id);
+            const isSelected = centro.id === selectedId;
+            const status = centroOpenStatus(centro, stats);
+            const pct = stats?.ocupacionPct ?? 0;
+            const pctText = percent.format(pct / 100);
+            const meta = [centro.ciudad, centro.direccion].filter((v) => v.trim() !== '');
 
-          return (
-            <StyledCenterListItem
-              key={centro.id}
-              $selected={isSelected}
-              $inactive={isInactive}
-              aria-pressed={isSelected}
-              aria-label={
-                isInactive
-                  ? t('dashboard:centros.list.inactiveAriaLabel', { nombre: centro.nombre })
-                  : centro.nombre
-              }
-              onClick={() => {
-                onSelect(centro.id);
-              }}
-            >
-              <StyledCenterAvatarSquare $colorIndex={colorIndex} aria-hidden="true">
-                {initial}
-              </StyledCenterAvatarSquare>
+            return (
+              <li key={centro.id}>
+                <StyledCenterCard
+                  type="button"
+                  aria-pressed={isSelected}
+                  $inactive={!centro.activo}
+                  onClick={() => {
+                    onSelect(centro.id);
+                  }}
+                >
+                  <StyledCenterHead>
+                    <StyledCenterGlyph aria-hidden="true">
+                      <IcoPin />
+                    </StyledCenterGlyph>
+                    <StyledCenterText>
+                      <StyledCenterName>
+                        {centroDisplayName(centro.nombre, prefix)}
+                      </StyledCenterName>
+                      <StyledCenterMeta>
+                        {meta.length > 0 ? meta.join(' · ') : '—'}
+                      </StyledCenterMeta>
+                    </StyledCenterText>
+                    <StyledCenterOcc>
+                      <StyledCenterOccValue aria-hidden="true">{pctText}</StyledCenterOccValue>
+                      <StyledCenterOccLabel aria-hidden="true">
+                        {t('dashboard:centros.list.occupancyToday')}
+                      </StyledCenterOccLabel>
+                      <VisuallyHidden>
+                        {`, ${t('dashboard:centros.list.occupancyAria', { pct: pctText })}`}
+                      </VisuallyHidden>
+                    </StyledCenterOcc>
+                  </StyledCenterHead>
 
-              <StyledCenterItemBody>
-                <StyledCenterItemName>
-                  {t('dashboard:centros.detail.namePrefix')}{' '}
-                  <StyledCenterItemNameAccent>
-                    {centro.nombre || centro.ciudad}
-                  </StyledCenterItemNameAccent>
-                </StyledCenterItemName>
-                <StyledCenterItemMeta>
-                  {centro.ciudad && centro.direccion
-                    ? `${centro.ciudad} · ${centro.direccion}`
-                    : centro.direccion || centro.ciudad || '—'}
-                </StyledCenterItemMeta>
-                {stats !== undefined && (
-                  <StyledCenterItemStats>
-                    <StyledCenterItemStatIcon>
-                      <IcoBuildingSmall />
-                    </StyledCenterItemStatIcon>
-                    <StyledCenterItemStatText>
-                      {t('dashboard:centros.list.statsSalas', { count: stats.salaCount })}
-                    </StyledCenterItemStatText>
-                    <StyledCenterItemStatIcon>
-                      <IcoPeople />
-                    </StyledCenterItemStatIcon>
-                    <StyledCenterItemStatText>
-                      {t('dashboard:centros.list.statsStaff', { count: stats.staffCount })}
-                    </StyledCenterItemStatText>
-                  </StyledCenterItemStats>
-                )}
-              </StyledCenterItemBody>
+                  <StyledCenterStats>
+                    <StyledCenterStat>
+                      <IcoDoor />
+                      {t('dashboard:centros.list.statsSalas', { count: stats?.salaCount ?? 0 })}
+                    </StyledCenterStat>
+                    <StyledCenterStat>
+                      <IcoPerson />
+                      {t('dashboard:centros.list.statsStaff', { count: stats?.staffCount ?? 0 })}
+                    </StyledCenterStat>
+                    <StyledStatusPill $tone={centroStatusTone[status]}>
+                      {t(`dashboard:centros.list.status.${status}`)}
+                    </StyledStatusPill>
+                  </StyledCenterStats>
 
-              <StyledCenterItemRight>
-                {stats !== undefined && (
-                  <>
-                    <StyledCenterOccupancy $hasIncident={isInactive}>
-                      {stats.ocupacionPct}%
-                    </StyledCenterOccupancy>
-                    <StyledCenterTodayLabel>
-                      {t('dashboard:centros.list.occupancyToday')}
-                    </StyledCenterTodayLabel>
-                  </>
-                )}
-                {isInactive && (
-                  <StyledInactiveBadge aria-hidden="true">
-                    {t('dashboard:centros.list.inactiveBadge')}
-                  </StyledInactiveBadge>
-                )}
-                {!isInactive && stats !== undefined && stats.ocupacionPct < 30 && (
-                  <span aria-label={t('dashboard:centros.list.incidentWarningAriaLabel')}>
-                    <IcoWarning />
-                  </span>
-                )}
-              </StyledCenterItemRight>
-            </StyledCenterListItem>
-          );
-        })}
-      </div>
+                  <StyledProgress $pct={pct} aria-hidden="true" />
+                </StyledCenterCard>
+              </li>
+            );
+          })}
+        </StyledCenterItems>
+      )}
 
       {onAddCentro !== null && (
-        <StyledSidebarFooter>
-          <Button
-            variant="ghost"
-            color="primary"
-            fullWidth
-            onClick={onAddCentro}
-            iconStart={<IcoPlusCircle />}
-          >
-            {t('dashboard:centros.list.addCentro')}
-          </Button>
-        </StyledSidebarFooter>
+        <StyledOutlinePill type="button" onClick={onAddCentro}>
+          <IcoPlus />
+          {t('dashboard:centros.list.addCentro')}
+        </StyledOutlinePill>
       )}
-    </StyledCenterListCard>
+
+      <StyledSummary aria-labelledby="centros-summary-title">
+        <StyledSummaryTitle id="centros-summary-title">
+          {t('dashboard:centros.list.summary.title')}
+        </StyledSummaryTitle>
+        <dl>
+          {/* dt before dd in the DOM; the value is shown on top via column-reverse. */}
+          <StyledSummaryCell>
+            <StyledSummaryLabel>
+              {t('dashboard:centros.list.summary.salas', { count: summary.salas })}
+            </StyledSummaryLabel>
+            <StyledSummaryValue>{integer.format(summary.salas)}</StyledSummaryValue>
+          </StyledSummaryCell>
+          <StyledSummaryCell>
+            <StyledSummaryLabel>{t('dashboard:centros.list.summary.personal')}</StyledSummaryLabel>
+            <StyledSummaryValue>{integer.format(summary.personal)}</StyledSummaryValue>
+          </StyledSummaryCell>
+          <StyledSummaryCell>
+            <StyledSummaryLabel>{t('dashboard:centros.list.summary.franjas')}</StyledSummaryLabel>
+            <StyledSummaryValue>{integer.format(summary.franjas)}</StyledSummaryValue>
+          </StyledSummaryCell>
+        </dl>
+      </StyledSummary>
+    </StyledListCard>
   );
 };

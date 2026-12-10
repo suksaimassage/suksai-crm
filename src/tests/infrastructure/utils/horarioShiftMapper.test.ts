@@ -90,7 +90,7 @@ describe('horarioShiftMapper — id encoding', () => {
 // ── especifico mapping ─────────────────────────────────────────────────────────
 
 describe('mapHorariosToShifts — especifico', () => {
-  it('maps an especifico row to exactly one Shift on its fecha (primary color, esp: id)', () => {
+  it('maps an especifico row to exactly one Shift on its fecha (esp: id, no stored colour → therapist tone)', () => {
     const horario = makeHorario({
       id: 99,
       tipo: 'especifico',
@@ -112,8 +112,55 @@ describe('mapHorariosToShifts — especifico', () => {
       date: '2026-05-14',
       startTime: '09:00',
       endTime: '17:00',
-      color: 'primary',
+      color: undefined,
+      label: undefined,
+      note: undefined,
     });
+  });
+
+  it('carries the stored etiqueta / color / notas onto the especifico Shift', () => {
+    const horario = makeHorario({
+      id: 7,
+      tipo: 'especifico',
+      diaSemana: null,
+      fecha: new Date(2026, 4, 14),
+      etiqueta: 'Turno de mañana',
+      color: 'warning',
+      notas: 'Cubre a Ana',
+    });
+
+    const [shift] = mapHorariosToShifts({
+      horarios: [horario],
+      employeeIds: new Set(['1']),
+      rangeStart: MONTH_START,
+      rangeEnd: MONTH_END,
+    });
+
+    expect(shift.label).toBe('Turno de mañana');
+    expect(shift.color).toBe('warning');
+    expect(shift.note).toBe('Cubre a Ana');
+  });
+
+  it('maps null etiqueta / color / notas to undefined (no marker, therapist tone)', () => {
+    const horario = makeHorario({
+      tipo: 'especifico',
+      diaSemana: null,
+      fecha: new Date(2026, 4, 14),
+      etiqueta: null,
+      color: null,
+      notas: null,
+    });
+
+    const [shift] = mapHorariosToShifts({
+      horarios: [horario],
+      employeeIds: new Set(['1']),
+      rangeStart: MONTH_START,
+      rangeEnd: MONTH_END,
+    });
+
+    expect(shift.label).toBeUndefined();
+    expect(shift.color).toBeUndefined();
+    expect(shift.note).toBeUndefined();
   });
 
   it('drops an especifico row whose fecha is null (defensive — violates CHECK)', () => {
@@ -211,9 +258,10 @@ describe('mapHorariosToShifts — recurrente expansion', () => {
       '2026-05-18',
       '2026-05-25',
     ]);
-    // Every synthetic shift is read-only origin (secondary color, rec: id).
+    // Every synthetic shift is read-only origin (rec: id) with no colour of its
+    // own — the calendar paints it with the therapist's stable tone.
     shifts.forEach((s) => {
-      expect(s.color).toBe('secondary');
+      expect(s.color).toBeUndefined();
       expect(isRecurrenteShiftId(s.id)).toBe(true);
     });
     expect(shifts[0]?.id).toBe('rec:5:2026-05-04');
@@ -336,6 +384,36 @@ describe('mapHorariosToShifts — recurrente expansion', () => {
     expect(shifts[0]?.label).toBeUndefined();
     expect(shifts[0]?.note).toBeUndefined();
   });
+
+  it('a stored etiqueta / notas on a recurrente row wins over the generic marker', () => {
+    const horario = makeHorario({
+      tipo: 'recurrente',
+      diaSemana: 1,
+      etiqueta: 'Turno de tarde',
+      notas: 'Solo citas largas',
+    });
+    const shifts = mapHorariosToShifts({
+      horarios: [horario],
+      employeeIds: new Set(['1']),
+      rangeStart: new Date(2026, 4, 4),
+      rangeEnd: new Date(2026, 4, 4),
+      recurrenteLabel: 'Recurrente',
+      recurrenteNote: 'solo lectura',
+    });
+    expect(shifts[0]?.label).toBe('Turno de tarde');
+    expect(shifts[0]?.note).toBe('Solo citas largas');
+  });
+
+  it('a recurrente row never carries a stored colour (painted with the therapist tone)', () => {
+    const horario = makeHorario({ tipo: 'recurrente', diaSemana: 1, color: 'error' });
+    const shifts = mapHorariosToShifts({
+      horarios: [horario],
+      employeeIds: new Set(['1']),
+      rangeStart: new Date(2026, 4, 4),
+      rangeEnd: new Date(2026, 4, 4),
+    });
+    expect(shifts[0]?.color).toBeUndefined();
+  });
 });
 
 // ── orphan / null-user dropping (Edge 10, 11) ──────────────────────────────────
@@ -414,9 +492,9 @@ describe('mapHorariosToShifts — mixed rows', () => {
     const esp = shifts.find((s) => s.id === 'esp:100');
     const rec = shifts.find((s) => isRecurrenteShiftId(s.id));
     expect(esp).toBeDefined();
-    expect(esp?.color).toBe('primary');
+    expect(esp?.color).toBeUndefined();
     expect(rec).toBeDefined();
-    expect(rec?.color).toBe('secondary');
+    expect(rec?.color).toBeUndefined();
     expect(rec?.id).toBe('rec:200:2026-05-04');
     // No dedup/merge — they coexist.
     expect(esp?.id).not.toBe(rec?.id);

@@ -1,69 +1,105 @@
-import styled from 'styled-components';
+/**
+ * CentrosPageHeader.styles.ts
+ *
+ *   ≥ md   [eyebrow / «Centros & salas.» / description]      [+ Nuevo centro]
+ *   < md   eyebrow / title / description / [ + Nuevo centro (full width) ]
+ */
+
+import styled, { css } from 'styled-components';
+import { eyebrowText, serifTitle, warmFill } from './centros.shared.styles';
 
 export const StyledPageHeader = styled.header`
-  display: flex;
-  flex-direction: row;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: ${({ theme }) => theme.spacing.lg};
-  flex-wrap: wrap;
+  ${({ theme }) => css`
+    display: flex;
+    flex-direction: column;
+    gap: ${theme.spacing.md};
+
+    @media (min-width: ${theme.breakpoint.md}) {
+      flex-direction: row;
+      align-items: center;
+      justify-content: space-between;
+      gap: ${theme.spacing.lg};
+    }
+  `}
 `;
 
 export const StyledPageMeta = styled.div`
-  display: flex;
-  flex-direction: column;
-  gap: ${({ theme }) => theme.spacing.xs};
-`;
-
-export const StyledPageActions = styled.div`
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: ${({ theme }) => theme.spacing.sm};
-  flex-shrink: 0;
+  ${({ theme }) => css`
+    display: flex;
+    flex-direction: column;
+    gap: ${theme.spacing.xs};
+    min-width: 0;
+  `}
 `;
 
 export const StyledEyebrow = styled.p`
-  font-size: 11px; /* [TOKEN GAP] no 11px typography token */
-  letter-spacing: 0.24em;
-  text-transform: uppercase;
-  color: ${({ theme }) => theme.color.text.secondary};
-  font-weight: 600;
-  font-family: ${({ theme }) => theme.typography.font.body};
-  display: flex;
-  align-items: center;
-  gap: 14px; /* [TOKEN GAP] no 14px spacing token */
-  margin: 0 0 10px; /* [TOKEN GAP] no 10px spacing token */
-
-  &::before {
-    content: '';
-    display: block;
-    width: 24px; /* [TOKEN GAP] no 24px spacing token */
-    height: 1px;
-    background: ${({ theme }) => theme.color.intent.primary};
-    flex-shrink: 0;
-  }
+  ${eyebrowText}
+  color: ${({ theme }) =>
+    theme.isDark ? theme.color.text.secondary : theme.color.brand.jungle[700]};
 `;
 
 export const StyledH1 = styled.h1`
-  font-family: ${({ theme }) => theme.typography.font.display};
-  font-size: 42px; /* [TOKEN GAP] display heading size */
-  font-weight: ${({ theme }) => theme.typography.weight.regular};
-  color: ${({ theme }) => theme.color.text.primary};
-  margin: 0;
-  line-height: 1.08;
-  letter-spacing: -0.02em;
-`;
+  ${serifTitle}
+  ${({ theme }) => css`
+    font-size: ${theme.typography.size['3xl']};
 
-export const StyledH1Accent = styled.em`
-  font-style: italic;
-  color: ${({ theme }) => theme.color.intent.primary};
+    @media (min-width: ${theme.breakpoint.md}) {
+      font-size: ${theme.typography.size['4xl']};
+    }
+  `}
 `;
 
 export const StyledPageDescription = styled.p`
-  font-family: ${({ theme }) => theme.typography.font.body};
-  font-size: ${({ theme }) => theme.typography.size.sm};
-  color: ${({ theme }) => theme.color.text.secondary};
-  margin: 0;
-  max-width: 480px;
+  ${({ theme }) => css`
+    margin: 0;
+    font-family: ${theme.typography.font.body};
+    font-size: ${theme.typography.size.sm};
+    color: ${theme.color.text.secondary};
+  `}
+`;
+
+export const StyledPageActions = styled.div`
+  ${({ theme }) => css`
+    display: flex;
+    flex-shrink: 0;
+
+    > * {
+      flex: 1 1 auto;
+    }
+
+    @media (min-width: ${theme.breakpoint.md}) {
+      > * {
+        flex: 0 0 auto;
+      }
+    }
+  `}
+`;
+
+export const StyledReadOnlyChip = styled.span`
+  ${({ theme }) => css`
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: ${theme.spacing.xs};
+    min-height: 36px;
+    padding: 0 ${theme.spacing.md};
+    border-radius: ${theme.border.radius.full};
+    border: ${theme.border.width.xs} solid
+      ${theme.isDark ? theme.border.color.neutral.medium : theme.color.neutralWarm[300]};
+    background: ${theme.isDark ? warmFill(theme) : theme.color.background.card};
+    color: ${theme.color.text.secondary};
+    font-family: ${theme.typography.font.body};
+    font-size: ${theme.typography.size.sm};
+    font-weight: ${theme.typography.weight.medium};
+    white-space: nowrap;
+
+    svg {
+      width: 14px;
+      height: 14px;
+    }
+
+    @media (min-width: ${theme.breakpoint.md}) {
+      align-self: flex-start;
+    }
+  `}
 `;

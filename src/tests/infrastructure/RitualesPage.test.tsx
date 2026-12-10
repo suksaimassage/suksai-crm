@@ -1,938 +1,626 @@
 /**
- * RitualesPage.test.tsx
+ * RitualesPage.test.tsx — «Masajes & servicios.» catalogue page (Fase 4 redesign,
+ * route `/dashboard/rituales`, superadmin manages).
  *
- * Comprehensive tests for the RitualesPage component.
- * Strategy:
- *   - All hooks (useServicios, useTipoServicios, useDashboardCentroId, useUserStore)
- *     are mocked at module level so no QueryClientProvider or real network is needed.
- *   - i18n provider uses real en/rituales.json translations so text assertions are stable.
- *   - Layout primitives (PageLayout, Section, Container) are pass-through mocks to avoid
- *     styled-components theme requirement on layout shells.
- *   - No snapshot tests. No CSS assertions. Behaviour and semantics only.
+ * Covers: header / KPIs, estado tabs with counters, centro / duración /
+ * categoría / búsqueda filters, active-filter chips, sort, grid ⇄ list view,
+ * the «…» actions menu (keyboard + per-estado actions), «Eliminar» opening the
+ * archive dialog, estado mutations + toasts, complementos section, read-only
+ * roles, and the loading / error / empty states.
+ *
+ * Strategy: data / mutation hooks are mocked at the module boundary; the real
+ * page, toolbar, rail, cards, menu and ArchiveServicioDialog render with the
+ * real en/rituales.json. ServicioModal is stubbed (it has its own suite).
+ *
+ * [TESTABILITY GAP] user-event is not installed — fireEvent is used.
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, within, fireEvent } from '@testing-library/react';
+import { configure, render, screen, within, fireEvent, waitFor } from '@testing-library/react';
 import { ThemeProvider as StyledThemeProvider } from 'styled-components';
-import { I18nextProvider } from 'react-i18next';
+import { I18nextProvider, initReactI18next } from 'react-i18next';
 import i18n from 'i18next';
-import { initReactI18next } from 'react-i18next';
 import type { ReactNode } from 'react';
 
 import { lightTheme } from '@infra/styles/themes/light.theme';
 import enRituales from '@infra/i18n/locales/en/rituales.json';
-import type { IServicio, ITipoServicio } from '@domain/models';
+import enCommon from '@infra/i18n/locales/en/common.json';
+import type { IServicioCatalogo } from '@domain/models';
+import type { TNombreRol } from '@domain/types';
+import { CATALOGO, CENTROS, TIPOS, makeServicio } from '../fixtures/rituales.fixtures';
 
-// ── Module-level mocks ─────────────────────────────────────────────────────────
+// ── Mocks ─────────────────────────────────────────────────────────────────────
 
-vi.mock('@infra/hooks/useServicios', () => ({
-  useServicios: vi.fn(),
+interface ICatalogoMock {
+  servicios: readonly IServicioCatalogo[];
+  tipoServicios: typeof TIPOS;
+  isLoading: boolean;
+  isError: boolean;
+  refetch: () => Promise<void>;
+}
+
+const mockRefetch = vi.fn<() => Promise<void>>();
+let catalogo: ICatalogoMock;
+let roles: readonly TNombreRol[] = ['superadmin'];
+
+const mockUseReservasMes = vi.fn<(centroId: number | null) => unknown>();
+const mockDesactivar = vi.fn();
+const mockActivar = vi.fn();
+const mockArchivar = vi.fn();
+const mockToastSuccess = vi.fn();
+const mockToastError = vi.fn();
+
+vi.mock('@infra/hooks/useCatalogoServicios', () => ({
+  useCatalogoServicios: (): unknown => catalogo,
 }));
-
-vi.mock('@infra/hooks/useTipoServicios', () => ({
-  useTipoServicios: vi.fn(),
+vi.mock('@infra/hooks/useCentrosActivos', () => ({
+  useCentrosActivos: (): unknown => ({ data: CENTROS, isLoading: false, isError: false }),
 }));
-
-vi.mock('@infra/hooks/useDashboardCentroId', () => ({
-  useDashboardCentroId: vi.fn(),
-}));
-
 vi.mock('@infra/hooks/useReservasMes', () => ({
-  useReservasMes: vi.fn(),
+  useReservasMes: (centroId: number | null): unknown => mockUseReservasMes(centroId),
 }));
-
+vi.mock('@infra/hooks/useTipoServicios', () => ({
+  useTipoServicios: (): unknown => ({ tipoServicios: TIPOS, isLoading: false, isError: false }),
+}));
+vi.mock('@infra/hooks/useServicioEstado', () => ({
+  useDesactivarServicio: (): unknown => ({ mutateAsync: mockDesactivar, isPending: false }),
+  useActivarServicio: (): unknown => ({ mutateAsync: mockActivar, isPending: false }),
+  useArchivarServicio: (): unknown => ({
+    mutateAsync: mockArchivar,
+    isPending: false,
+    isError: false,
+    reset: vi.fn(),
+  }),
+}));
 vi.mock('@app/stores/useUserStore', () => ({
-  useUserStore: vi.fn(),
+  useUserStore: (selector: (s: { user: { roles: readonly TNombreRol[] } }) => unknown): unknown =>
+    selector({ user: { roles } }),
 }));
-
-// Layout primitives are pass-through so styled-components doesn't need full theme providers
-// for the outer shell — our Wrapper already supplies the theme for page internals.
+vi.mock('@infra/components/ui/common/Toast', () => ({
+  useToast: (): unknown => ({ success: mockToastSuccess, error: mockToastError }),
+}));
 vi.mock('@infra/components/ui/core/Layout', () => ({
   PageLayout: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   Section: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   Container: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 }));
+// ServicioModal has its own suite — stub it to observe what the page opens.
+vi.mock('@infra/components/ui/domain/modals/ServicioModal', () => ({
+  ServicioModal: ({
+    mode,
+    servicioId,
+    onClose,
+  }: {
+    mode: string;
+    servicioId?: number;
+    onClose: () => void;
+  }) => (
+    <div role="dialog" aria-label={`servicio-modal ${mode}`}>
+      <span>{`servicioId:${String(servicioId)}`}</span>
+      <button type="button" onClick={onClose}>
+        stub-close
+      </button>
+    </div>
+  ),
+}));
 
-// ── Imports after mocks ────────────────────────────────────────────────────────
+import { RitualesPage } from '@infra/pages/RitualesPage';
 
-import { useServicios } from '@infra/hooks/useServicios';
-import { useTipoServicios } from '@infra/hooks/useTipoServicios';
-import { useDashboardCentroId } from '@infra/hooks/useDashboardCentroId';
-import { useReservasMes } from '@infra/hooks/useReservasMes';
-import { useUserStore } from '@app/stores/useUserStore';
-import { RitualesPage } from '@infra/pages/RitualesPage/RitualesPage';
+// ── i18n + wrapper ────────────────────────────────────────────────────────────
 
-// ── i18next test instance ──────────────────────────────────────────────────────
+// Async UI settles slower when the whole related suite runs in parallel threads.
+configure({ asyncUtilTimeout: 5000 });
 
 const testI18n = i18n.createInstance();
 void testI18n.use(initReactI18next).init({
   lng: 'en',
   fallbackLng: 'en',
-  ns: ['rituales'],
+  ns: ['rituales', 'common'],
   defaultNS: 'rituales',
-  resources: { en: { rituales: enRituales } },
+  resources: { en: { rituales: enRituales, common: enCommon } },
   interpolation: { escapeValue: false },
 });
 
-// ── Wrapper ────────────────────────────────────────────────────────────────────
-
-interface IWrapperProps {
-  readonly children: ReactNode;
-}
-
-const Wrapper = ({ children }: IWrapperProps) => (
+const Wrapper = ({ children }: { children: ReactNode }) => (
   <I18nextProvider i18n={testI18n}>
     <StyledThemeProvider theme={lightTheme}>{children}</StyledThemeProvider>
   </I18nextProvider>
 );
 
-// ── Fixtures ───────────────────────────────────────────────────────────────────
+const renderPage = () => render(<RitualesPage />, { wrapper: Wrapper });
 
-const mockTipoServicios: ITipoServicio[] = [
-  { id: 1, nombre: 'Masajes tradicionales', descripcion: null },
-  { id: 2, nombre: 'Con aceites cálidos', descripcion: null },
-];
+// ── Query helpers ─────────────────────────────────────────────────────────────
 
-const mockServicios: IServicio[] = [
-  {
-    id: 1,
-    tipoServicioId: 1,
-    nombre: 'Masaje Thai',
-    descripcion: 'Presión profunda',
-    duracionMinutos: 60,
-    precioBase: 55,
-    esBono: false,
-    sesionesTotales: null,
-    tieneDescuento: false,
-    porcentajeDescuento: 0,
-    estado: 'activo',
-    createdAt: new Date('2024-01-01'),
-    updatedAt: new Date('2024-01-01'),
-  },
-  {
-    id: 2,
-    tipoServicioId: 2,
-    nombre: 'Aceites de Jazmín',
-    descripcion: 'Aceites cálidos',
-    duracionMinutos: 75,
-    precioBase: 75,
-    esBono: false,
-    sesionesTotales: null,
-    tieneDescuento: true,
-    porcentajeDescuento: 10,
-    estado: 'activo',
-    createdAt: new Date('2024-01-01'),
-    updatedAt: new Date('2024-01-01'),
-  },
-  {
-    id: 3,
-    tipoServicioId: 1,
-    nombre: 'Bolsas herbales',
-    descripcion: 'Complemento',
-    duracionMinutos: 15,
-    precioBase: 12,
-    esBono: true,
-    sesionesTotales: 5,
-    tieneDescuento: false,
-    porcentajeDescuento: 0,
-    estado: 'activo',
-    createdAt: new Date('2024-01-01'),
-    updatedAt: new Date('2024-01-01'),
-  },
-];
+const tabs = (): HTMLElement => screen.getByRole('group', { name: 'Filter by status' });
+const tab = (label: RegExp): HTMLElement => within(tabs()).getByRole('button', { name: label });
+// Counters are an aria-hidden badge + visually-hidden text; the computed name
+// has a space before the comma («Active massages , 2 massages»), hence `\s*`.
+const results = (): HTMLElement =>
+  screen.getByRole('region', { name: /massages\s*, \d+ massages?$/ });
+/** Estado tab by label + count, e.g. `tabWithCount('Active', '3 massages')`. */
+const tabWithCount = (label: string, count: string): HTMLElement =>
+  tab(new RegExp(`^${label}\\s*, ${count}$`));
+const complementos = (): HTMLElement => screen.getByRole('region', { name: 'Add-ons & extras.' });
+const rail = (): HTMLElement => screen.getByRole('group', { name: 'Catalogue categories' });
 
-// ── Helper: default mock setup ─────────────────────────────────────────────────
+/** Service names of the main section, in DOM order. */
+const shownNames = (container: HTMLElement = results()): string[] =>
+  within(container)
+    .queryAllByRole('article')
+    .map((article) => {
+      const id = article.getAttribute('aria-labelledby') ?? '';
+      return within(article).getByText((_c, el) => el?.id === id).textContent;
+    });
 
-interface ISetupOptions {
-  readonly servicios?: IServicio[];
-  readonly tipoServicios?: ITipoServicio[];
-  readonly servLoading?: boolean;
-  readonly tipoLoading?: boolean;
-  readonly servError?: boolean;
-  readonly roles?: readonly string[];
-  readonly refetch?: () => unknown;
-}
+const openMenu = (nombre: string): HTMLElement => {
+  fireEvent.click(screen.getByRole('button', { name: `More actions for ${nombre}` }));
+  return screen.getByRole('menu');
+};
 
-function setupMocks(opts: ISetupOptions = {}): ReturnType<typeof vi.fn> {
-  const refetchMock = vi.fn();
-
-  vi.mocked(useUserStore).mockImplementation((selector) =>
-    selector({
-      user: {
-        id: 1,
-        nombre: 'Admin',
-        apellidos: '',
-        email: 'a@b.com',
-        roles: opts.roles ?? ['superadmin'],
-        isActive: true,
-        centroPrincipalNombre: null,
-      },
-    } as unknown as Parameters<typeof selector>[0]),
-  );
-
-  vi.mocked(useDashboardCentroId).mockReturnValue({
-    centroId: 1,
-    isLoading: false,
-    isError: false,
-  });
-
-  // RitualesPage reads only `.data` from useReservasMes; a minimal stub avoids the
-  // QueryClientProvider requirement that this hook's internal useQuery would impose.
-  // `data: undefined` mirrors the "no reservas data yet" state → the Bookings/month
-  // KPI falls back to the N/A label, which several assertions below rely on.
-  vi.mocked(useReservasMes).mockReturnValue({
-    data: undefined,
-  } as unknown as ReturnType<typeof useReservasMes>);
-
-  vi.mocked(useServicios).mockReturnValue({
-    servicios: opts.servicios ?? mockServicios,
-    isLoading: opts.servLoading ?? false,
-    isError: opts.servError ?? false,
-    refetch: opts.refetch ?? refetchMock,
-  });
-
-  vi.mocked(useTipoServicios).mockReturnValue({
-    tipoServicios: opts.tipoServicios ?? mockTipoServicios,
-    isLoading: opts.tipoLoading ?? false,
-    isError: false,
-  });
-
-  return refetchMock;
-}
+const menuLabels = (menu: HTMLElement): string[] =>
+  within(menu)
+    .getAllByRole('menuitem')
+    .map((item) => item.textContent);
 
 beforeEach(() => {
   vi.clearAllMocks();
+  roles = ['superadmin'];
+  mockRefetch.mockResolvedValue(undefined);
+  catalogo = {
+    servicios: CATALOGO,
+    tipoServicios: TIPOS,
+    isLoading: false,
+    isError: false,
+    refetch: mockRefetch,
+  };
+  mockUseReservasMes.mockReturnValue({ data: 42, isLoading: false });
+  mockDesactivar.mockResolvedValue(undefined);
+  mockActivar.mockResolvedValue(undefined);
+  mockArchivar.mockResolvedValue(undefined);
 });
 
-// ── Loading state ─────────────────────────────────────────────────────────────
+// ── Header + KPIs ─────────────────────────────────────────────────────────────
 
-describe('RitualesPage — loading state', () => {
-  it('renders skeleton grid with aria-busy when service query is loading', () => {
-    setupMocks({ servLoading: true });
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    // SkeletonGrid renders a grid with aria-busy="true"
-    // The aria-label comes from en/rituales.json loading.services = "Loading services…"
-    expect(screen.getByLabelText('Loading services…')).toHaveAttribute('aria-busy', 'true');
+describe('RitualesPage — header & KPIs', () => {
+  it('renders the page title as the h1', () => {
+    renderPage();
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Massages & services.' }),
+    ).toBeInTheDocument();
   });
 
-  it('renders skeleton grid with aria-busy when tipo query is loading', () => {
-    setupMocks({ tipoLoading: true });
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    expect(screen.getByLabelText('Loading services…')).toHaveAttribute('aria-busy', 'true');
+  it('superadmin sees «New massage», which opens the create modal', () => {
+    renderPage();
+    fireEvent.click(screen.getAllByRole('button', { name: 'New massage' })[0]);
+    expect(screen.getByRole('dialog', { name: 'servicio-modal create' })).toBeInTheDocument();
   });
 
-  it('renders KPI skeleton strip with aria-busy when loading', () => {
-    setupMocks({ servLoading: true });
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    // The aria-label comes from en/rituales.json loading.kpis = "Loading KPIs…"
-    expect(screen.getByLabelText('Loading KPIs…')).toHaveAttribute('aria-busy', 'true');
+  it('KPI cards show activos of the carta, mean price and bookings of the month', () => {
+    renderPage();
+    const kpis = screen.getByRole('region', { name: 'Catalogue indicators' });
+    expect(within(kpis).getByText('3 of 4 in the catalogue')).toBeInTheDocument();
+    expect(within(kpis).getByText('€102')).toBeInTheDocument(); // (50 + 36 + 220) / 3
+    expect(within(kpis).getByText('from €36 to €220')).toBeInTheDocument();
+    expect(within(kpis).getByText('42')).toBeInTheDocument();
   });
 
-  it('does not render service cards while loading', () => {
-    setupMocks({ servLoading: true });
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    expect(screen.queryByText('Masaje Thai')).not.toBeInTheDocument();
-  });
-});
-
-// ── Error state ───────────────────────────────────────────────────────────────
-
-describe('RitualesPage — error state', () => {
-  it('renders error empty state when service query fails', () => {
-    setupMocks({ servError: true });
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    expect(screen.getByText(/could not load the catalogue/i)).toBeInTheDocument();
-  });
-
-  it('renders retry button when error state is active', () => {
-    setupMocks({ servError: true });
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    expect(screen.getByRole('button', { name: /retry/i })).toBeInTheDocument();
-  });
-
-  it('calls refetch when retry button is clicked', () => {
-    const refetchMock = vi.fn().mockResolvedValue(undefined);
-    setupMocks({ servError: true, refetch: refetchMock });
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    fireEvent.click(screen.getByRole('button', { name: /retry/i }));
-
-    expect(refetchMock).toHaveBeenCalledTimes(1);
+  it('bookings follow the centro filter (null = every centro)', () => {
+    renderPage();
+    expect(mockUseReservasMes).toHaveBeenLastCalledWith(null);
+    fireEvent.change(screen.getByLabelText('Filter by centre'), { target: { value: '20' } });
+    expect(mockUseReservasMes).toHaveBeenLastCalledWith(20);
   });
 });
 
-// ── Empty state ───────────────────────────────────────────────────────────────
+// ── Tabs ──────────────────────────────────────────────────────────────────────
 
-describe('RitualesPage — empty data state', () => {
-  it('renders no-data message when servicios array is empty', () => {
-    setupMocks({ servicios: [] });
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    expect(screen.getByText(/no massages yet/i)).toBeInTheDocument();
+describe('RitualesPage — estado tabs', () => {
+  it('shows each tab with its counter; «Active» is pressed by default', () => {
+    renderPage();
+    expect(tabWithCount('Active', '3 massages')).toHaveAttribute('aria-pressed', 'true');
+    expect(tabWithCount('Inactive', '1 massage')).toHaveAttribute('aria-pressed', 'false');
+    expect(tabWithCount('Archived', '1 massage')).toBeInTheDocument();
+    expect(tabWithCount('All', '4 massages')).toBeInTheDocument();
   });
 
-  it('does not render complementos section when no bono services exist', () => {
-    setupMocks({
-      servicios: mockServicios.filter((s) => !s.esBono),
+  it('defaults to the active principales, sorted by name', () => {
+    renderPage();
+    expect(shownNames()).toEqual(['Aromaterapia Relax', 'Masaje Thai']);
+    expect(screen.getByRole('heading', { level: 2, name: /^Active massages/ })).toBeInTheDocument();
+  });
+
+  it('«Archived» shows only archived services', () => {
+    renderPage();
+    fireEvent.click(tab(/^Archived/));
+    expect(shownNames()).toEqual(['Masaje de Pies']);
+    expect(tab(/^Archived/)).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('«All» shows activo + inactivo but never archivado', () => {
+    renderPage();
+    fireEvent.click(tab(/^All/));
+    expect(shownNames()).toEqual(['Aromaterapia Relax', 'Masaje Thai', 'Ritual Lotus']);
+  });
+
+  it('tab counters follow the other filters (centro 20)', () => {
+    renderPage();
+    fireEvent.change(screen.getByLabelText('Filter by centre'), { target: { value: '20' } });
+    expect(tabWithCount('Active', '1 massage')).toBeInTheDocument();
+    expect(tabWithCount('All', '2 massages')).toBeInTheDocument();
+  });
+});
+
+// ── Filters ───────────────────────────────────────────────────────────────────
+
+describe('RitualesPage — filters', () => {
+  it('centro filter keeps only services assigned to that centro', () => {
+    renderPage();
+    fireEvent.change(screen.getByLabelText('Filter by centre'), { target: { value: '20' } });
+    expect(shownNames()).toEqual(['Aromaterapia Relax']);
+  });
+
+  it('duration filter buckets the services (≤ 45 min)', () => {
+    renderPage();
+    fireEvent.change(screen.getByLabelText('Filter by duration'), {
+      target: { value: 'hasta45' },
     });
-    render(<RitualesPage />, { wrapper: Wrapper });
+    expect(shownNames()).toEqual(['Aromaterapia Relax']);
+  });
 
-    expect(screen.queryByText(/add-ons/i)).not.toBeInTheDocument();
+  it('category rail filters and shows per-category counters', () => {
+    renderPage();
+    const aroma = within(rail()).getByRole('button', { name: 'Aromaterapia, 1 massage' });
+    expect(
+      within(rail()).getByRole('button', { name: 'All massages, 3 massages' }),
+    ).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(aroma);
+    expect(aroma).toHaveAttribute('aria-pressed', 'true');
+    expect(shownNames()).toEqual(['Aromaterapia Relax']);
+  });
+
+  it('search matches name or category, accent-insensitive', () => {
+    renderPage();
+    const search = screen.getByRole('searchbox', { name: 'Search massage or category' });
+    fireEvent.change(search, { target: { value: 'tailandes' } });
+    expect(shownNames()).toEqual(['Masaje Thai']);
+    fireEvent.change(search, { target: { value: 'AROMA' } });
+    expect(shownNames()).toEqual(['Aromaterapia Relax']);
+  });
+
+  it('«/» focuses the search box', () => {
+    renderPage();
+    fireEvent.keyDown(document.body, { key: '/' });
+    expect(screen.getByRole('searchbox', { name: 'Search massage or category' })).toHaveFocus();
+  });
+
+  it('shows the result count (principales + complementos)', () => {
+    renderPage();
+    expect(screen.getByText('3 massages found')).toBeInTheDocument();
+  });
+
+  it('active filters render removable chips and «Clear filters» resets them', () => {
+    renderPage();
+    fireEvent.change(screen.getByLabelText('Filter by centre'), { target: { value: '20' } });
+    const chip = screen.getByRole('button', { name: 'Remove filter Centre: Suksai Norte' });
+    expect(chip).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+
+    expect(
+      screen.queryByRole('button', { name: 'Remove filter Centre: Suksai Norte' }),
+    ).not.toBeInTheDocument();
+    expect(shownNames()).toEqual(['Aromaterapia Relax', 'Masaje Thai']);
+  });
+
+  it('removing the estado chip switches to «All»', () => {
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove filter Status: Active' }));
+    expect(tab(/^All/)).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('no match → filtered empty state with a clear action', () => {
+    renderPage();
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search massage or category' }), {
+      target: { value: 'zzz' },
+    });
+    expect(screen.getByText('No massages match these filters')).toBeInTheDocument();
+    const clears = screen.getAllByRole('button', { name: 'Clear filters' });
+    fireEvent.click(clears[clears.length - 1]);
+    expect(shownNames()).toEqual(['Aromaterapia Relax', 'Masaje Thai']);
   });
 });
 
-// ── KPI strip ─────────────────────────────────────────────────────────────────
+// ── Sort + view ───────────────────────────────────────────────────────────────
 
-describe('RitualesPage — KPI strip', () => {
-  it('renders "Active massages" KPI label', () => {
-    setupMocks();
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    // "Active massages" is shared by the KPI label and the grid section title,
-    // so getAllByText is the correct variant — assert the label renders at least once.
-    expect(screen.getAllByText(/active massages/i).length).toBeGreaterThanOrEqual(1);
+describe('RitualesPage — sort & view', () => {
+  beforeEach(() => {
+    catalogo = {
+      ...catalogo,
+      servicios: [
+        makeServicio({ id: 11, nombre: 'Alfa', precioBase: 90, duracionMinutos: 30 }),
+        makeServicio({ id: 12, nombre: 'Beta', precioBase: 20, duracionMinutos: 120 }),
+        makeServicio({ id: 13, nombre: 'Gamma', precioBase: 50, duracionMinutos: 60 }),
+      ],
+    };
   });
 
-  it('renders correct active massages count (non-bono activos only)', () => {
-    setupMocks();
-    render(<RitualesPage />, { wrapper: Wrapper });
+  it('sorts by name by default, then by final price and by duration', () => {
+    renderPage();
+    expect(shownNames()).toEqual(['Alfa', 'Beta', 'Gamma']);
 
-    // mockServicios has 2 non-bono active services (ids 1 and 2).
-    // "Active massages" appears in both the KPI strip and the grid section title;
-    // pick the occurrence whose KPI cell also holds the numeric count.
-    const labels = screen.getAllByText(/active massages/i);
-    const kpiCell = labels
-      .map((label) => label.closest('div') as HTMLElement)
-      .find((cell) => within(cell).queryByText('2') !== null);
-    expect(kpiCell).toBeDefined();
-    expect(within(kpiCell!).getByText('2')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Sort by'), { target: { value: 'precio' } });
+    expect(shownNames()).toEqual(['Beta', 'Gamma', 'Alfa']);
+
+    fireEvent.change(screen.getByLabelText('Sort by'), { target: { value: 'duracion' } });
+    expect(shownNames()).toEqual(['Alfa', 'Gamma', 'Beta']);
   });
 
-  it('renders "N/A" for Bookings / month (kpi:unavailable)', () => {
-    setupMocks();
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    expect(screen.getByText(/bookings \/ month/i)).toBeInTheDocument();
-    expect(screen.getByText('N/A')).toBeInTheDocument();
-  });
-
-  it('renders "Average price" KPI label at least once (KPI strip)', () => {
-    setupMocks();
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    // "Average price" appears in KPI strip and also rail footer summary — getAllBy is correct
-    expect(screen.getAllByText(/average price/i).length).toBeGreaterThanOrEqual(1);
-  });
-
-  it('renders "Categories" KPI with correct distinct category count', () => {
-    setupMocks();
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    // 2 non-bono services: tipoServicioId 1 and 2 → 2 distinct categories
-    // Use exact text match to avoid matching "Catalogue categories" in the rail header
-    const kpiLabel = screen.getByText('Categories');
-    const kpiCell = kpiLabel.closest('div') as HTMLElement;
-    expect(within(kpiCell).getByText('2')).toBeInTheDocument();
-  });
-});
-
-// ── Tab strip ─────────────────────────────────────────────────────────────────
-
-describe('RitualesPage — tab strip', () => {
-  it('renders tablist with accessible label', () => {
-    setupMocks();
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    expect(screen.getByRole('tablist', { name: /filter by status/i })).toBeInTheDocument();
-  });
-
-  it('renders 4 tabs: Active, Inactive, Archived, All', () => {
-    setupMocks();
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    const tablist = screen.getByRole('tablist');
-    const tabs = within(tablist).getAllByRole('tab');
-    expect(tabs).toHaveLength(4);
-  });
-
-  it('"Active" tab is selected by default', () => {
-    setupMocks();
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    const activeTab = screen.getByRole('tab', { name: /^active/i });
-    expect(activeTab).toHaveAttribute('aria-selected', 'true');
-  });
-
-  it('other tabs are not selected by default', () => {
-    setupMocks();
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    const allTab = screen.getByRole('tab', { name: /^all/i });
-    const inactiveTab = screen.getByRole('tab', { name: /^inactive/i });
-    const archivedTab = screen.getByRole('tab', { name: /^archived/i });
-
-    expect(allTab).toHaveAttribute('aria-selected', 'false');
-    expect(inactiveTab).toHaveAttribute('aria-selected', 'false');
-    expect(archivedTab).toHaveAttribute('aria-selected', 'false');
-  });
-
-  it('clicking "All" tab sets it as selected', () => {
-    setupMocks();
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    const allTab = screen.getByRole('tab', { name: /^all/i });
-    fireEvent.click(allTab);
-
-    expect(allTab).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByRole('tab', { name: /^active/i })).toHaveAttribute('aria-selected', 'false');
-  });
-
-  it('clicking "Inactive" tab shows coming-soon grid state', () => {
-    setupMocks();
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    fireEvent.click(screen.getByRole('tab', { name: /^inactive/i }));
-
-    expect(screen.getByText(/this view will be available soon/i)).toBeInTheDocument();
-  });
-
-  it('clicking "Archived" tab shows coming-soon grid state', () => {
-    setupMocks();
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    fireEvent.click(screen.getByRole('tab', { name: /^archived/i }));
-
-    expect(screen.getByText(/this view will be available soon/i)).toBeInTheDocument();
-  });
-
-  it('coming-soon state is NOT shown on Active tab', () => {
-    setupMocks();
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    expect(screen.queryByText(/this view will be available soon/i)).not.toBeInTheDocument();
-  });
-
-  it('tab count badge on Active tab reflects non-bono active services', () => {
-    setupMocks();
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    // Active tab: non-bono activos = 2 (Masaje Thai + Aceites de Jazmín)
-    const tablist = screen.getByRole('tablist');
-    const activeTab = within(tablist).getByRole('tab', { name: /^active/i });
-    expect(within(activeTab).getByText('2')).toBeInTheDocument();
-  });
-
-  it('tab count badge on All tab reflects total non-bono services', () => {
-    setupMocks();
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    const tablist = screen.getByRole('tablist');
-    const allTab = within(tablist).getByRole('tab', { name: /^all/i });
-    expect(within(allTab).getByText('2')).toBeInTheDocument();
-  });
-});
-
-// ── Search ────────────────────────────────────────────────────────────────────
-
-describe('RitualesPage — search', () => {
-  it('renders search input with accessible label', () => {
-    setupMocks();
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    expect(screen.getByLabelText(/search massages/i)).toBeInTheDocument();
-  });
-
-  it('filters cards by service name on input (case-insensitive)', () => {
-    setupMocks();
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    const input = screen.getByLabelText(/search massages/i);
-    fireEvent.change(input, { target: { value: 'masaje' } });
-
-    expect(screen.getByText('Masaje Thai')).toBeInTheDocument();
-    expect(screen.queryByText('Aceites de Jazmín')).not.toBeInTheDocument();
-  });
-
-  it('restores full card list when search is cleared', () => {
-    setupMocks();
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    const input = screen.getByLabelText(/search massages/i);
-    fireEvent.change(input, { target: { value: 'masaje' } });
-    fireEvent.change(input, { target: { value: '' } });
-
-    expect(screen.getByText('Masaje Thai')).toBeInTheDocument();
-    expect(screen.getByText('Aceites de Jazmín')).toBeInTheDocument();
-  });
-
-  it('shows no-results empty state when search yields no matches', () => {
-    setupMocks();
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    const input = screen.getByLabelText(/search massages/i);
-    fireEvent.change(input, { target: { value: 'zzznomatch' } });
-
-    expect(screen.getByText(/no results for/i)).toBeInTheDocument();
-  });
-
-  it('live region announces result count when search is active', () => {
-    setupMocks();
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    const input = screen.getByLabelText(/search massages/i);
-    fireEvent.change(input, { target: { value: 'masaje' } });
-
-    // The visually-hidden live region (aria-live="polite") should have the count
-    const liveRegion = document.getElementById('rituales-search-status');
-    expect(liveRegion).not.toBeNull();
-    expect(liveRegion?.textContent).toMatch(/1 massages found/i);
-  });
-
-  it('live region is empty when no search query is active', () => {
-    setupMocks();
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    const liveRegion = document.getElementById('rituales-search-status');
-    expect(liveRegion?.textContent).toBe('');
-  });
-});
-
-// ── Category rail ─────────────────────────────────────────────────────────────
-
-describe('RitualesPage — category rail', () => {
-  it('renders listbox with accessible label', () => {
-    setupMocks();
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    expect(screen.getByRole('listbox', { name: /filter by category/i })).toBeInTheDocument();
-  });
-
-  it('renders "All massages" option in the rail', () => {
-    setupMocks();
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    expect(screen.getByRole('option', { name: /all massages/i })).toBeInTheDocument();
-  });
-
-  it('"All massages" option is selected by default', () => {
-    setupMocks();
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    expect(screen.getByRole('option', { name: /all massages/i })).toHaveAttribute(
-      'aria-selected',
+  it('grid view is the default; «List view» switches to rows', () => {
+    renderPage();
+    expect(screen.getByRole('button', { name: 'Grid view' })).toHaveAttribute(
+      'aria-pressed',
       'true',
     );
-  });
+    expect(within(results()).getAllByRole('article')).toHaveLength(3);
 
-  it('renders a row for each tipoServicio', () => {
-    setupMocks();
-    render(<RitualesPage />, { wrapper: Wrapper });
+    fireEvent.click(screen.getByRole('button', { name: 'List view' }));
 
-    expect(screen.getByRole('option', { name: /masajes tradicionales/i })).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: /con aceites cálidos/i })).toBeInTheDocument();
-  });
-
-  it('"All massages" option shows total non-bono count', () => {
-    setupMocks();
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    const allOption = screen.getByRole('option', { name: /all massages/i });
-    // 2 non-bono services in mockServicios
-    expect(within(allOption).getByText('2')).toBeInTheDocument();
-  });
-
-  it('clicking a category row filters the grid to that category', () => {
-    setupMocks();
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    // tipoServicioId=1 (Masajes tradicionales) has Masaje Thai
-    // tipoServicioId=2 (Con aceites cálidos) has Aceites de Jazmín
-    fireEvent.click(screen.getByRole('option', { name: /masajes tradicionales/i }));
-
-    expect(screen.getByText('Masaje Thai')).toBeInTheDocument();
-    expect(screen.queryByText('Aceites de Jazmín')).not.toBeInTheDocument();
-  });
-
-  it('selecting the active category row marks it as aria-selected', () => {
-    setupMocks();
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    fireEvent.click(screen.getByRole('option', { name: /masajes tradicionales/i }));
-
-    expect(screen.getByRole('option', { name: /masajes tradicionales/i })).toHaveAttribute(
-      'aria-selected',
+    expect(screen.getByRole('button', { name: 'List view' })).toHaveAttribute(
+      'aria-pressed',
       'true',
     );
-  });
-
-  it('clicking "All massages" after category selection resets to all services', () => {
-    setupMocks();
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    // First select a category
-    fireEvent.click(screen.getByRole('option', { name: /masajes tradicionales/i }));
-    expect(screen.queryByText('Aceites de Jazmín')).not.toBeInTheDocument();
-
-    // Then click "All massages"
-    fireEvent.click(screen.getByRole('option', { name: /all massages/i }));
-
-    expect(screen.getByText('Masaje Thai')).toBeInTheDocument();
-    expect(screen.getByText('Aceites de Jazmín')).toBeInTheDocument();
-  });
-
-  it('category rows are keyboard-activatable with Enter', () => {
-    setupMocks();
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    const masajesOption = screen.getByRole('option', { name: /masajes tradicionales/i });
-    masajesOption.focus();
-    fireEvent.keyDown(masajesOption, { key: 'Enter' });
-
-    expect(masajesOption).toHaveAttribute('aria-selected', 'true');
-    expect(screen.queryByText('Aceites de Jazmín')).not.toBeInTheDocument();
-  });
-
-  it('category rows are keyboard-activatable with Space', () => {
-    setupMocks();
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    const masajesOption = screen.getByRole('option', { name: /masajes tradicionales/i });
-    masajesOption.focus();
-    fireEvent.keyDown(masajesOption, { key: ' ' });
-
-    expect(masajesOption).toHaveAttribute('aria-selected', 'true');
+    expect(within(results()).queryAllByRole('article')).toHaveLength(0);
+    const list = within(results()).getByRole('list', { name: 'Active massages' });
+    expect(within(list).getAllByRole('listitem')).toHaveLength(3);
   });
 });
 
-// ── Service cards ─────────────────────────────────────────────────────────────
+// ── Cards ─────────────────────────────────────────────────────────────────────
 
-describe('RitualesPage — service cards', () => {
-  it('renders a card for each non-bono service', () => {
-    setupMocks();
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    expect(screen.getByText('Masaje Thai')).toBeInTheDocument();
-    expect(screen.getByText('Aceites de Jazmín')).toBeInTheDocument();
+describe('RitualesPage — service card', () => {
+  it('shows code, duration, discount, centros and the final price', () => {
+    renderPage();
+    const card = screen.getByRole('article', { name: 'Aromaterapia Relax' });
+    expect(within(card).getByText('AR · 02')).toBeInTheDocument();
+    expect(within(card).getByText('45 min')).toBeInTheDocument();
+    expect(within(card).getByText('−10 %')).toBeInTheDocument();
+    expect(within(card).getByText('Available in 2 centres')).toBeInTheDocument();
+    expect(within(card).getByText(/€36/)).toBeInTheDocument();
   });
 
-  it('does not render bono service in the main grid', () => {
-    setupMocks();
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    // Bolsas herbales is esBono=true — should not appear in the main grid
-    // It appears in the complementos section instead
-    const grid = document.getElementById('rituales-grid')!;
-    expect(within(grid).queryByText('Bolsas herbales')).not.toBeInTheDocument();
-  });
-
-  it('card shows the duration pill with "X min"', () => {
-    setupMocks();
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    expect(screen.getByText(/60 min/i)).toBeInTheDocument();
-    expect(screen.getByText(/75 min/i)).toBeInTheDocument();
-  });
-
-  it('card shows estado Tag (activo → "Active")', () => {
-    setupMocks();
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    // "Active" appears in KPI strip and as card status tags — both are valid
-    const activeTags = screen.getAllByText('Active');
-    expect(activeTags.length).toBeGreaterThanOrEqual(2);
-  });
-
-  it('card shows discount Tag when tieneDescuento=true and porcentajeDescuento>0', () => {
-    setupMocks();
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    // Aceites de Jazmín has 10% discount
-    expect(screen.getByText(/10% off/i)).toBeInTheDocument();
-  });
-
-  it('card does not show any discount Tag when no services have a discount', () => {
-    // Only provide services with tieneDescuento=false to verify no discount tag appears
-    const noDiscountServicios: IServicio[] = [
-      { ...mockServicios[0], tieneDescuento: false, porcentajeDescuento: 0 },
-    ];
-    setupMocks({ servicios: noDiscountServicios });
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    // No discount percentage tags of any kind should appear
-    expect(screen.queryByText(/% off/i)).not.toBeInTheDocument();
-  });
-
-  it('card shows "Package" Tag when esBono=true (in complementos section)', () => {
-    setupMocks();
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    // Bolsas herbales is in complementos section and has esBono=true
-    expect(screen.getByText('Package')).toBeInTheDocument();
-  });
-
-  it('card has accessible aria-label for editing', () => {
-    setupMocks();
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    expect(screen.getByLabelText(/edit masaje thai/i)).toBeInTheDocument();
+  it('«Edit» on the card opens the edit modal for that service', () => {
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Masaje Thai' }));
+    const modal = screen.getByRole('dialog', { name: 'servicio-modal edit' });
+    expect(within(modal).getByText('servicioId:1')).toBeInTheDocument();
   });
 });
 
-// ── Role-based "Add new" card ─────────────────────────────────────────────────
+// ── «…» menu ──────────────────────────────────────────────────────────────────
 
-describe('RitualesPage — role-based add new card', () => {
-  it('renders "Create new massage" dashed card for superadmin', () => {
-    setupMocks({ roles: ['superadmin'] });
-    render(<RitualesPage />, { wrapper: Wrapper });
+describe('RitualesPage — actions menu', () => {
+  it('trigger exposes aria-haspopup/expanded and opening focuses the first item', async () => {
+    renderPage();
+    const trigger = screen.getByRole('button', { name: 'More actions for Masaje Thai' });
+    expect(trigger).toHaveAttribute('aria-haspopup', 'menu');
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
 
-    // "Create new massage" add card appears in both main grid and complementos section
-    // when canWrite=true and bono services exist — getAllBy is the correct variant
-    const addCards = screen.getAllByRole('button', { name: /create new massage/i });
-    expect(addCards.length).toBeGreaterThanOrEqual(1);
-  });
+    const menu = openMenu('Masaje Thai');
 
-  it('does NOT render "Create new massage" card for propietario', () => {
-    // Per .claude/rules/database-schema.md RBAC matrix, `propietario` has
-    // terapeuta-equivalent access and CANNOT INSERT into `servicios` — only
-    // `superadmin` manages the massage catalogue. canWrite() is superadmin-only.
-    setupMocks({ roles: ['propietario'] });
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    expect(screen.queryByRole('button', { name: /create new massage/i })).not.toBeInTheDocument();
-  });
-
-  it('does NOT render "Create new massage" card for recepcionista', () => {
-    setupMocks({ roles: ['recepcionista'] });
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    expect(screen.queryByRole('button', { name: /create new massage/i })).not.toBeInTheDocument();
-  });
-
-  it('does NOT render "Create new massage" card for terapeuta', () => {
-    setupMocks({ roles: ['terapeuta'] });
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    expect(screen.queryByRole('button', { name: /create new massage/i })).not.toBeInTheDocument();
-  });
-});
-
-// ── Complementos section ──────────────────────────────────────────────────────
-
-describe('RitualesPage — complementos section', () => {
-  it('renders complementos section when bono services exist', () => {
-    setupMocks();
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    // "Add-ons &" is part of the complementos section title
-    expect(screen.getByText(/add-ons &/i)).toBeInTheDocument();
-  });
-
-  it('complementos section contains esBono=true services', () => {
-    setupMocks();
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    const complementosSection = screen.getByRole('region', {
-      name: /add-ons/i,
-    });
-    expect(within(complementosSection).getByText('Bolsas herbales')).toBeInTheDocument();
-  });
-
-  it('does NOT render complementos section when no bono services exist', () => {
-    setupMocks({
-      servicios: mockServicios.filter((s) => !s.esBono),
-    });
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    expect(screen.queryByText(/add-ons &/i)).not.toBeInTheDocument();
-  });
-
-  it('complementos section does NOT render non-bono services', () => {
-    setupMocks();
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    const complementosSection = screen.getByRole('region', { name: /add-ons/i });
-    expect(within(complementosSection).queryByText('Masaje Thai')).not.toBeInTheDocument();
-  });
-});
-
-// ── Header actions ────────────────────────────────────────────────────────────
-
-describe('RitualesPage — header actions', () => {
-  it('"New massage" header button renders and is enabled', () => {
-    // Use non-canWrite role to avoid the "Create new massage" add card appearing in the DOM,
-    // which would also match a /new massage/i name query.
-    setupMocks({ roles: ['recepcionista'] });
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    const newBtn = screen.getByRole('button', { name: /^new massage$/i });
-    expect(newBtn).toBeEnabled();
-  });
-
-  it('does not render an "Import catalogue" button (removed)', () => {
-    setupMocks();
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    expect(screen.queryByRole('button', { name: /import catalogue/i })).not.toBeInTheDocument();
-  });
-});
-
-// ── Accessibility ─────────────────────────────────────────────────────────────
-
-describe('RitualesPage — accessibility', () => {
-  it('tab strip has role="tablist" with aria-label', () => {
-    setupMocks();
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    expect(screen.getByRole('tablist', { name: /filter by status/i })).toBeInTheDocument();
-  });
-
-  it('each tab has role="tab"', () => {
-    setupMocks();
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    const tabs = screen.getAllByRole('tab');
-    expect(tabs.length).toBeGreaterThanOrEqual(4);
-  });
-
-  it('each tab has aria-selected attribute', () => {
-    setupMocks();
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    const tabs = screen.getAllByRole('tab');
-    tabs.forEach((tab) => {
-      expect(tab).toHaveAttribute('aria-selected');
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    await waitFor(() => {
+      expect(within(menu).getByRole('menuitem', { name: 'Edit' })).toHaveFocus();
     });
   });
 
-  it('service grid has role="tabpanel" and search results announce via a dedicated polite live region', () => {
-    setupMocks();
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    // The grid is the tabpanel for the status tabs. It is intentionally NOT a
-    // live region — making the whole panel aria-live would over-announce every
-    // card on each filter change. The search-results count is announced through
-    // a dedicated visually-hidden live region (#rituales-search-status) instead.
-    const grid = document.getElementById('rituales-grid')!;
-    expect(grid).toHaveAttribute('role', 'tabpanel');
-    expect(grid).not.toHaveAttribute('aria-live');
-
-    const searchStatus = document.getElementById('rituales-search-status')!;
-    expect(searchStatus).toHaveAttribute('aria-live', 'polite');
+  it('activo → Edit · Deactivate · Delete', () => {
+    renderPage();
+    expect(menuLabels(openMenu('Masaje Thai'))).toEqual(['Edit', 'Deactivate', 'Delete']);
   });
 
-  it('category rail has role="listbox"', () => {
-    setupMocks();
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    expect(screen.getByRole('listbox')).toBeInTheDocument();
+  it('inactivo → Edit · Activate · Delete', () => {
+    renderPage();
+    fireEvent.click(tab(/^Inactive/));
+    expect(menuLabels(openMenu('Ritual Lotus'))).toEqual(['Edit', 'Activate', 'Delete']);
   });
 
-  it('each category option has role="option"', () => {
-    setupMocks();
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    const options = screen.getAllByRole('option');
-    // "All massages" + 2 categories = at least 3
-    expect(options.length).toBeGreaterThanOrEqual(3);
+  it('archivado → Edit · Restore (no Delete)', () => {
+    renderPage();
+    fireEvent.click(tab(/^Archived/));
+    expect(menuLabels(openMenu('Masaje de Pies'))).toEqual(['Edit', 'Restore']);
   });
 
-  it('each category option has aria-selected attribute', () => {
-    setupMocks();
-    render(<RitualesPage />, { wrapper: Wrapper });
+  it('ArrowDown / ArrowUp cycle, Home / End jump', async () => {
+    renderPage();
+    const menu = openMenu('Masaje Thai');
+    const items = within(menu).getAllByRole('menuitem');
+    await waitFor(() => {
+      expect(items[0]).toHaveFocus();
+    });
 
-    const options = screen.getAllByRole('option');
-    options.forEach((option) => {
-      expect(option).toHaveAttribute('aria-selected');
+    fireEvent.keyDown(menu, { key: 'ArrowDown' });
+    expect(items[1]).toHaveFocus();
+    fireEvent.keyDown(menu, { key: 'ArrowDown' });
+    fireEvent.keyDown(menu, { key: 'ArrowDown' }); // wraps
+    expect(items[0]).toHaveFocus();
+    fireEvent.keyDown(menu, { key: 'ArrowUp' }); // wraps backwards
+    expect(items[2]).toHaveFocus();
+    fireEvent.keyDown(menu, { key: 'Home' });
+    expect(items[0]).toHaveFocus();
+    fireEvent.keyDown(menu, { key: 'End' });
+    expect(items[2]).toHaveFocus();
+  });
+
+  it('ArrowDown on the trigger opens the menu', () => {
+    renderPage();
+    const trigger = screen.getByRole('button', { name: 'More actions for Masaje Thai' });
+    fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+  });
+
+  it('Escape closes the menu and returns focus to the trigger', () => {
+    renderPage();
+    const menu = openMenu('Masaje Thai');
+    fireEvent.keyDown(menu, { key: 'Escape' });
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'More actions for Masaje Thai' })).toHaveFocus();
+  });
+
+  it('Tab closes the menu and returns focus to the trigger', () => {
+    renderPage();
+    const menu = openMenu('Masaje Thai');
+    fireEvent.keyDown(menu, { key: 'Tab' });
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'More actions for Masaje Thai' })).toHaveFocus();
+  });
+
+  it('a pointer down outside closes the menu', () => {
+    renderPage();
+    openMenu('Masaje Thai');
+    fireEvent.pointerDown(document.body);
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+  });
+
+  it('«Edit» from the menu opens the edit modal', () => {
+    renderPage();
+    const menu = openMenu('Masaje Thai');
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Edit' }));
+    expect(screen.getByRole('dialog', { name: 'servicio-modal edit' })).toBeInTheDocument();
+  });
+
+  it('«Delete» opens the archive dialog for that service (no mutation yet)', () => {
+    renderPage();
+    const menu = openMenu('Masaje Thai');
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Delete' }));
+
+    const dialog = screen.getByRole('dialog', { name: 'Delete service' });
+    expect(within(dialog).getByText(/remove “Masaje Thai” from the menu/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/You can restore it from “Archived”/)).toBeInTheDocument();
+    expect(mockArchivar).not.toHaveBeenCalled();
+  });
+
+  it('confirming the archive dialog archives the service', async () => {
+    renderPage();
+    fireEvent.click(within(openMenu('Masaje Thai')).getByRole('menuitem', { name: 'Delete' }));
+    const dialog = screen.getByRole('dialog', { name: 'Delete service' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete service' }));
+    await waitFor(() => {
+      expect(mockArchivar).toHaveBeenCalledWith(1);
     });
   });
 
-  it('search input has aria-label', () => {
-    setupMocks();
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    const input = screen.getByRole('searchbox');
-    expect(input).toHaveAttribute('aria-label');
+  it('«Deactivate» calls the mutation and toasts success', async () => {
+    renderPage();
+    fireEvent.click(within(openMenu('Masaje Thai')).getByRole('menuitem', { name: 'Deactivate' }));
+    await waitFor(() => {
+      expect(mockToastSuccess).toHaveBeenCalledWith('“Masaje Thai” deactivated');
+    });
+    expect(mockDesactivar).toHaveBeenCalledWith(1);
   });
 
-  it('search input has aria-describedby pointing to live region', () => {
-    setupMocks();
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    const input = screen.getByLabelText(/search massages/i);
-    const describedById = input.getAttribute('aria-describedby');
-    expect(describedById).toBe('rituales-search-status');
-    expect(document.getElementById(describedById!)).toBeInTheDocument();
+  it('«Activate» on an inactive service calls activar', async () => {
+    renderPage();
+    fireEvent.click(tab(/^Inactive/));
+    fireEvent.click(within(openMenu('Ritual Lotus')).getByRole('menuitem', { name: 'Activate' }));
+    await waitFor(() => {
+      expect(mockToastSuccess).toHaveBeenCalledWith('“Ritual Lotus” activated');
+    });
+    expect(mockActivar).toHaveBeenCalledWith(3);
   });
 
-  it('N/A KPI cell has accessible aria-label describing its meaning', () => {
-    setupMocks();
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    const ndEl = screen.getByText('N/A');
-    expect(ndEl.getAttribute('aria-label')).toMatch(/available in next version/i);
-  });
-});
-
-// ── Filter interaction — category + tab combined ───────────────────────────────
-
-describe('RitualesPage — combined filter interactions', () => {
-  it('combining category filter with "All" tab shows correct filtered cards', () => {
-    setupMocks();
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    // Switch to "All" tab first
-    fireEvent.click(screen.getByRole('tab', { name: /^all/i }));
-    // Then filter by category 1
-    fireEvent.click(screen.getByRole('option', { name: /masajes tradicionales/i }));
-
-    // tipoServicioId=1 has Masaje Thai only
-    expect(screen.getByText('Masaje Thai')).toBeInTheDocument();
-    expect(screen.queryByText('Aceites de Jazmín')).not.toBeInTheDocument();
+  it('«Restore» on an archived service calls activar with the restored toast', async () => {
+    renderPage();
+    fireEvent.click(tab(/^Archived/));
+    fireEvent.click(within(openMenu('Masaje de Pies')).getByRole('menuitem', { name: 'Restore' }));
+    await waitFor(() => {
+      expect(mockToastSuccess).toHaveBeenCalledWith('“Masaje de Pies” restored to the catalogue');
+    });
+    expect(mockActivar).toHaveBeenCalledWith(4);
   });
 
-  it('switching from Inactive back to Active shows real data again', () => {
-    setupMocks();
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    // Go to Inactive (coming-soon)
-    fireEvent.click(screen.getByRole('tab', { name: /^inactive/i }));
-    expect(screen.getByText(/this view will be available soon/i)).toBeInTheDocument();
-
-    // Return to Active
-    fireEvent.click(screen.getByRole('tab', { name: /^active/i }));
-
-    expect(screen.queryByText(/this view will be available soon/i)).not.toBeInTheDocument();
-    expect(screen.getByText('Masaje Thai')).toBeInTheDocument();
+  it('a failed estado change shows an error toast with the reason', async () => {
+    mockDesactivar.mockRejectedValue(new Error('RLS denied'));
+    renderPage();
+    fireEvent.click(within(openMenu('Masaje Thai')).getByRole('menuitem', { name: 'Deactivate' }));
+    await waitFor(() => {
+      expect(mockToastError).toHaveBeenCalledWith('Could not change the massage status', {
+        description: 'RLS denied',
+      });
+    });
   });
 });
 
-// ── Page header content ───────────────────────────────────────────────────────
+// ── Complementos ──────────────────────────────────────────────────────────────
 
-describe('RitualesPage — page header', () => {
-  it('renders the eyebrow text', () => {
-    setupMocks();
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    expect(screen.getByText(/service catalogue/i)).toBeInTheDocument();
+describe('RitualesPage — complementos', () => {
+  it('bono services render in their own section, not in the main one', () => {
+    renderPage();
+    expect(shownNames(complementos())).toEqual(['Bono Thai x5']);
+    expect(shownNames()).not.toContain('Bono Thai x5');
   });
 
-  it('renders the page title', () => {
-    setupMocks();
-    render(<RitualesPage />, { wrapper: Wrapper });
-
-    expect(screen.getByText(/massages &/i)).toBeInTheDocument();
+  it('complementos obey the filters (empty message when none match)', () => {
+    renderPage();
+    fireEvent.change(screen.getByLabelText('Filter by centre'), { target: { value: '20' } });
+    expect(
+      within(complementos()).getByText('No add-on matches the current filters.'),
+    ).toBeInTheDocument();
   });
 
-  it('renders the title accent', () => {
-    setupMocks();
-    render(<RitualesPage />, { wrapper: Wrapper });
+  it('offers a «Create new massage» tile that opens the create modal', () => {
+    renderPage();
+    fireEvent.click(within(complementos()).getByRole('button', { name: /Create new massage/ }));
+    expect(screen.getByRole('dialog', { name: 'servicio-modal create' })).toBeInTheDocument();
+  });
+});
 
-    expect(screen.getByText(/services\./i)).toBeInTheDocument();
+// ── Roles ─────────────────────────────────────────────────────────────────────
+
+describe('RitualesPage — read-only role', () => {
+  it('a non-superadmin sees no create button, no edit and no actions menu', () => {
+    roles = ['recepcionista'];
+    renderPage();
+    expect(screen.queryByRole('button', { name: 'New massage' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit Masaje Thai' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'More actions for Masaje Thai' }),
+    ).not.toBeInTheDocument();
+  });
+});
+
+// ── States ────────────────────────────────────────────────────────────────────
+
+describe('RitualesPage — states', () => {
+  it('loading: skeleton status, no cards, no complementos', () => {
+    catalogo = { ...catalogo, servicios: [], isLoading: true };
+    renderPage();
+    expect(screen.getByRole('status', { name: 'Loading massages…' })).toBeInTheDocument();
+    expect(screen.queryAllByRole('article')).toHaveLength(0);
+    expect(screen.queryByRole('region', { name: 'Add-ons & extras.' })).not.toBeInTheDocument();
+  });
+
+  it('error: alert with «Retry» that refetches', () => {
+    catalogo = { ...catalogo, servicios: [], isError: true };
+    renderPage();
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('Could not load the catalogue');
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+    expect(mockRefetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('empty catalogue: absolute empty state with a create action', () => {
+    catalogo = { ...catalogo, servicios: [] };
+    renderPage();
+    expect(screen.getByText('No massages yet')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'New massage' })).toHaveLength(2);
+    expect(screen.queryByRole('region', { name: 'Add-ons & extras.' })).not.toBeInTheDocument();
+  });
+
+  it('empty catalogue for a read-only role: no create action', () => {
+    roles = ['masajista'];
+    catalogo = { ...catalogo, servicios: [] };
+    renderPage();
+    expect(screen.getByText('No massages yet')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'New massage' })).not.toBeInTheDocument();
   });
 });

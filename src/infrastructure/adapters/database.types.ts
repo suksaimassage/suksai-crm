@@ -303,6 +303,9 @@ export interface IHorariosTrabajoRow {
   readonly hora_inicio: string;
   readonly hora_fin: string;
   readonly activo: boolean; // soft-delete flag — false = deactivated (no DELETE policy)
+  readonly etiqueta: string | null; // ≤60 chars (CHECK check_horario_etiqueta_len)
+  readonly color: string | null; // 'primary'|'secondary'|'success'|'warning'|'error' (CHECK check_horario_color)
+  readonly notas: string | null;
   readonly created_at: string;
   readonly updated_at: string;
 }
@@ -316,6 +319,9 @@ export interface IHorariosTrabajoInsert {
   hora_fin: string;
   centro_id: number; // NOT NULL — obligatorio
   activo?: boolean; // default true en DB
+  etiqueta?: string | null;
+  color?: string | null;
+  notas?: string | null;
 }
 
 export interface IHorariosTrabajoUpdate {
@@ -327,6 +333,9 @@ export interface IHorariosTrabajoUpdate {
   hora_fin?: string;
   centro_id?: number;
   activo?: boolean;
+  etiqueta?: string | null;
+  color?: string | null;
+  notas?: string | null;
 }
 
 // ── suksai.clientes ───────────────────────────────────────────────────────────

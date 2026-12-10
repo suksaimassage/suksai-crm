@@ -5,7 +5,7 @@
  *   - loads the authoritative cita via useCitaById (loading / loaded / not-found
  *     / error states),
  *   - lifecycle actions gated by permission (canManage → HIDDEN entirely for a
- *     masajista) and by estado legality (Confirmar only when pendiente),
+ *     masajista) and by estado legality («Confirmar cita» only when pendiente),
  *   - action callbacks fire with the cita id.
  *
  * Mock strategy: useCitaById is mocked so each data state is driven directly.
@@ -129,7 +129,7 @@ describe('AgendaCitaDetailPopover — data states', () => {
     // only stable hook.
     render(<AgendaCitaDetailPopover {...baseProps()} />, { wrapper: Wrapper });
     expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
-    expect(screen.queryByRole('button', { name: 'Confirmar' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Confirmar cita' })).not.toBeInTheDocument();
   });
 
   it('error: shows the error title and a retry affordance', () => {
@@ -210,7 +210,7 @@ describe('AgendaCitaDetailPopover — permission gating', () => {
     // Read-only: client + estado present…
     expect(screen.getByText('Lucía Reyes')).toBeInTheDocument();
     // …but none of the management controls.
-    expect(screen.queryByRole('button', { name: 'Confirmar' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Confirmar cita' })).not.toBeInTheDocument();
     expect(screen.queryByText('Cambiar estado')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Editar' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Cancelar cita' })).not.toBeInTheDocument();
@@ -233,13 +233,13 @@ describe('AgendaCitaDetailPopover — Confirmar visibility', () => {
   it('shows Confirmar only when estado is pendiente', () => {
     loaded('pendiente');
     render(<AgendaCitaDetailPopover {...baseProps()} />, { wrapper: Wrapper });
-    expect(screen.getByRole('button', { name: 'Confirmar' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Confirmar cita' })).toBeInTheDocument();
   });
 
   it('hides Confirmar when estado is not pendiente', () => {
     loaded('confirmada');
     render(<AgendaCitaDetailPopover {...baseProps()} />, { wrapper: Wrapper });
-    expect(screen.queryByRole('button', { name: 'Confirmar' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Confirmar cita' })).not.toBeInTheDocument();
   });
 });
 
@@ -250,7 +250,7 @@ describe('AgendaCitaDetailPopover — action callbacks', () => {
     loaded('pendiente');
     const onConfirm = vi.fn();
     render(<AgendaCitaDetailPopover {...baseProps({ onConfirm })} />, { wrapper: Wrapper });
-    fireEvent.click(screen.getByRole('button', { name: 'Confirmar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar cita' }));
     expect(onConfirm).toHaveBeenCalledWith(7);
   });
 
@@ -275,8 +275,49 @@ describe('AgendaCitaDetailPopover — action callbacks', () => {
     render(<AgendaCitaDetailPopover {...baseProps({ actionPending: true })} />, {
       wrapper: Wrapper,
     });
+    expect(screen.getByRole('button', { name: 'Confirmar cita' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Editar' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Cancelar cita' })).toBeDisabled();
+  });
+
+  it('the ✕ close button ("Cerrar detalle") requests close via onOpenChange(false)', () => {
+    loaded('confirmada');
+    const onOpenChange = vi.fn();
+    render(<AgendaCitaDetailPopover {...baseProps({ onOpenChange })} />, { wrapper: Wrapper });
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar detalle' }));
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it('the loading skeleton also exposes the close button', () => {
+    mockUseCitaById.mockReturnValue({ cita: null, isLoading: true, isError: false });
+    const onOpenChange = vi.fn();
+    render(<AgendaCitaDetailPopover {...baseProps({ onOpenChange })} />, { wrapper: Wrapper });
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar detalle' }));
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it('shows the therapist row only when a therapist name is supplied', () => {
+    loaded('confirmada');
+    const { unmount } = render(
+      <AgendaCitaDetailPopover {...baseProps({ therapistName: 'Naree Siri' })} />,
+      { wrapper: Wrapper },
+    );
+    expect(screen.getByText('Naree Siri')).toBeInTheDocument();
+    unmount();
+    render(<AgendaCitaDetailPopover {...baseProps()} />, { wrapper: Wrapper });
+    expect(screen.queryByText('Naree Siri')).not.toBeInTheDocument();
+  });
+
+  it('renders the notes block when the cita has notes', () => {
+    loaded('confirmada');
+    render(
+      <AgendaCitaDetailPopover
+        {...baseProps({ appointment: makeAppt({ notes: 'Alergia a nueces' }) })}
+      />,
+      { wrapper: Wrapper },
+    );
+    expect(screen.getByText('Notas')).toBeInTheDocument();
+    expect(screen.getByText('Alergia a nueces')).toBeInTheDocument();
   });
 });
 
@@ -299,7 +340,7 @@ describe('AgendaCitaDetailPopover — estado source', () => {
       },
     );
     // Confirmar (pendiente-only) must NOT show, because the loaded estado is confirmada.
-    expect(screen.queryByRole('button', { name: 'Confirmar' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Confirmar cita' })).not.toBeInTheDocument();
     // estado renders as a single differential Tag label
     expect(screen.getAllByText('Confirmada').length).toBeGreaterThan(0);
   });

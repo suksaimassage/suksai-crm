@@ -1,7 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
 import { SupabaseAgendaAdapter } from '@infra/adapters/SupabaseAgendaAdapter';
+import { SupabaseHorarioAdapter } from '@infra/adapters/SupabaseHorarioAdapter';
 import { AgendaEnrichmentService } from '@domain/services/AgendaEnrichmentService';
 import type { TUserId } from '@domain/types';
+import type { IHorarioTrabajo } from '@domain/models';
 import type {
   IAgendaAppointment,
   IAgendaDayNotes,
@@ -10,6 +12,7 @@ import type {
 } from '@domain/models/agenda.models';
 
 const adapter = new SupabaseAgendaAdapter();
+const horarioAdapter = new SupabaseHorarioAdapter();
 
 export interface IUseTherapistAgendaDataResult {
   readonly appointments: readonly IAgendaAppointment[];
@@ -19,6 +22,14 @@ export interface IUseTherapistAgendaDataResult {
   readonly sala: string;
   /** Today's real cita count for the shown therapist — drives the therapist role-toggle badge. */
   readonly therapistCount: number;
+  /**
+   * The therapist's own active horarios_trabajo (both tipos). Drives «Tu horario»
+   * (turno / descanso), the «Fin de turno» row and the week «Libranza» rows.
+   * Empty while loading or when the read fails.
+   */
+  readonly horarios: readonly IHorarioTrabajo[];
+  /** True once the horarios query resolved — distinguishes «no schedule» from «unknown». */
+  readonly horariosLoaded: boolean;
   readonly isLoading: boolean;
   readonly isError: boolean;
 }
@@ -60,6 +71,20 @@ export const useTherapistAgendaData = (
     staleTime: 60_000,
   });
 
+  // Same read (and same cache entry) as the Dashboard's masajista scope
+  // (`useDashboardData` → `findByUsuario`): no new SQL, RLS lets a masajista read
+  // their own horarios. Kept out of isLoading/isError: the agenda renders without
+  // it and only the schedule-derived bits fall back to «—».
+  const horariosQuery = useQuery({
+    queryKey: ['dashboard', 'horarios', 'terapeuta', userId] as const,
+    queryFn: async (): Promise<readonly IHorarioTrabajo[]> => {
+      if (userId === null) return [];
+      return horarioAdapter.findByUsuario(userId);
+    },
+    enabled: userId !== null,
+    staleTime: 300_000,
+  });
+
   return {
     appointments: data?.appointments ?? [],
     stats: data?.stats ?? EMPTY_STATS,
@@ -67,6 +92,8 @@ export const useTherapistAgendaData = (
     reviews: [],
     sala: data?.sala ?? '—',
     therapistCount: data?.therapistCount ?? 0,
+    horarios: horariosQuery.data ?? [],
+    horariosLoaded: horariosQuery.isSuccess,
     isLoading,
     isError,
   };

@@ -13,7 +13,7 @@
   "tagline": "Centro de gestión de bienestar",
   "field": {
     "email": {
-      "label": "Correo electronico",
+      "label": "Correo electrónico",
       "placeholder": "tu@correo.es",
       "required": "El email es obligatorio",
       "invalid": "Email inválido"

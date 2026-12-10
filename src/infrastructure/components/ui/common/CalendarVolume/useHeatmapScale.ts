@@ -7,7 +7,7 @@ interface IRGB {
 }
 
 const TEXT_HIGH = 'oklch(0.97 0.01 67)'; // theme.color.text.inverse
-const TEXT_LOW = 'oklch(0.11 0.03 204)'; // theme.color.text.primary
+const TEXT_LOW = 'oklch(0.11 0.018 67)'; // theme.color.text.primary
 
 /** 5-stop teal gradient: near-white → deep ocean teal */
 const STOPS: readonly { at: number; color: IRGB }[] = [

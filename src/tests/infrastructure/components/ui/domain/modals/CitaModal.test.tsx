@@ -570,9 +570,11 @@ describe('CitaModal — inline presentation', () => {
     render(<CitaModal {...baseProps({ presentation: 'inline' })} />, { wrapper: Wrapper });
     // No generic Modal wrapper → no dialog role / backdrop.
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    // Title is an <h3> section heading, not the Modal.Header.
-    const heading = screen.getByRole('heading', { level: 3, name: 'Nueva cita' });
+    // The section heading is the <h3> "Datos de la cita" (the "Nueva cita" title is
+    // the host overlay's <h2>), never the Modal.Header.
+    const heading = screen.getByRole('heading', { level: 3, name: 'Datos de la cita' });
     expect(heading).toHaveAttribute('id', 'cita-inline-title');
+    expect(screen.queryByRole('heading', { name: 'Nueva cita' })).not.toBeInTheDocument();
     // The form itself and the action buttons are still present.
     expect(document.getElementById('cita-form')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Crear cita' })).toBeInTheDocument();
@@ -883,5 +885,193 @@ describe('CitaModal — accessibility', () => {
     const region = screen.getByText('Selecciona servicio y hora');
     expect(region).toHaveAttribute('aria-live', 'polite');
     expect(region).toHaveAttribute('aria-labelledby', 'cita-fin-label');
+  });
+});
+
+// ── Hora de inicio: slot-chip listbox (redesign Fase 2) ──────────────────────────
+// The start time is a single-select listbox of chips (selection follows focus):
+// ←/→/↑/↓ move, Inicio/Fin jump, Enter/Espacio select the focused chip. A
+// "N huecos libres" counter describes the list and "Termina …" sits under it.
+// Like the caption suite above, the field is enabled via prefill.fecha + the real
+// Servicio Select (90-min Aromaterapia).
+
+const THREE_SLOTS = ['10:00', '11:00', '12:00'].map((hhmm) => ({
+  start: new Date(`2026-05-18T${hhmm}:00`),
+  end: new Date(`2026-05-18T${hhmm}:00`),
+  salaId: null,
+}));
+
+async function renderWithSlots(onDirty = vi.fn()): Promise<void> {
+  mockUseTherapistAvailability.mockReturnValue({
+    slots: THREE_SLOTS,
+    isLoading: false,
+    isError: false,
+    hadSchedule: true,
+  });
+  render(<CitaModal {...baseProps({ prefill: { fecha: '2026-05-18' }, onDirty })} />, {
+    wrapper: Wrapper,
+  });
+  fireEvent.click(screen.getByLabelText(/^Servicio/));
+  fireEvent.click(await screen.findByRole('option', { name: /Aromaterapia/ }));
+  await screen.findByRole('listbox', { name: /Hora de inicio/ });
+  // Flush the async price preview inside this test's act() boundary.
+  await waitFor(() => {
+    expect(screen.getByText('65,00 €')).toBeInTheDocument();
+  });
+}
+
+const chip = (name: string): HTMLElement => screen.getByRole('option', { name });
+
+describe('CitaModal — slot chips (Hora de inicio listbox)', () => {
+  it('renders one option per free slot, none selected, with the "N huecos libres" counter', async () => {
+    await renderWithSlots();
+    const listbox = screen.getByRole('listbox', { name: /Hora de inicio/ });
+    expect(listbox).toHaveAttribute('aria-describedby', 'cita-hora-count');
+    expect(screen.getByText('3 huecos libres')).toHaveAttribute('id', 'cita-hora-count');
+    expect(['10:00', '11:00', '12:00'].map((n) => chip(n).getAttribute('aria-selected'))).toEqual([
+      'false',
+      'false',
+      'false',
+    ]);
+  });
+
+  it('roving tabindex: with no selection only the first chip is a tab stop', async () => {
+    await renderWithSlots();
+    expect(chip('10:00')).toHaveAttribute('tabindex', '0');
+    expect(chip('11:00')).toHaveAttribute('tabindex', '-1');
+    expect(chip('12:00')).toHaveAttribute('tabindex', '-1');
+  });
+
+  it('clicking a chip selects it, moves the tab stop and shows "Termina …"', async () => {
+    const onDirty = vi.fn();
+    await renderWithSlots(onDirty);
+    onDirty.mockClear();
+    fireEvent.click(chip('11:00'));
+    expect(chip('11:00')).toHaveAttribute('aria-selected', 'true');
+    expect(chip('11:00')).toHaveAttribute('tabindex', '0');
+    expect(chip('10:00')).toHaveAttribute('tabindex', '-1');
+    // 11:00 + 90 min (Aromaterapia).
+    expect(screen.getByText('Termina 12:30 · 90 min')).toBeInTheDocument();
+    expect(onDirty).toHaveBeenCalled();
+  });
+
+  it('ArrowRight / ArrowDown move focus AND selection to the next chip', async () => {
+    await renderWithSlots();
+    fireEvent.keyDown(chip('10:00'), { key: 'ArrowRight' });
+    expect(chip('11:00')).toHaveFocus();
+    expect(chip('11:00')).toHaveAttribute('aria-selected', 'true');
+    fireEvent.keyDown(chip('11:00'), { key: 'ArrowDown' });
+    expect(chip('12:00')).toHaveFocus();
+    expect(chip('12:00')).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('ArrowLeft / ArrowUp move back; at the first chip the selection is clamped', async () => {
+    await renderWithSlots();
+    fireEvent.click(chip('12:00'));
+    fireEvent.keyDown(chip('12:00'), { key: 'ArrowLeft' });
+    expect(chip('11:00')).toHaveFocus();
+    expect(chip('11:00')).toHaveAttribute('aria-selected', 'true');
+    fireEvent.keyDown(chip('11:00'), { key: 'ArrowUp' });
+    fireEvent.keyDown(chip('10:00'), { key: 'ArrowUp' });
+    expect(chip('10:00')).toHaveFocus();
+    expect(chip('10:00')).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('End jumps to the last chip and Home back to the first', async () => {
+    await renderWithSlots();
+    fireEvent.keyDown(chip('10:00'), { key: 'End' });
+    expect(chip('12:00')).toHaveFocus();
+    expect(chip('12:00')).toHaveAttribute('aria-selected', 'true');
+    fireEvent.keyDown(chip('12:00'), { key: 'Home' });
+    expect(chip('10:00')).toHaveFocus();
+    expect(chip('10:00')).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('Enter and Space select the focused chip', async () => {
+    await renderWithSlots();
+    fireEvent.keyDown(chip('11:00'), { key: 'Enter' });
+    expect(chip('11:00')).toHaveAttribute('aria-selected', 'true');
+    fireEvent.keyDown(chip('12:00'), { key: ' ' });
+    expect(chip('12:00')).toHaveAttribute('aria-selected', 'true');
+    expect(chip('11:00')).toHaveAttribute('aria-selected', 'false');
+  });
+
+  it('an unrelated key does not change the selection', async () => {
+    await renderWithSlots();
+    fireEvent.keyDown(chip('10:00'), { key: 'a' });
+    expect(chip('10:00')).toHaveAttribute('aria-selected', 'false');
+  });
+
+  it('a selected free hour shows the availability check "Hora disponible" (no therapist/sala)', async () => {
+    await renderWithSlots();
+    fireEvent.click(chip('10:00'));
+    expect(screen.getByRole('status')).toHaveTextContent('Hora disponible');
+  });
+
+  it('with no slots the placeholder trigger is shown instead of the listbox', async () => {
+    // happyHooks(): availability resolves with zero slots.
+    render(<CitaModal {...baseProps({ prefill: { fecha: '2026-05-18' } })} />, {
+      wrapper: Wrapper,
+    });
+    fireEvent.click(screen.getByLabelText(/^Servicio/));
+    fireEvent.click(await screen.findByRole('option', { name: /Aromaterapia/ }));
+    await waitFor(() => {
+      expect(screen.getByText('65,00 €')).toBeInTheDocument();
+    });
+    expect(screen.queryByRole('listbox', { name: /Hora de inicio/ })).not.toBeInTheDocument();
+    expect(screen.getByText('Sin huecos disponibles')).toBeInTheDocument();
+    expect(screen.getByText('0 huecos libres')).toBeInTheDocument();
+  });
+});
+
+// ── Price box availability check (edit mode: the cita's own hour) ───────────────
+
+describe('CitaModal — price box availability check', () => {
+  const EDIT_CITA: ICita = {
+    id: 7,
+    clienteId: 1,
+    usuarioId: 3,
+    centroId: 1,
+    salaId: 2,
+    servicioId: 5,
+    fechaHoraInicio: new Date('2026-05-18T14:00:00'),
+    fechaHoraFin: new Date('2026-05-18T15:30:00'),
+    estado: 'pendiente',
+    precioFinal: 6500,
+    notas: null,
+    createdAt: new Date('2026-05-01'),
+    updatedAt: new Date('2026-05-01'),
+  };
+  const slotAt = (hhmm: string) => ({
+    start: new Date(`2026-05-18T${hhmm}:00`),
+    end: new Date(`2026-05-18T${hhmm}:00`),
+    salaId: 2,
+  });
+
+  it('therapist + sala picked and the hour is still free → "<terapeuta> y la sala están libres"', async () => {
+    mockUseCitaById.mockReturnValue({ cita: EDIT_CITA, isLoading: false, isError: false });
+    mockUseTherapistAvailability.mockReturnValue({
+      slots: [slotAt('13:00'), slotAt('14:00')],
+      isLoading: false,
+      isError: false,
+      hadSchedule: true,
+    });
+    render(<CitaModal {...baseProps({ mode: 'edit', citaId: 7 })} />, { wrapper: Wrapper });
+    expect(await screen.findByText('Naree y la sala están libres')).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: '14:00' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('the saved hour is no longer among the free slots → the unavailable warning', async () => {
+    mockUseCitaById.mockReturnValue({ cita: EDIT_CITA, isLoading: false, isError: false });
+    mockUseTherapistAvailability.mockReturnValue({
+      slots: [slotAt('10:00')],
+      isLoading: false,
+      isError: false,
+      hadSchedule: true,
+    });
+    render(<CitaModal {...baseProps({ mode: 'edit', citaId: 7 })} />, { wrapper: Wrapper });
+    expect(
+      await screen.findByText('Esa hora ya no figura entre los huecos libres'),
+    ).toBeInTheDocument();
   });
 });

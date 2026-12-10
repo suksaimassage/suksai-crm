@@ -13,10 +13,11 @@
  *     run faithfully.
  *   - Date is not mocked globally; the now-line depends on activeDate === today,
  *     which is supplied via props.
+ *   - Geometry: AGENDA_GRID_SLOT_PX = 32 px per 30-min slot (64 px per hour).
  */
 
-import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import { ThemeProvider as StyledThemeProvider } from 'styled-components';
 import { I18nextProvider, initReactI18next } from 'react-i18next';
 import i18n from 'i18next';
@@ -25,7 +26,8 @@ import type { ReactNode } from 'react';
 import { lightTheme } from '@infra/styles/themes/light.theme';
 import esAgenda from '@infra/i18n/locales/es/agenda.json';
 import type { IAgendaTherapist, IAgendaAppointment } from '@domain/models/agenda.models';
-import type { TCitaId } from '@domain/types';
+import type { TCitaId, TUserId } from '@domain/types';
+import type { IWorkingWindow } from '@domain/index';
 
 // ── Stub the detail popover ────────────────────────────────────────────────────
 vi.mock('@infra/pages/AgendaPage/components/admin/AgendaCitaDetailPopover', () => ({
@@ -126,6 +128,12 @@ const TWO_APPOINTMENTS: IAgendaAppointment[] = [
 
 const NON_TODAY = '2020-01-01';
 
+/**
+ * Every Day-grid column also renders a "+ Añadir cita · HH:MM" button (the
+ * create affordance, see AgendaAddSlot). Event queries exclude it by name.
+ */
+const EVENT = { name: /^(?!Añadir cita)/ } as const;
+
 function baseProps(overrides: Partial<React.ComponentProps<typeof AgendaCalendarGrid>> = {}) {
   return {
     therapists: TWO_THERAPISTS,
@@ -196,14 +204,14 @@ describe('AgendaCalendarGrid — appointment events', () => {
 
   it('renders no event buttons when appointments is empty', () => {
     render(<AgendaCalendarGrid {...baseProps()} />, { wrapper: Wrapper });
-    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', EVENT)).not.toBeInTheDocument();
   });
 
   it('each event is keyboard-focusable (tabIndex 0)', () => {
     render(<AgendaCalendarGrid {...baseProps({ appointments: TWO_APPOINTMENTS })} />, {
       wrapper: Wrapper,
     });
-    const buttons = screen.getAllByRole('button');
+    const buttons = screen.getAllByRole('button', EVENT);
     expect(buttons).toHaveLength(2);
     buttons.forEach((btn) => {
       expect(btn).toHaveAttribute('tabindex', '0');
@@ -217,7 +225,7 @@ describe('AgendaCalendarGrid — appointment events', () => {
       />,
       { wrapper: Wrapper },
     );
-    const btn = screen.getByRole('button');
+    const btn = screen.getByRole('button', EVENT);
     expect(btn).toHaveAttribute('aria-haspopup', 'dialog');
     expect(btn).toHaveAttribute('aria-expanded', 'false');
   });
@@ -228,7 +236,7 @@ describe('AgendaCalendarGrid — appointment events', () => {
     expect(screen.queryByText('Cliente Orphan')).not.toBeInTheDocument();
   });
 
-  it('shows service text only when the event is tall enough (≥60px)', () => {
+  it('shows service text only when the event is tall enough (≥40px)', () => {
     const short = makeAppt({ id: 1, durationMin: 15, startTime: '09:00', endTime: '09:15' });
     render(
       <AgendaCalendarGrid
@@ -238,17 +246,19 @@ describe('AgendaCalendarGrid — appointment events', () => {
         wrapper: Wrapper,
       },
     );
-    // 15 min → 30px height < 60 → service text not rendered
+    // 15 min → 16px height (< 40) → compact one-line body, no service text
     expect(screen.queryByText('Masaje Test')).not.toBeInTheDocument();
   });
 
-  it('shows the cita centro name on a tall enough card (≥100px)', () => {
-    // 60 min → 120px height ≥ 100 → the centro line renders from appt.centroName.
+  it('shows the cita centro name on a tall enough card (≥112px)', () => {
+    // 120 min → 128px height (32px per 30 min) ≥ 112 → the centro line renders.
     render(
       <AgendaCalendarGrid
         {...baseProps({
           therapists: [TWO_THERAPISTS[0]],
-          appointments: [makeAppt({ id: 1, centroName: 'Centro Madrid' })],
+          appointments: [
+            makeAppt({ id: 1, endTime: '12:00', durationMin: 120, centroName: 'Centro Madrid' }),
+          ],
         })}
       />,
       { wrapper: Wrapper },
@@ -256,7 +266,7 @@ describe('AgendaCalendarGrid — appointment events', () => {
     expect(screen.getByText('Centro Madrid')).toBeInTheDocument();
   });
 
-  it('hides the centro line on a short card (<100px)', () => {
+  it('hides the centro line on a short card (<112px)', () => {
     const short = makeAppt({
       id: 1,
       durationMin: 30,
@@ -270,7 +280,7 @@ describe('AgendaCalendarGrid — appointment events', () => {
       />,
       { wrapper: Wrapper },
     );
-    // 30 min → 60px height < 100 → centro text not rendered
+    // 30 min → 32px height < 112 → centro text not rendered
     expect(screen.queryByText('Centro Madrid')).not.toBeInTheDocument();
   });
 });
@@ -284,7 +294,7 @@ describe('AgendaCalendarGrid — event activation', () => {
       <AgendaCalendarGrid {...baseProps({ appointments: [makeAppt({ id: 1001 })], onActivate })} />,
       { wrapper: Wrapper },
     );
-    fireEvent.click(screen.getByRole('button'));
+    fireEvent.click(screen.getByRole('button', EVENT));
     expect(onActivate).toHaveBeenCalledWith(1001);
   });
 
@@ -294,7 +304,7 @@ describe('AgendaCalendarGrid — event activation', () => {
       <AgendaCalendarGrid {...baseProps({ appointments: [makeAppt({ id: 1001 })], onActivate })} />,
       { wrapper: Wrapper },
     );
-    fireEvent.keyDown(screen.getByRole('button'), { key: 'Enter' });
+    fireEvent.keyDown(screen.getByRole('button', EVENT), { key: 'Enter' });
     expect(onActivate).toHaveBeenCalledWith(1001);
   });
 
@@ -304,7 +314,7 @@ describe('AgendaCalendarGrid — event activation', () => {
       <AgendaCalendarGrid {...baseProps({ appointments: [makeAppt({ id: 1001 })], onActivate })} />,
       { wrapper: Wrapper },
     );
-    fireEvent.keyDown(screen.getByRole('button'), { key: ' ' });
+    fireEvent.keyDown(screen.getByRole('button', EVENT), { key: ' ' });
     expect(onActivate).toHaveBeenCalledWith(1001);
   });
 
@@ -314,7 +324,7 @@ describe('AgendaCalendarGrid — event activation', () => {
       <AgendaCalendarGrid {...baseProps({ appointments: [makeAppt({ id: 1001 })], onActivate })} />,
       { wrapper: Wrapper },
     );
-    fireEvent.keyDown(screen.getByRole('button'), { key: 'a' });
+    fireEvent.keyDown(screen.getByRole('button', EVENT), { key: 'a' });
     expect(onActivate).not.toHaveBeenCalled();
   });
 });
@@ -338,7 +348,7 @@ describe('AgendaCalendarGrid — non-bookable block', () => {
         wrapper: Wrapper,
       },
     );
-    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', EVENT)).not.toBeInTheDocument();
     expect(screen.getByRole('note', { name: /Bloqueo: Pausa · Té/i })).toBeInTheDocument();
   });
 
@@ -412,7 +422,7 @@ describe('AgendaCalendarGrid — selection', () => {
       { wrapper: Wrapper },
     );
     expect(screen.getByTestId('detail-popover')).toHaveAttribute('data-cita', '1001');
-    expect(screen.getByRole('button')).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('button', EVENT)).toHaveAttribute('aria-expanded', 'true');
   });
 
   it('does not render the detail popover when nothing is selected', () => {
@@ -567,7 +577,7 @@ describe('AgendaCalendarGrid — break block is not draggable (lock cue)', () =>
       />,
       { wrapper: Wrapper },
     );
-    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', EVENT)).not.toBeInTheDocument();
     // A pointer gesture on the decorative block must not start a reschedule.
     fireEvent.pointerDown(screen.getByRole('note'), { button: 0, clientX: 10, clientY: 10 });
     fireEvent.pointerUp(document, { clientX: 10, clientY: 200 });
@@ -660,8 +670,8 @@ describe('AgendaCalendarGrid — non-terminal cita is draggable only when permit
 // ── Double-click empty cell → create modal ─────────────────────────────────────
 // jsdom's default getBoundingClientRect returns an all-zero rect (top=0), so a
 // doubleClick's clientY IS the offset fed into topOffsetToTime(offset,
-// dayStart=10, slotHeight=60, snap=30, dayEnd=21, duration=0). clientY=120 → 60
-// min from 10:00 → snapped "11:00" — deterministic, no rect mocking needed.
+// dayStart=10, slotHeight=AGENDA_GRID_SLOT_PX=32, snap=30, dayEnd=21, duration=0).
+// clientY=64 → 60 min from 10:00 → snapped "11:00" — deterministic, no rect mocking.
 
 describe('AgendaCalendarGrid — double-click empty cell creates a cita', () => {
   it("double-clicking an empty area of a therapist track fires onCreateAtSlot with that therapist's id + snapped time", () => {
@@ -680,7 +690,7 @@ describe('AgendaCalendarGrid — double-click empty cell creates a cita', () => 
     // it at an offset AWAY from that appointment (11:00, the slot after the 10:00 block).
     const trackInner = screen.getByRole('button', { name: /^Cliente Alpha/ }).parentElement;
     expect(trackInner).not.toBeNull();
-    fireEvent.doubleClick(trackInner!, { clientY: 120 });
+    fireEvent.doubleClick(trackInner!, { clientY: 64 });
     expect(onCreateAtSlot).toHaveBeenCalledWith({ therapistId: 10, horaInicio: '11:00' });
   });
 
@@ -732,7 +742,7 @@ describe('AgendaCalendarGrid — double-click empty cell creates a cita', () => 
       { wrapper: Wrapper },
     );
     const trackInner = screen.getByRole('button', { name: /^Cliente Alpha/ }).parentElement;
-    fireEvent.doubleClick(trackInner!, { clientY: 120 });
+    fireEvent.doubleClick(trackInner!, { clientY: 64 });
     expect(onCreateAtSlot).not.toHaveBeenCalled();
   });
 
@@ -759,11 +769,11 @@ describe('AgendaCalendarGrid — double-click empty cell creates a cita', () => 
     );
     // Double-click inside therapist 11's column (via ColB's track-inner parent).
     const trackInnerB = screen.getByRole('button', { name: /^ColB/ }).parentElement;
-    fireEvent.doubleClick(trackInnerB!, { clientY: 120 });
+    fireEvent.doubleClick(trackInnerB!, { clientY: 64 });
     expect(onCreateAtSlot).toHaveBeenCalledWith({ therapistId: 11, horaInicio: '11:00' });
   });
 
-  it('double-clicking an empty area of the "Sin asignación" column fires onCreateAtSlot with therapistId null', () => {
+  it('double-clicking an empty area of the "Sin asignar" column fires onCreateAtSlot with therapistId null', () => {
     const onCreateAtSlot = vi.fn();
     render(
       <AgendaCalendarGrid
@@ -785,7 +795,7 @@ describe('AgendaCalendarGrid — double-click empty cell creates a cita', () => 
     );
     // The unassigned block's parent IS the unassigned track-inner surface.
     const trackInner = screen.getByRole('button', { name: /^—/ }).parentElement;
-    fireEvent.doubleClick(trackInner!, { clientY: 120 });
+    fireEvent.doubleClick(trackInner!, { clientY: 64 });
     expect(onCreateAtSlot).toHaveBeenCalledWith({ therapistId: null, horaInicio: '11:00' });
   });
 });
@@ -809,18 +819,19 @@ const makeUnassigned = (overrides: Partial<IAgendaAppointment> = {}): IAgendaApp
     ...overrides,
   });
 
-describe('AgendaCalendarGrid — Sin asignación column', () => {
-  it('renders the "Sin asignación" header + count when there are unassigned citas', () => {
+describe('AgendaCalendarGrid — Sin asignar column', () => {
+  it('renders the "Sin asignar" header + count when there are unassigned citas', () => {
     render(<AgendaCalendarGrid {...baseProps({ unassignedAppointments: [makeUnassigned()] })} />, {
       wrapper: Wrapper,
     });
-    expect(screen.getByText('Sin asignación')).toBeInTheDocument();
-    expect(screen.getByText('1 sin asignar')).toBeInTheDocument();
+    // Header = title "Sin asignar" + "1 cita" (the therapist headers say "0 citas").
+    const count = screen.getByText('1 cita');
+    expect(count.parentElement).toHaveTextContent('Sin asignar');
   });
 
   it('does NOT render the column when there are no unassigned citas', () => {
     render(<AgendaCalendarGrid {...baseProps()} />, { wrapper: Wrapper });
-    expect(screen.queryByText('Sin asignación')).not.toBeInTheDocument();
+    expect(screen.queryByText('Sin asignar')).not.toBeInTheDocument();
   });
 
   it('renders the column even when there are zero therapists (no empty state)', () => {
@@ -830,7 +841,7 @@ describe('AgendaCalendarGrid — Sin asignación column', () => {
       />,
       { wrapper: Wrapper },
     );
-    expect(screen.getByText('Sin asignación')).toBeInTheDocument();
+    expect(screen.getByText('1 cita').parentElement).toHaveTextContent('Sin asignar');
     // The generic "no therapists" empty state must NOT show — there IS data.
     expect(screen.queryByText('Sin masajistas disponibles')).not.toBeInTheDocument();
   });
@@ -846,5 +857,407 @@ describe('AgendaCalendarGrid — Sin asignación column', () => {
     // clientName null → "—"; the block still renders and is clickable.
     fireEvent.click(screen.getByRole('button', { name: /Masaje sin asignar/ }));
     expect(onActivate).toHaveBeenCalledWith(2001);
+  });
+});
+
+// ── Fase 2 redesign: header occupancy, Descanso blocks, «+ Añadir cita» ────────
+// workingWindowsByTherapist drives three things: the header occupancy (% + bar,
+// hidden when the schedule is unknown), the "Descanso" notes between split-shift
+// windows, and which slots the create affordance offers.
+
+const windowsMap = (
+  entries: readonly (readonly [TUserId, readonly IWorkingWindow[]])[],
+): ReadonlyMap<TUserId, readonly IWorkingWindow[]> => new Map(entries);
+
+const SPLIT_SHIFT: readonly IWorkingWindow[] = [
+  { horaInicio: '10:00', horaFin: '14:00' },
+  { horaInicio: '15:00', horaFin: '20:00' },
+]; // 540 scheduled minutes, break 14:00–15:00
+
+const ADD = { name: /^Añadir cita/ } as const;
+
+describe('AgendaCalendarGrid — header occupancy', () => {
+  it('shows "Ocupación N%" for a therapist with a schedule (60 / 540 min → 11%)', () => {
+    render(
+      <AgendaCalendarGrid
+        {...baseProps({
+          therapists: [TWO_THERAPISTS[0]],
+          appointments: [makeAppt({ id: 1001, therapistId: 10 })],
+          workingWindowsByTherapist: windowsMap([[10, SPLIT_SHIFT]]),
+        })}
+      />,
+      { wrapper: Wrapper },
+    );
+    const pct = screen.getByText(/11%/);
+    // The visually-hidden prefix gives the number its meaning for AT.
+    expect(pct).toHaveTextContent('Ocupación 11%');
+  });
+
+  it('cancelled citas do not count toward occupancy', () => {
+    render(
+      <AgendaCalendarGrid
+        {...baseProps({
+          therapists: [TWO_THERAPISTS[0]],
+          appointments: [makeAppt({ id: 1001, therapistId: 10, estado: 'cancelada' })],
+          workingWindowsByTherapist: windowsMap([[10, SPLIT_SHIFT]]),
+        })}
+      />,
+      { wrapper: Wrapper },
+    );
+    expect(screen.getByText(/0%/)).toHaveTextContent('Ocupación 0%');
+  });
+
+  it('hides the occupancy entirely when the therapist has no schedule (unknown ≠ 0%)', () => {
+    render(
+      <AgendaCalendarGrid
+        {...baseProps({
+          appointments: TWO_APPOINTMENTS,
+          workingWindowsByTherapist: windowsMap([[10, SPLIT_SHIFT]]),
+        })}
+      />,
+      { wrapper: Wrapper },
+    );
+    // Therapist 10 has windows → shown once; therapist 11 has none → not shown.
+    expect(screen.getAllByText(/Ocupación/)).toHaveLength(1);
+  });
+
+  it('without the prop no occupancy is rendered at all', () => {
+    render(<AgendaCalendarGrid {...baseProps({ appointments: TWO_APPOINTMENTS })} />, {
+      wrapper: Wrapper,
+    });
+    expect(screen.queryByText(/Ocupación/)).not.toBeInTheDocument();
+  });
+
+  it('the header count excludes non-bookable blocks ("1 cita" with a break block present)', () => {
+    render(
+      <AgendaCalendarGrid
+        {...baseProps({
+          therapists: [TWO_THERAPISTS[0]],
+          appointments: [
+            makeAppt({ id: 1001, therapistId: 10 }),
+            makeAppt({
+              id: 1002,
+              therapistId: 10,
+              startTime: '12:00',
+              endTime: '13:00',
+              evtVariant: 'break',
+              serviceName: 'Pausa',
+            }),
+          ],
+        })}
+      />,
+      { wrapper: Wrapper },
+    );
+    expect(screen.getByText('1 cita')).toBeInTheDocument();
+  });
+});
+
+describe('AgendaCalendarGrid — Descanso blocks', () => {
+  it('draws a non-interactive "Descanso" note in the gap between two windows', () => {
+    render(
+      <AgendaCalendarGrid
+        {...baseProps({
+          therapists: [TWO_THERAPISTS[0]],
+          workingWindowsByTherapist: windowsMap([[10, SPLIT_SHIFT]]),
+        })}
+      />,
+      { wrapper: Wrapper },
+    );
+    const note = screen.getByRole('note', { name: 'Descanso de 14:00 a 15:00' });
+    expect(note).not.toHaveAttribute('tabindex');
+    expect(within(note).getByText('Descanso · 14:00 – 15:00')).toBeInTheDocument();
+  });
+
+  it('a single window draws no Descanso', () => {
+    render(
+      <AgendaCalendarGrid
+        {...baseProps({
+          therapists: [TWO_THERAPISTS[0]],
+          workingWindowsByTherapist: windowsMap([
+            [10, [{ horaInicio: '10:00', horaFin: '20:00' }]],
+          ]),
+        })}
+      />,
+      { wrapper: Wrapper },
+    );
+    expect(screen.queryByRole('note', { name: /^Descanso/ })).not.toBeInTheDocument();
+  });
+
+  it('double-clicking a Descanso does NOT create a cita (occupied guard)', () => {
+    const onCreateAtSlot = vi.fn();
+    render(
+      <AgendaCalendarGrid
+        {...baseProps({
+          therapists: [TWO_THERAPISTS[0]],
+          workingWindowsByTherapist: windowsMap([[10, SPLIT_SHIFT]]),
+          onCreateAtSlot,
+        })}
+      />,
+      { wrapper: Wrapper },
+    );
+    fireEvent.doubleClick(screen.getByRole('note', { name: /^Descanso/ }));
+    expect(onCreateAtSlot).not.toHaveBeenCalled();
+  });
+});
+
+describe('AgendaCalendarGrid — «+ Añadir cita» affordance', () => {
+  it('renders exactly one add button (one tab stop) per column', () => {
+    render(<AgendaCalendarGrid {...baseProps({ unassignedAppointments: [makeUnassigned()] })} />, {
+      wrapper: Wrapper,
+    });
+    // "Sin asignar" + 2 therapists.
+    expect(screen.getAllByRole('button', ADD)).toHaveLength(3);
+  });
+
+  it('is not rendered for a read-only role (canManage=false)', () => {
+    render(<AgendaCalendarGrid {...baseProps({ canManage: false })} />, { wrapper: Wrapper });
+    expect(screen.queryByRole('button', ADD)).not.toBeInTheDocument();
+  });
+
+  it('names the column and the first FREE slot inside the schedule; activation creates there', () => {
+    const onCreateAtSlot = vi.fn();
+    render(
+      <AgendaCalendarGrid
+        {...baseProps({
+          therapists: [TWO_THERAPISTS[0]],
+          // 10:00–11:00 is booked → the first free scheduled slot is 11:00.
+          appointments: [makeAppt({ id: 1001, therapistId: 10 })],
+          workingWindowsByTherapist: windowsMap([[10, SPLIT_SHIFT]]),
+          onCreateAtSlot,
+        })}
+      />,
+      { wrapper: Wrapper },
+    );
+    const add = screen.getByRole('button', ADD);
+    expect(add).toHaveAccessibleName(
+      'Añadir cita en Naree Test a las 11:00. Usa las flechas arriba y abajo para cambiar la hora',
+    );
+    fireEvent.click(add);
+    expect(onCreateAtSlot).toHaveBeenCalledWith({ therapistId: 10, horaInicio: '11:00' });
+  });
+
+  it('skips the Descanso gap when navigating with the arrows', () => {
+    render(
+      <AgendaCalendarGrid
+        {...baseProps({
+          therapists: [TWO_THERAPISTS[0]],
+          workingWindowsByTherapist: windowsMap([
+            [
+              10,
+              [
+                { horaInicio: '13:00', horaFin: '14:00' },
+                { horaInicio: '15:00', horaFin: '16:00' },
+              ],
+            ],
+          ]),
+        })}
+      />,
+      { wrapper: Wrapper },
+    );
+    const add = screen.getByRole('button', ADD);
+    expect(add).toHaveAccessibleName(/a las 13:00/);
+    fireEvent.keyDown(add, { key: 'ArrowDown' });
+    fireEvent.keyDown(add, { key: 'ArrowDown' });
+    expect(add).toHaveAccessibleName(/a las 15:00/);
+  });
+
+  it('the "Sin asignar" column creates with therapistId null', () => {
+    const onCreateAtSlot = vi.fn();
+    render(
+      <AgendaCalendarGrid
+        {...baseProps({
+          therapists: [],
+          unassignedAppointments: [makeUnassigned()],
+          onCreateAtSlot,
+        })}
+      />,
+      { wrapper: Wrapper },
+    );
+    const add = screen.getByRole('button', ADD);
+    expect(add).toHaveAccessibleName(/^Añadir cita en Sin asignar a las 11:00/);
+    fireEvent.click(add);
+    expect(onCreateAtSlot).toHaveBeenCalledWith({ therapistId: null, horaInicio: '11:00' });
+  });
+});
+
+// ── «ahora» line + pill ────────────────────────────────────────────────────────
+// Date is faked (Date only — timers stay real) so "today" and "now" are fixed.
+
+describe('AgendaCalendarGrid — now pill', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const at = (h: number, m: number): Date => new Date(2026, 4, 18, h, m);
+
+  it('today within 10:00–21:00 → the pill shows the current HH:MM', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(at(13, 40));
+    render(<AgendaCalendarGrid {...baseProps({ activeDate: '2026-05-18' })} />, {
+      wrapper: Wrapper,
+    });
+    const pill = screen.getByText('13:40');
+    expect(pill.closest('[aria-hidden="true"]')).not.toBeNull();
+  });
+
+  it('another day → no pill', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(at(13, 40));
+    render(<AgendaCalendarGrid {...baseProps({ activeDate: '2026-05-19' })} />, {
+      wrapper: Wrapper,
+    });
+    expect(screen.queryByText('13:40')).not.toBeInTheDocument();
+  });
+
+  it('today but outside the grid hours → no pill', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(at(22, 15));
+    render(<AgendaCalendarGrid {...baseProps({ activeDate: '2026-05-18' })} />, {
+      wrapper: Wrapper,
+    });
+    expect(screen.queryByText('22:15')).not.toBeInTheDocument();
+  });
+});
+
+// ── Phone layout (below md): chips Todos / ! / initials ────────────────────────
+// useAgendaCompactViewport reads window.matchMedia(below.md); the global setup
+// mock answers matches:false, so these cases spy it to true.
+
+describe('AgendaCalendarGrid — compact (phone) layout', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function compact(): void {
+    vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query: string): MediaQueryList => ({
+        matches: true,
+        media: query,
+        onchange: null,
+        addListener: () => undefined,
+        removeListener: () => undefined,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+        dispatchEvent: () => false,
+      }),
+    );
+  }
+
+  const COLS = [
+    makeAppt({ id: 1001, therapistId: 10, clientName: 'ColA' }),
+    makeAppt({
+      id: 1002,
+      therapistId: 11,
+      clientName: 'ColB',
+      startTime: '12:00',
+      endTime: '13:00',
+    }),
+  ];
+
+  it('renders the column chips (Todos pressed, "!" for Sin asignar, initials named by therapist)', () => {
+    compact();
+    render(
+      <AgendaCalendarGrid
+        {...baseProps({ appointments: COLS, unassignedAppointments: [makeUnassigned()] })}
+      />,
+      { wrapper: Wrapper },
+    );
+    const group = screen.getByRole('group', { name: 'Elegir columna' });
+    expect(within(group).getByRole('button', { name: 'Todos' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(within(group).getByRole('button', { name: 'Sin asignar · 1' })).toHaveTextContent('!');
+    expect(within(group).getByRole('button', { name: 'Naree Test' })).toHaveTextContent('NT');
+    expect(within(group).getByRole('button', { name: 'Som Test' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+  });
+
+  it('no "!" chip when there are no unassigned citas', () => {
+    compact();
+    render(<AgendaCalendarGrid {...baseProps({ appointments: COLS })} />, { wrapper: Wrapper });
+    expect(screen.queryByRole('button', { name: /^Sin asignar/ })).not.toBeInTheDocument();
+  });
+
+  it('"Todos" merges every column into one track: all citas, no column headers, no add/create', () => {
+    compact();
+    render(<AgendaCalendarGrid {...baseProps({ appointments: COLS })} />, { wrapper: Wrapper });
+    expect(screen.getByRole('button', { name: /^ColA/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^ColB/ })).toBeInTheDocument();
+    expect(screen.queryByText('Sala Test A')).not.toBeInTheDocument(); // desktop header sub-line
+    // The merged track has no single column identity → no «+ Añadir cita».
+    expect(screen.queryByRole('button', ADD)).not.toBeInTheDocument();
+  });
+
+  it('on the merged track a tall card shows "Servicio · Terapeuta" (not the sala)', () => {
+    compact();
+    render(
+      <AgendaCalendarGrid
+        {...baseProps({
+          appointments: [
+            makeAppt({ id: 1001, therapistId: 10, endTime: '11:30', durationMin: 90 }),
+          ],
+        })}
+      />,
+      { wrapper: Wrapper },
+    );
+    expect(screen.getByText('Masaje Test · Naree Test')).toBeInTheDocument();
+  });
+
+  it('picking a therapist chip shows only that column, with its own add affordance', () => {
+    compact();
+    render(<AgendaCalendarGrid {...baseProps({ appointments: COLS })} />, { wrapper: Wrapper });
+    fireEvent.click(screen.getByRole('button', { name: 'Som Test' }));
+    expect(screen.getByRole('button', { name: 'Som Test' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(screen.getByRole('button', { name: 'Todos' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.queryByRole('button', { name: /^ColA/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^ColB/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', ADD)).toHaveAccessibleName(/^Añadir cita en Som Test/);
+  });
+
+  it('picking the "!" chip shows only the Sin asignar column', () => {
+    compact();
+    render(
+      <AgendaCalendarGrid
+        {...baseProps({ appointments: COLS, unassignedAppointments: [makeUnassigned()] })}
+      />,
+      { wrapper: Wrapper },
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Sin asignar · 1' }));
+    expect(screen.getByRole('button', { name: /Masaje sin asignar/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^ColA/ })).not.toBeInTheDocument();
+  });
+
+  it('a selected therapist that disappears from the data falls back to "Todos"', () => {
+    compact();
+    const { rerender } = render(<AgendaCalendarGrid {...baseProps({ appointments: COLS })} />, {
+      wrapper: Wrapper,
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Som Test' }));
+    rerender(
+      <AgendaCalendarGrid
+        {...baseProps({ therapists: [TWO_THERAPISTS[0]], appointments: [COLS[0]] })}
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'Todos' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: /^ColA/ })).toBeInTheDocument();
+  });
+
+  it('an emptied Sin asignar column falls back to "Todos"', () => {
+    compact();
+    const { rerender } = render(
+      <AgendaCalendarGrid
+        {...baseProps({ appointments: COLS, unassignedAppointments: [makeUnassigned()] })}
+      />,
+      { wrapper: Wrapper },
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Sin asignar · 1' }));
+    rerender(<AgendaCalendarGrid {...baseProps({ appointments: COLS })} />);
+    expect(screen.getByRole('button', { name: 'Todos' })).toHaveAttribute('aria-pressed', 'true');
   });
 });

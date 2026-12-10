@@ -42,18 +42,68 @@ const SEGMENT_STYLES: Record<
   },
 } as const;
 
+/*
+ * Dark mode: the pastel fills above glare on the petrol surface, and tinted
+ * translucent fills mix to mud. Use a neutral light lift for the fill and keep
+ * the segment identity in a lighter text + border of the same hue.
+ * [TOKEN GAP] — same segment hues, dark-surface stops.
+ */
+const SEGMENT_STYLES_DARK: Record<
+  TClienteSegmento,
+  { background: string; color: string; border: string }
+> = {
+  vip: {
+    background: 'oklch(0.97 0.008 217 / 0.07)',
+    color: 'oklch(0.84 0.12 56)',
+    border: 'oklch(0.72 0.13 56 / 0.55)',
+  },
+  activo: {
+    background: 'oklch(0.97 0.008 217 / 0.07)',
+    color: 'oklch(0.82 0.11 132)',
+    border: 'oklch(0.70 0.11 132 / 0.55)',
+  },
+  nuevo: {
+    background: 'oklch(0.97 0.008 217 / 0.07)',
+    color: 'oklch(0.82 0.11 350)',
+    border: 'oklch(0.70 0.14 350 / 0.55)',
+  },
+  en_riesgo: {
+    background: 'oklch(0.97 0.008 217 / 0.07)',
+    color: 'oklch(0.84 0.12 56)',
+    border: 'oklch(0.72 0.13 56 / 0.55)',
+  },
+  inactivo: {
+    background: 'oklch(0.97 0.008 217 / 0.05)',
+    color: 'oklch(0.78 0.024 217)',
+    border: 'oklch(0.56 0.04 217)',
+  },
+} as const;
+
+/** `dark` forces the dark-surface stops (e.g. the always-dark panel header). */
+export type TSegmentoSurface = 'auto' | 'dark';
+
+const segmentStyle = (
+  isDark: boolean,
+  segment: TClienteSegmento,
+  surface: TSegmentoSurface,
+): { background: string; color: string; border: string } =>
+  (isDark || surface === 'dark' ? SEGMENT_STYLES_DARK : SEGMENT_STYLES)[segment];
+
 export const StyledSegmentoBadge = styled.span<{
   $segment: TClienteSegmento;
   $size: 'sm' | 'md';
+  $surface: TSegmentoSurface;
 }>`
   display: inline-flex;
   align-items: center;
   gap: 4px;
   padding: ${({ $size }) => ($size === 'sm' ? '2px 6px' : '3px 8px')};
   border-radius: 9999px;
-  border: 1px solid ${({ $segment }) => SEGMENT_STYLES[$segment].border};
-  background: ${({ $segment }) => SEGMENT_STYLES[$segment].background};
-  color: ${({ $segment }) => SEGMENT_STYLES[$segment].color};
+  border: 1px solid
+    ${({ $segment, $surface, theme }) => segmentStyle(theme.isDark, $segment, $surface).border};
+  background: ${({ $segment, $surface, theme }) =>
+    segmentStyle(theme.isDark, $segment, $surface).background};
+  color: ${({ $segment, $surface, theme }) => segmentStyle(theme.isDark, $segment, $surface).color};
   font-size: ${({ $size }) => ($size === 'sm' ? '11px' : '12px')};
   font-weight: 500;
   font-family: ${({ theme }) => theme.typography.font.body};

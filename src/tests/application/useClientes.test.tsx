@@ -1,97 +1,59 @@
 /**
  * useClientes.test.tsx
  *
- * Tests the useClientes hook's contract after the real-data rewrite.
- * No mock fallback exists anymore — the hook always delegates to the
- * SupabaseClienteAdapter and exposes its results directly.
+ * Contract of `useClientes()` (no arguments): a single load of every client
+ * with stats (`findAllWithStatsUnpaged`) plus the server-side recurrence KPI
+ * (`findRecurrenciaPct`). Rows are mapped with `toClienteTableRow`; the KPI strip
+ * is derived client-side with `computeClientesKPI`.
  *
- * Mock strategy:
- *   The adapter is mocked as a real class so `new SupabaseClienteAdapter()`
- *   (called at module load time in useClientes.ts) works correctly.
- *   findAllWithStats and findClienteKPI are exposed via module-level vi.fn()
- *   refs that each test configures independently via `beforeEach`.
+ * Segment rules are covered in clientes.utils.test.ts and the KPI formulas in
+ * clientes.list.test.ts — here we only check the hook wires them.
+ *
+ * Mock strategy: the adapter module is replaced by a real class (the hook calls
+ * `new SupabaseClienteAdapter()` at import time) delegating to vi.fn() refs.
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { renderHook, waitFor } from '@testing-library/react';
+import { renderHook, waitFor, act } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
+import type { IClienteWithStats } from '@infra/utils/clientes.stats';
 
 // ── Adapter mock ──────────────────────────────────────────────────────────────
-// Must use a real class constructor so `new SupabaseClienteAdapter()` works.
-// The module-level singleton in useClientes.ts calls `new` at import time.
 
-const mockFindAllWithStats = vi.fn();
-const mockFindClienteKPI = vi.fn();
+const mockFindAllWithStatsUnpaged = vi.fn<() => Promise<readonly IClienteWithStats[]>>();
+const mockFindRecurrenciaPct = vi.fn<() => Promise<number>>();
 
 vi.mock('@infra/adapters/SupabaseClienteAdapter', () => ({
   SupabaseClienteAdapter: class MockClienteAdapter {
-    findAllWithStats(...args: unknown[]) {
-      return mockFindAllWithStats(...args);
+    findAllWithStatsUnpaged(): Promise<readonly IClienteWithStats[]> {
+      return mockFindAllWithStatsUnpaged();
     }
-    findClienteKPI(...args: unknown[]) {
-      return mockFindClienteKPI(...args);
-    }
-    findById() {
-      return Promise.resolve(null);
-    }
-    findByEmail() {
-      return Promise.resolve(null);
-    }
-    findByTelefono() {
-      return Promise.resolve(null);
-    }
-    findAll() {
-      return Promise.resolve({ data: [], total: 0, page: 1, perPage: 20, totalPages: 0 });
-    }
-    search() {
-      return Promise.resolve([]);
-    }
-    create() {
-      return Promise.resolve(null);
-    }
-    update() {
-      return Promise.resolve(null);
-    }
-    deactivate() {
-      return Promise.resolve(undefined);
+    findRecurrenciaPct(): Promise<number> {
+      return mockFindRecurrenciaPct();
     }
   },
 }));
 
-// ── Import after mock ─────────────────────────────────────────────────────────
-
-import { useClientes } from '@infra/hooks/useClientes';
-import { VIP_THRESHOLD_CENTS } from '@infra/pages/ClientesPage/Clientes.types';
-import type { IPaginatedResult } from '@domain/types';
+import { useClientes, toClienteTableRow, CLIENTES_QUERY_KEYS } from '@infra/hooks/useClientes';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 function createWrapper() {
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
   );
 }
 
-const DEFAULT_PARAMS = { page: 1, perPage: 50 } as const;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const daysAgo = (days: number): Date => new Date(Date.now() - days * DAY_MS);
 
-const MOCK_KPI_DATA = {
-  totalClientes: 10,
-  nuevos30Dias: 3,
-  recurrenciaPct: 40,
-  gastoMedioCliente: 0,
-} as const;
-
-/** A minimal IClienteWithStats-shaped object the adapter would return. */
-function makeStatsRow(overrides: {
+function makeStats(overrides: {
   id?: number;
   nombre?: string;
   apellidos?: string;
   email?: string | null;
-  telefono?: string;
   activo?: boolean;
   createdAt?: Date;
   ultimaVisita?: Date | null;
@@ -99,376 +61,220 @@ function makeStatsRow(overrides: {
   totalVisitasAnio?: number;
   frecuenciaVisitas?: number;
   ritualFavorito?: string | null;
-}) {
+  proximaCita?: { inicio: Date } | null;
+}): IClienteWithStats {
+  const createdAt = overrides.createdAt ?? daysAgo(400);
   return {
     cliente: {
       id: overrides.id ?? 1,
       nombre: overrides.nombre ?? 'Test',
       apellidos: overrides.apellidos ?? 'User',
-      email: overrides.email ?? 'test@example.com',
-      telefono: overrides.telefono ?? '+34 600 000 000',
+      email: overrides.email !== undefined ? overrides.email : 'test@example.com',
+      telefono: '+34 600 000 000',
+      fechaNacimiento: null,
       observaciones: null,
       activo: overrides.activo ?? true,
-      createdAt: overrides.createdAt ?? new Date('2024-01-01'),
+      createdAt,
+      updatedAt: createdAt,
     },
     ultimaVisita: overrides.ultimaVisita !== undefined ? overrides.ultimaVisita : null,
     totalVisitasAnio: overrides.totalVisitasAnio ?? 0,
     frecuenciaVisitas: overrides.frecuenciaVisitas ?? 0,
     ritualFavorito: overrides.ritualFavorito ?? null,
     gastoAnual: overrides.gastoAnual ?? 0,
+    proximaCita: overrides.proximaCita ?? null,
   };
 }
 
-function makePaginatedStats(
-  rows: ReturnType<typeof makeStatsRow>[],
-  total?: number,
-): IPaginatedResult<ReturnType<typeof makeStatsRow>> {
-  return {
-    data: rows,
-    total: total ?? rows.length,
-    page: 1,
-    perPage: 50,
-    totalPages: 1,
-  };
-}
+beforeEach(() => {
+  vi.clearAllMocks();
+  mockFindAllWithStatsUnpaged.mockResolvedValue([]);
+  mockFindRecurrenciaPct.mockResolvedValue(0);
+});
 
-// ── Tests: row mapping ────────────────────────────────────────────────────────
+// ── toClienteTableRow ────────────────────────────────────────────────────────
 
-describe('useClientes — row mapping from findAllWithStats', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
+describe('toClienteTableRow', () => {
+  it('maps every field of the stats row', () => {
+    const ultima = daysAgo(10);
+    const proxima = { inicio: daysAgo(-3) };
+    const createdAt = daysAgo(400);
+    const row = toClienteTableRow(
+      makeStats({
+        id: 7,
+        nombre: 'Lucía',
+        apellidos: 'Ramos',
+        email: 'lucia@example.com',
+        createdAt,
+        ultimaVisita: ultima,
+        gastoAnual: 320.5,
+        totalVisitasAnio: 4,
+        frecuenciaVisitas: 1.5,
+        ritualFavorito: 'Tailandés',
+        proximaCita: proxima,
+      }),
+    );
+
+    expect(row).toEqual({
+      clienteId: 7,
+      nombreCompleto: 'Lucía Ramos',
+      telefono: '+34 600 000 000',
+      email: 'lucia@example.com',
+      segmento: 'activo',
+      activo: true,
+      ultimaVisita: ultima,
+      ritualFavorito: 'Tailandés',
+      duracionRitual: null,
+      frecuenciaVisitas: 1.5,
+      gastoAnual: 320.5,
+      totalVisitasAnio: 4,
+      proximaCita: proxima,
+      createdAt,
+    });
   });
 
-  it('maps adapter stats row to IClienteTableRow correctly', async () => {
-    const statsRow = makeStatsRow({
-      id: 42,
-      nombre: 'Ana',
-      apellidos: 'García',
-      email: 'ana@example.com',
-      telefono: '+34 612 000 000',
-      ultimaVisita: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000), // 10 days ago
-      frecuenciaVisitas: 2.5,
-      gastoAnual: 30_000,
-      totalVisitasAnio: 8,
-      ritualFavorito: 'Masaje Deportivo',
-      createdAt: new Date('2023-01-01'),
-    });
-
-    mockFindAllWithStats.mockResolvedValue(makePaginatedStats([statsRow]));
-    mockFindClienteKPI.mockResolvedValue(MOCK_KPI_DATA);
-
-    const wrapper = createWrapper();
-    const { result } = renderHook(() => useClientes(DEFAULT_PARAMS), { wrapper });
-
-    await waitFor(() => {
-      expect(result.current.isLoading).toBe(false);
-    });
-
-    const row = result.current.rows[0];
-    expect(row).toBeDefined();
-    expect(row.clienteId).toBe(42);
-    expect(row.nombreCompleto).toBe('Ana García');
-    expect(row.email).toBe('ana@example.com');
-    expect(row.telefono).toBe('+34 612 000 000');
-    expect(row.frecuenciaVisitas).toBe(2.5);
-    expect(row.gastoAnual).toBe(30_000);
-    expect(row.totalVisitasAnio).toBe(8);
-    expect(row.ritualFavorito).toBe('Masaje Deportivo');
+  it('trims the full name when apellidos is empty', () => {
+    expect(toClienteTableRow(makeStats({ nombre: 'Ana', apellidos: '' })).nombreCompleto).toBe(
+      'Ana',
+    );
   });
 
-  it('returns empty rows array when adapter returns empty data', async () => {
-    mockFindAllWithStats.mockResolvedValue(makePaginatedStats([]));
-    mockFindClienteKPI.mockResolvedValue(MOCK_KPI_DATA);
-
-    const wrapper = createWrapper();
-    const { result } = renderHook(() => useClientes(DEFAULT_PARAMS), { wrapper });
-
-    await waitFor(() => {
-      expect(result.current.isLoading).toBe(false);
-    });
-
-    expect(result.current.rows).toHaveLength(0);
-    expect(result.current.total).toBe(0);
+  it('a client deactivated in DB maps to segmento «inactivo» and activo=false', () => {
+    const row = toClienteTableRow(makeStats({ activo: false, gastoAnual: 5000 }));
+    expect(row.segmento).toBe('inactivo');
+    expect(row.activo).toBe(false);
   });
 
-  it('exposes kpi from findClienteKPI on the hook result', async () => {
-    mockFindAllWithStats.mockResolvedValue(makePaginatedStats([]));
-    mockFindClienteKPI.mockResolvedValue(MOCK_KPI_DATA);
-
-    const wrapper = createWrapper();
-    const { result } = renderHook(() => useClientes(DEFAULT_PARAMS), { wrapper });
-
-    await waitFor(() => {
-      expect(result.current.isLoading).toBe(false);
-    });
-
-    expect(result.current.kpi).toEqual(MOCK_KPI_DATA);
-  });
-
-  it('total reflects adapter total', async () => {
-    mockFindAllWithStats.mockResolvedValue(makePaginatedStats([], 99));
-    mockFindClienteKPI.mockResolvedValue(MOCK_KPI_DATA);
-
-    const wrapper = createWrapper();
-    const { result } = renderHook(() => useClientes(DEFAULT_PARAMS), { wrapper });
-
-    await waitFor(() => {
-      expect(result.current.isLoading).toBe(false);
-    });
-
-    expect(result.current.total).toBe(99);
+  it('spend in EUROS ≥ 1000 → segmento «vip»', () => {
+    expect(toClienteTableRow(makeStats({ gastoAnual: 1000 })).segmento).toBe('vip');
   });
 });
 
-// ── Tests: segmento derivation ────────────────────────────────────────────────
+// ── Hook: data ────────────────────────────────────────────────────────────────
 
-describe('useClientes — segmento derivation', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    // KPI is a bystander for these tests
-    mockFindClienteKPI.mockResolvedValue(MOCK_KPI_DATA);
+describe('useClientes — data', () => {
+  it('query keys live under the shared «clientes» prefix', () => {
+    expect(CLIENTES_QUERY_KEYS.list()).toEqual(['clientes', 'list', 'all']);
+    expect(CLIENTES_QUERY_KEYS.recurrencia()).toEqual(['clientes', 'kpi', 'recurrencia']);
   });
 
-  it('ultimaVisita null and not new → inactivo', async () => {
-    const statsRow = makeStatsRow({
-      ultimaVisita: null,
-      gastoAnual: 0,
-      createdAt: new Date('2022-01-01'), // well over 30 days ago
-      totalVisitasAnio: 5, // >= 3 to bypass the nuevo threshold
-    });
-    mockFindAllWithStats.mockResolvedValue(makePaginatedStats([statsRow]));
+  it('returns every client (active and deactivated) mapped to table rows', async () => {
+    mockFindAllWithStatsUnpaged.mockResolvedValue([
+      makeStats({ id: 1, nombre: 'Ana' }),
+      makeStats({ id: 2, nombre: 'Bea', activo: false }),
+    ]);
 
-    const wrapper = createWrapper();
-    const { result } = renderHook(() => useClientes(DEFAULT_PARAMS), { wrapper });
+    const { result } = renderHook(() => useClientes(), { wrapper: createWrapper() });
+
+    await waitFor(() => {
+      expect(result.current.rows).toHaveLength(2);
+    });
+    expect(result.current.rows.map((r) => [r.clienteId, r.activo])).toEqual([
+      [1, true],
+      [2, false],
+    ]);
+  });
+
+  it('derives the KPI strip from the rows and takes recurrenciaPct from the RPC', async () => {
+    mockFindAllWithStatsUnpaged.mockResolvedValue([
+      makeStats({ id: 1, createdAt: daysAgo(3), totalVisitasAnio: 2, gastoAnual: 100 }),
+      makeStats({ id: 2, totalVisitasAnio: 1, gastoAnual: 50 }),
+      makeStats({ id: 3, activo: false }),
+    ]);
+    mockFindRecurrenciaPct.mockResolvedValue(42);
+
+    const { result } = renderHook(() => useClientes(), { wrapper: createWrapper() });
 
     await waitFor(() => {
       expect(result.current.isLoading).toBe(false);
     });
-    expect(result.current.rows[0].segmento).toBe('inactivo');
+    expect(result.current.kpi).toEqual({
+      totalClientes: 2,
+      nuevos30Dias: 1,
+      nuevosPctTotal: 50,
+      inactivos: 1,
+      recurrenciaPct: 42,
+      gastoMedioCliente: 75,
+    });
   });
 
-  it('ultimaVisita > 90 days ago → inactivo', async () => {
-    const ninetyOneDaysAgo = new Date(Date.now() - 91 * 24 * 60 * 60 * 1000);
-    const statsRow = makeStatsRow({
-      ultimaVisita: ninetyOneDaysAgo,
-      gastoAnual: 0,
-      createdAt: new Date('2022-01-01'),
-      totalVisitasAnio: 5, // >= 3 to bypass the nuevo threshold
-    });
-    mockFindAllWithStats.mockResolvedValue(makePaginatedStats([statsRow]));
-
-    const wrapper = createWrapper();
-    const { result } = renderHook(() => useClientes(DEFAULT_PARAMS), { wrapper });
+  it('empty adapter result → rows [] and zero KPIs', async () => {
+    const { result } = renderHook(() => useClientes(), { wrapper: createWrapper() });
 
     await waitFor(() => {
       expect(result.current.isLoading).toBe(false);
     });
-    expect(result.current.rows[0].segmento).toBe('inactivo');
-  });
-
-  it('ultimaVisita 61-90 days ago → en_riesgo', async () => {
-    const seventyFiveDaysAgo = new Date(Date.now() - 75 * 24 * 60 * 60 * 1000);
-    const statsRow = makeStatsRow({
-      ultimaVisita: seventyFiveDaysAgo,
-      gastoAnual: 0,
-      createdAt: new Date('2022-01-01'),
-      totalVisitasAnio: 5, // >= 3 to bypass the nuevo threshold
-    });
-    mockFindAllWithStats.mockResolvedValue(makePaginatedStats([statsRow]));
-
-    const wrapper = createWrapper();
-    const { result } = renderHook(() => useClientes(DEFAULT_PARAMS), { wrapper });
-
-    await waitFor(() => {
-      expect(result.current.isLoading).toBe(false);
-    });
-    expect(result.current.rows[0].segmento).toBe('en_riesgo');
-  });
-
-  it('ultimaVisita ≤ 60 days ago → activo', async () => {
-    const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-    const statsRow = makeStatsRow({
-      ultimaVisita: thirtyDaysAgo,
-      gastoAnual: 0,
-      createdAt: new Date('2022-01-01'),
-      totalVisitasAnio: 5, // >= 3 to bypass the nuevo threshold
-    });
-    mockFindAllWithStats.mockResolvedValue(makePaginatedStats([statsRow]));
-
-    const wrapper = createWrapper();
-    const { result } = renderHook(() => useClientes(DEFAULT_PARAMS), { wrapper });
-
-    await waitFor(() => {
-      expect(result.current.isLoading).toBe(false);
-    });
-    expect(result.current.rows[0].segmento).toBe('activo');
-  });
-
-  it('createdAt within 30 days → nuevo (trumps visit date logic)', async () => {
-    const fifteenDaysAgo = new Date(Date.now() - 15 * 24 * 60 * 60 * 1000);
-    // ultimaVisita is 80 days ago which would be en_riesgo — but nuevo wins
-    const eightyDaysAgo = new Date(Date.now() - 80 * 24 * 60 * 60 * 1000);
-    const statsRow = makeStatsRow({
-      ultimaVisita: eightyDaysAgo,
-      gastoAnual: 0,
-      createdAt: fifteenDaysAgo,
-    });
-    mockFindAllWithStats.mockResolvedValue(makePaginatedStats([statsRow]));
-
-    const wrapper = createWrapper();
-    const { result } = renderHook(() => useClientes(DEFAULT_PARAMS), { wrapper });
-
-    await waitFor(() => {
-      expect(result.current.isLoading).toBe(false);
-    });
-    expect(result.current.rows[0].segmento).toBe('nuevo');
-  });
-
-  it('gastoAnual >= VIP_THRESHOLD_CENTS → vip (trumps all other segments)', async () => {
-    // Even if null ultimaVisita (would be inactivo), vip wins
-    const statsRow = makeStatsRow({
-      ultimaVisita: null,
-      gastoAnual: VIP_THRESHOLD_CENTS,
-      createdAt: new Date('2022-01-01'),
-    });
-    mockFindAllWithStats.mockResolvedValue(makePaginatedStats([statsRow]));
-
-    const wrapper = createWrapper();
-    const { result } = renderHook(() => useClientes(DEFAULT_PARAMS), { wrapper });
-
-    await waitFor(() => {
-      expect(result.current.isLoading).toBe(false);
-    });
-    expect(result.current.rows[0].segmento).toBe('vip');
+    expect(result.current.rows).toEqual([]);
+    expect(result.current.kpi.totalClientes).toBe(0);
   });
 });
 
-// ── Tests: loading state ──────────────────────────────────────────────────────
+// ── Hook: loading / error ────────────────────────────────────────────────────
 
 describe('useClientes — loading state', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
+  it('isLoading is true while the rows query is pending', () => {
+    mockFindAllWithStatsUnpaged.mockReturnValue(new Promise(() => undefined));
 
-  it('isLoading is true before rowsQuery resolves', () => {
-    // Don't resolve — keep pending indefinitely
-    mockFindAllWithStats.mockReturnValue(new Promise(() => {}));
-    mockFindClienteKPI.mockResolvedValue(MOCK_KPI_DATA);
+    const { result } = renderHook(() => useClientes(), { wrapper: createWrapper() });
 
-    const wrapper = createWrapper();
-    const { result } = renderHook(() => useClientes(DEFAULT_PARAMS), { wrapper });
     expect(result.current.isLoading).toBe(true);
   });
 
-  it('isLoading is true when kpiQuery is pending', () => {
-    mockFindAllWithStats.mockResolvedValue(makePaginatedStats([]));
-    mockFindClienteKPI.mockReturnValue(new Promise(() => {}));
+  it('isLoading stays true while only the recurrence query is pending', async () => {
+    mockFindRecurrenciaPct.mockReturnValue(new Promise(() => undefined));
+    mockFindAllWithStatsUnpaged.mockResolvedValue([makeStats({})]);
 
-    const wrapper = createWrapper();
-    const { result } = renderHook(() => useClientes(DEFAULT_PARAMS), { wrapper });
-    expect(result.current.isLoading).toBe(true);
-  });
+    const { result } = renderHook(() => useClientes(), { wrapper: createWrapper() });
 
-  it('isLoading transitions to false after both queries resolve', async () => {
-    mockFindAllWithStats.mockResolvedValue(makePaginatedStats([]));
-    mockFindClienteKPI.mockResolvedValue(MOCK_KPI_DATA);
-
-    const wrapper = createWrapper();
-    const { result } = renderHook(() => useClientes(DEFAULT_PARAMS), { wrapper });
     await waitFor(() => {
-      expect(result.current.isLoading).toBe(false);
+      expect(result.current.rows).toHaveLength(1);
     });
+    expect(result.current.isLoading).toBe(true);
   });
 });
 
-// ── Tests: error state ────────────────────────────────────────────────────────
-
 describe('useClientes — error state', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
+  it('isError when the rows query fails; rows fall back to []', async () => {
+    mockFindAllWithStatsUnpaged.mockRejectedValue(new Error('network'));
 
-  it('isError is true when rowsQuery throws', async () => {
-    mockFindAllWithStats.mockRejectedValue(new Error('Supabase network error'));
-    mockFindClienteKPI.mockResolvedValue(MOCK_KPI_DATA);
+    const { result } = renderHook(() => useClientes(), { wrapper: createWrapper() });
 
-    const wrapper = createWrapper();
-    const { result } = renderHook(() => useClientes(DEFAULT_PARAMS), { wrapper });
     await waitFor(() => {
       expect(result.current.isError).toBe(true);
     });
+    expect(result.current.rows).toEqual([]);
   });
 
-  it('isError is true when kpiQuery throws', async () => {
-    mockFindAllWithStats.mockResolvedValue(makePaginatedStats([]));
-    mockFindClienteKPI.mockRejectedValue(new Error('KPI query failed'));
+  it('isError when the recurrence RPC fails; recurrenciaPct falls back to 0', async () => {
+    mockFindRecurrenciaPct.mockRejectedValue(new Error('rpc'));
+    mockFindAllWithStatsUnpaged.mockResolvedValue([makeStats({})]);
 
-    const wrapper = createWrapper();
-    const { result } = renderHook(() => useClientes(DEFAULT_PARAMS), { wrapper });
+    const { result } = renderHook(() => useClientes(), { wrapper: createWrapper() });
+
     await waitFor(() => {
       expect(result.current.isError).toBe(true);
     });
-  });
-
-  it('rows falls back to [] when rowsQuery fails', async () => {
-    mockFindAllWithStats.mockRejectedValue(new Error('DB down'));
-    mockFindClienteKPI.mockResolvedValue(MOCK_KPI_DATA);
-
-    const wrapper = createWrapper();
-    const { result } = renderHook(() => useClientes(DEFAULT_PARAMS), { wrapper });
-    await waitFor(() => {
-      expect(result.current.isError).toBe(true);
-    });
-    expect(result.current.rows).toHaveLength(0);
-  });
-
-  it('kpi falls back to EMPTY_KPI when kpiQuery fails', async () => {
-    mockFindAllWithStats.mockResolvedValue(makePaginatedStats([]));
-    mockFindClienteKPI.mockRejectedValue(new Error('KPI down'));
-
-    const wrapper = createWrapper();
-    const { result } = renderHook(() => useClientes(DEFAULT_PARAMS), { wrapper });
-    await waitFor(() => {
-      expect(result.current.isError).toBe(true);
-    });
-    expect(result.current.kpi.totalClientes).toBe(0);
     expect(result.current.kpi.recurrenciaPct).toBe(0);
   });
 });
 
-// ── Tests: refetch ────────────────────────────────────────────────────────────
-
 describe('useClientes — refetch', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    mockFindAllWithStats.mockResolvedValue(makePaginatedStats([]));
-    mockFindClienteKPI.mockResolvedValue(MOCK_KPI_DATA);
-  });
+  it('refetch re-runs both adapter calls', async () => {
+    const { result } = renderHook(() => useClientes(), { wrapper: createWrapper() });
 
-  it('exposes a refetch function', async () => {
-    const wrapper = createWrapper();
-    const { result } = renderHook(() => useClientes(DEFAULT_PARAMS), { wrapper });
     await waitFor(() => {
       expect(result.current.isLoading).toBe(false);
     });
-    expect(typeof result.current.refetch).toBe('function');
-  });
+    expect(mockFindAllWithStatsUnpaged).toHaveBeenCalledTimes(1);
+    expect(mockFindRecurrenciaPct).toHaveBeenCalledTimes(1);
 
-  it('calling refetch triggers both adapter methods again', async () => {
-    const wrapper = createWrapper();
-    const { result } = renderHook(() => useClientes(DEFAULT_PARAMS), { wrapper });
-    await waitFor(() => {
-      expect(result.current.isLoading).toBe(false);
+    act(() => {
+      result.current.refetch();
     });
 
-    const rowsCallCount = mockFindAllWithStats.mock.calls.length;
-    const kpiCallCount = mockFindClienteKPI.mock.calls.length;
-
-    result.current.refetch();
-
     await waitFor(() => {
-      expect(mockFindAllWithStats.mock.calls.length).toBeGreaterThan(rowsCallCount);
-      expect(mockFindClienteKPI.mock.calls.length).toBeGreaterThan(kpiCallCount);
+      expect(mockFindAllWithStatsUnpaged).toHaveBeenCalledTimes(2);
     });
+    expect(mockFindRecurrenciaPct).toHaveBeenCalledTimes(2);
   });
 });

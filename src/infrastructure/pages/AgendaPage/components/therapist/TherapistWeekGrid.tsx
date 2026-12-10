@@ -1,305 +1,361 @@
-import React, { memo, useMemo } from 'react';
-import { useTranslation } from 'react-i18next';
+/**
+ * TherapistWeekGrid.tsx — «Tu semana» panel of «Mi semana».
+ *
+ * ≥ md: days as rows × hours as columns. Blocks are positioned in % of the
+ * visible hour range (09:00–20:00, widened when a cita falls outside), carry a
+ * colour bar by service family and open the quick-edit modal. Overlapping citas
+ * of the same day are stacked in lanes (greedy interval colouring). Days
+ * without a working window render a «Libranza» band; today is highlighted and
+ * carries the «ahora» line.
+ *
+ * < md: a vertical list per day with «10:00 · Nuria D.» chips.
+ */
+
+import { memo, useId, useMemo } from 'react';
+import type { ReactElement } from 'react';
 import type { IAgendaTherapistWeekDay, IAgendaAppointment } from '@domain/models/agenda.models';
-import type { TCitaId, TAgendaEvtVariant } from '@domain/types';
+import type { TCitaId } from '@domain/types';
 import {
-  formatHorasEnSala,
-  formatHoraLabel,
-  slotIndexFromTime,
-  slotSpanFromDuration,
-} from '@infra/utils/agenda.utils';
+  WEEK_TONES,
+  dateFromKey,
+  isActiveCita,
+  isVisibleCita,
+  minutesOfDay,
+  minutesToTime,
+  shortClientName,
+  timeToMinutes,
+  weekToneOf,
+} from './therapistAgenda.utils';
+import { useTherapistFormat } from './useTherapistFormat';
 import {
-  StyledTherWeekGrid,
-  StyledTherWeekScrollArea,
-  StyledTherWeekTimeHeader,
-  StyledTherWeekTimeCorner,
-  StyledTherWeekTimeRow,
-  StyledTherWeekTimeCell,
-  StyledTherWeekRows,
-  StyledTherWeekRow,
-  StyledTherWeekRowLabel,
-  StyledTherWeekRowDayName,
-  StyledTherWeekRowDayNumber,
-  StyledTherWeekRowMeta,
-  StyledTherWeekTrack,
-  StyledTherWeekSlotCell,
-  StyledTherWeekLane,
-  StyledTherWeekSundayLabel,
-  StyledTherMiniEvt,
-  StyledTherMiniEvtTime,
-  StyledTherMiniEvtClient,
-  StyledTherWeekLegend,
-  StyledTherWeekLegendTitle,
-  StyledTherWeekLegendItems,
-  StyledTherWeekLegendItem,
-  StyledTherWeekLegendDot,
-  StyledTherWeekLegendLabel,
+  StyledBlock,
+  StyledBlockClient,
+  StyledBlockTime,
+  StyledChip,
+  StyledHourHeader,
+  StyledHourLabel,
+  StyledHourLine,
+  StyledHourRuler,
+  StyledLegend,
+  StyledLegendItem,
+  StyledLegendSwatch,
+  StyledLibranzaBand,
+  StyledListChips,
+  StyledListDay,
+  StyledListDayLabel,
+  StyledListNote,
+  StyledNowLine,
+  StyledRowDayName,
+  StyledRowDayNumber,
+  StyledRowLabel,
+  StyledRowMeta,
+  StyledTrack,
+  StyledWeekGridDesktop,
+  StyledWeekList,
+  StyledWeekRow,
+  StyledWeekRows,
 } from './TherapistWeekGrid.styles';
 import {
-  AGENDA_SLOT_HEIGHT_PX,
-  THERAPIST_WEEK_START_HOUR,
-  THERAPIST_WEEK_TOTAL_SLOTS,
-} from '../../agenda.constants';
+  StyledPanel,
+  StyledPanelHeader,
+  StyledPanelPill,
+  StyledPanelState,
+  StyledPanelTitle,
+} from '../../views/TherapistAgendaView.styles';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 interface ITherapistWeekGridProps {
   readonly weekDays: readonly IAgendaTherapistWeekDay[];
+  /** `YYYY-MM-DD` keys of the days the therapist does not work. */
+  readonly libranzaDates: ReadonlySet<string>;
+  /** «30 nov – 6 dic». */
+  readonly rangeLabel: string;
+  readonly now: Date;
+  readonly isLoading?: boolean;
+  readonly isError?: boolean;
   readonly onAppointmentClick?: (id: TCitaId) => void;
 }
 
 interface ILanedAppointment {
   readonly appt: IAgendaAppointment;
-  readonly laneIndex: number;
+  readonly lane: number;
+  readonly start: number;
+  readonly end: number;
+}
+
+interface IDayLayout {
+  readonly day: IAgendaTherapistWeekDay;
+  readonly isLibranza: boolean;
+  /** Citas that count for «N citas» (no-shows excluded). */
+  readonly citaCount: number;
+  readonly laned: readonly ILanedAppointment[];
   readonly laneCount: number;
-  readonly slotStart: number;
-  readonly slotEnd: number;
-  readonly intraOffset: number;
 }
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
-const SLOT_WIDTH_PX = AGENDA_SLOT_HEIGHT_PX;
-const TRACK_WIDTH = THERAPIST_WEEK_TOTAL_SLOTS * SLOT_WIDTH_PX;
-const MAX_ANIM_DELAY_MS = 150;
+const DEFAULT_START_HOUR = 9;
+const DEFAULT_END_HOUR = 20;
 
-const LEGEND_ITEMS: readonly { variant: TAgendaEvtVariant; i18nKey: string }[] = [
-  { variant: 'gold', i18nKey: 'legend.gold' },
-  { variant: 'jungle', i18nKey: 'legend.jungle' },
-  { variant: 'clay', i18nKey: 'legend.clay' },
-  { variant: 'lotus', i18nKey: 'legend.lotus' },
-  { variant: 'pending', i18nKey: 'legend.pending' },
-  { variant: 'break', i18nKey: 'legend.break' },
-];
-
-// ── Lane assignment algorithm (greedy interval coloring) ──────────────────────
+// ── Lane assignment (greedy interval colouring) ───────────────────────────────
 
 /**
- * Assigns each appointment to a horizontal lane so overlapping appointments
- * are displayed in separate rows within the same day swimlane.
- *
- * Algorithm:
- * 1. Derive slotStart / slotEnd for each appointment (clamped to valid range).
- * 2. Sort by slotStart ascending.
- * 3. Greedy lane assignment: for each appointment, find the first lane whose
- *    last occupied slotEnd <= current slotStart. If none exists, open a new lane.
- * 4. Patch each entry with the final total laneCount.
+ * Sorts the day's citas by start and puts each one in the first lane whose last
+ * cita already ended; opens a new lane otherwise.
  */
-function computeLanes(
-  appointments: readonly IAgendaAppointment[],
-  startHour: number,
-  totalSlots: number,
-): ILanedAppointment[] {
-  if (appointments.length === 0) return [];
+function computeLanes(appointments: readonly IAgendaAppointment[]): ILanedAppointment[] {
+  const sorted = appointments
+    .map((appt) => {
+      const start = timeToMinutes(appt.startTime);
+      return { appt, start, end: Math.max(start + 1, start + appt.durationMin) };
+    })
+    .sort((a, b) => a.start - b.start);
 
-  const withBounds = appointments.map((appt) => {
-    const { slotIndex, intraFraction } = slotIndexFromTime(appt.startTime, startHour, totalSlots);
-    const span = slotSpanFromDuration(appt.durationMin);
-    const slotStart = Math.max(0, Math.min(slotIndex, totalSlots - 1));
-    const slotEnd = Math.max(1, Math.min(slotStart + span, totalSlots));
-    return { appt, slotStart, slotEnd, intraOffset: intraFraction };
-  });
-
-  withBounds.sort((a, b) => a.slotStart - b.slotStart);
-
-  // laneEnds[i] = the slotEnd of the last appointment placed in lane i
   const laneEnds: number[] = [];
-  const laneAssignments: number[] = [];
-
-  for (const item of withBounds) {
-    let assignedLane = -1;
-    for (let i = 0; i < laneEnds.length; i++) {
-      const end = laneEnds[i];
-      if (end <= item.slotStart) {
-        assignedLane = i;
-        break;
-      }
-    }
-    if (assignedLane === -1) {
-      assignedLane = laneEnds.length;
-      laneEnds.push(item.slotEnd);
+  return sorted.map((item) => {
+    let lane = laneEnds.findIndex((end) => end <= item.start);
+    if (lane === -1) {
+      lane = laneEnds.length;
+      laneEnds.push(item.end);
     } else {
-      laneEnds[assignedLane] = item.slotEnd;
+      laneEnds[lane] = item.end;
     }
-    laneAssignments.push(assignedLane);
+    return { ...item, lane };
+  });
+}
+
+/** Visible hour range: 09–20 by default, widened to fit every cita. */
+function computeHourRange(days: readonly IDayLayout[]): {
+  readonly from: number;
+  readonly to: number;
+} {
+  let from = DEFAULT_START_HOUR;
+  let to = DEFAULT_END_HOUR;
+  for (const d of days) {
+    for (const l of d.laned) {
+      from = Math.min(from, Math.floor(l.start / 60));
+      to = Math.max(to, Math.ceil(l.end / 60));
+    }
   }
-
-  const laneCount = laneEnds.length;
-
-  return withBounds.map((item, idx) => ({
-    appt: item.appt,
-    laneIndex: laneAssignments[idx],
-    laneCount,
-    slotStart: item.slotStart,
-    slotEnd: item.slotEnd,
-    intraOffset: item.intraOffset,
-  }));
+  return { from: Math.max(0, from), to: Math.min(24, Math.max(to, from + 1)) };
 }
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
 const TherapistWeekGridInner = ({
   weekDays,
+  libranzaDates,
+  rangeLabel,
+  now,
+  isLoading = false,
+  isError = false,
   onAppointmentClick,
-}: ITherapistWeekGridProps): React.ReactElement => {
-  const { t } = useTranslation('agenda');
+}: ITherapistWeekGridProps): ReactElement => {
+  const { t, weekdayShort, weekdayLong } = useTherapistFormat();
+  const titleId = useId();
 
-  const slots = Array.from({ length: THERAPIST_WEEK_TOTAL_SLOTS }, (_, i) => i);
+  // Deliberate memo (React Compiler is off): lane assignment is O(n log n) per
+  // day and this grid is memo()'d — re-run only when the week data changes,
+  // not on the view's minute tick or modal state.
+  const layout = useMemo(() => {
+    const days: IDayLayout[] = weekDays.map((day) => {
+      // No-shows stay drawn on the grid but do not count in «N citas».
+      const drawn = day.appointments.filter(isVisibleCita);
+      const citaCount = drawn.filter(isActiveCita).length;
+      const isLibranza = drawn.length === 0 && (libranzaDates.has(day.dateStr) || day.isLibranza);
+      const laned = computeLanes(drawn);
+      const laneCount = laned.reduce((max, l) => Math.max(max, l.lane + 1), 1);
+      return { day, isLibranza, citaCount, laned, laneCount };
+    });
+    return { days, range: computeHourRange(days) };
+  }, [weekDays, libranzaDates]);
 
-  // Pre-compute lane assignments for all days once per weekDays change (O(n log n)
-  // per day). useMemo: consumer is memo(TherapistWeekGrid) — avoids re-running the
-  // greedy interval-coloring algorithm when only unrelated parent state flips.
-  // Compiler is NOT enabled — see project_react_compiler_not_active.
-  const lanedByDay = useMemo(
-    () =>
-      weekDays.map((day) => {
-        const isDayOff = day.dayOfWeek === 7 || day.isLibranza;
-        const lanedAppts = isDayOff
-          ? []
-          : computeLanes(day.appointments, THERAPIST_WEEK_START_HOUR, THERAPIST_WEEK_TOTAL_SLOTS);
-        const laneCount = lanedAppts.length > 0 ? (lanedAppts[0]?.laneCount ?? 1) : 1;
-        return { day, isDayOff, lanedAppts, laneCount };
-      }),
-    [weekDays],
-  );
+  const { days, range } = layout;
+  const totalMin = (range.to - range.from) * 60;
+  const pctOf = (minutes: number): number =>
+    Math.min(100, Math.max(0, ((minutes - range.from * 60) / totalMin) * 100));
+  const hours = Array.from({ length: range.to - range.from + 1 }, (_, i) => range.from + i);
+  const nowMin = minutesOfDay(now);
+  const nowInRange = nowMin >= range.from * 60 && nowMin <= range.to * 60;
+
+  const blockLabel = (appt: IAgendaAppointment): string =>
+    t('therapist.weekly.blockAriaLabel', {
+      client: appt.clientName ?? '—',
+      from: appt.startTime,
+      to: appt.endTime,
+      service: appt.serviceName,
+      estado: t(`estado.${appt.estado}`),
+    });
 
   return (
-    <StyledTherWeekGrid aria-label={t('therapist.myWeek')}>
-      <StyledTherWeekScrollArea>
-        {/* ── Time ruler header ──────────────────────────────────────────── */}
-        <StyledTherWeekTimeHeader $trackWidth={TRACK_WIDTH}>
-          <StyledTherWeekTimeCorner>{t('therapist.week.cornerLabel')}</StyledTherWeekTimeCorner>
+    <StyledPanel aria-labelledby={titleId}>
+      <StyledPanelHeader>
+        <StyledPanelTitle id={titleId}>{t('therapist.weekly.panelTitle')}</StyledPanelTitle>
+        {rangeLabel !== '' && <StyledPanelPill>{rangeLabel}</StyledPanelPill>}
+      </StyledPanelHeader>
 
-          <StyledTherWeekTimeRow
-            $slotCount={THERAPIST_WEEK_TOTAL_SLOTS}
-            $slotWidthPx={SLOT_WIDTH_PX}
-            aria-hidden="true"
-          >
-            {slots.map((slot) => {
-              const isHour = slot % 2 === 0;
-              const isLast = slot === THERAPIST_WEEK_TOTAL_SLOTS - 1;
-              return (
-                <StyledTherWeekTimeCell key={slot} $isHour={isHour} $isLast={isLast}>
-                  {formatHoraLabel(slot, THERAPIST_WEEK_START_HOUR)}
-                </StyledTherWeekTimeCell>
-              );
-            })}
-          </StyledTherWeekTimeRow>
-        </StyledTherWeekTimeHeader>
-
-        {/* ── Day swimlane rows ──────────────────────────────────────────── */}
-        <StyledTherWeekRows>
-          {lanedByDay.map(({ day, isDayOff, lanedAppts, laneCount }) => (
-            <StyledTherWeekRow key={day.dateStr} $trackWidth={TRACK_WIDTH} $laneCount={laneCount}>
-              {/* ── Row label (sticky left) ─────────────────────────── */}
-              {/* $isToday/$isDayOff let the sticky label paint the SAME band
-                    as the track so the tint reads as one continuous strip. */}
-              <StyledTherWeekRowLabel $isToday={day.isToday} $isDayOff={isDayOff}>
-                <StyledTherWeekRowDayName $tinted={day.isToday || isDayOff}>
-                  {day.label}
-                </StyledTherWeekRowDayName>
-                <StyledTherWeekRowDayNumber $isToday={day.isToday && !isDayOff}>
-                  {day.dateNumber}
-                </StyledTherWeekRowDayNumber>
-                {isDayOff ? (
-                  <StyledTherWeekRowMeta $isDayOff>
-                    {t('therapist.week.descanso')}
-                  </StyledTherWeekRowMeta>
-                ) : (
-                  <StyledTherWeekRowMeta $isToday={day.isToday}>
-                    {t('therapist.week.rowCitas', { count: day.citaCount })}
-                    {day.hoursWorked > 0 &&
-                      ` + ${formatHorasEnSala(day.hoursWorked)} ${t('therapist.week.rowHoras')}`}
-                  </StyledTherWeekRowMeta>
-                )}
-              </StyledTherWeekRowLabel>
-
-              {/* ── Horizontal swimlane track ───────────────────────── */}
-              <StyledTherWeekTrack $isDayOff={isDayOff} $isToday={day.isToday} $isPast={day.isPast}>
-                {/* Absolutely positioned slot cells — span full track height */}
-                {slots.map((slot) => (
-                  <StyledTherWeekSlotCell
-                    key={slot}
-                    $slotIndex={slot}
-                    $slotWidthPx={SLOT_WIDTH_PX}
-                    $isHour={slot % 2 === 0}
-                    $isLast={slot === THERAPIST_WEEK_TOTAL_SLOTS - 1}
-                    aria-hidden="true"
-                  />
+      {isLoading ? (
+        <StyledPanelState role="status" aria-live="polite">
+          {t('loading')}
+        </StyledPanelState>
+      ) : isError ? (
+        <StyledPanelState role="alert" $tone="error">
+          {t('therapist.weekly.error')}
+        </StyledPanelState>
+      ) : (
+        <>
+          {/* ── ≥ md: horizontal grid ─────────────────────────────────────── */}
+          <StyledWeekGridDesktop>
+            <StyledHourHeader aria-hidden="true">
+              <StyledHourRuler>
+                {hours.map((h, i) => (
+                  <StyledHourLabel key={h} $pct={pctOf(h * 60)} $minor={i % 2 === 1}>
+                    {minutesToTime(h * 60)}
+                  </StyledHourLabel>
                 ))}
+              </StyledHourRuler>
+            </StyledHourHeader>
 
-                {/* Day-off label centered over the hatch */}
-                {isDayOff && (
-                  <StyledTherWeekSundayLabel>
-                    {t('therapist.week.sundayLabel')}
-                  </StyledTherWeekSundayLabel>
-                )}
+            <StyledWeekRows aria-label={t('therapist.weekly.gridAriaLabel')}>
+              {days.map(({ day, isLibranza, citaCount, laned, laneCount }) => {
+                const date = dateFromKey(day.dateStr);
+                return (
+                  <StyledWeekRow key={day.dateStr} $today={day.isToday}>
+                    <StyledRowLabel>
+                      <StyledRowDayName $today={day.isToday} aria-hidden="true">
+                        {weekdayShort(date)}
+                      </StyledRowDayName>
+                      <StyledRowDayNumber aria-hidden="true">{day.dateNumber}</StyledRowDayNumber>
+                      <StyledRowMeta>
+                        {isLibranza
+                          ? t('therapist.weekly.dayFree')
+                          : t('therapist.weekly.dayMeta', { count: citaCount })}
+                      </StyledRowMeta>
+                      <span className="sr-only">
+                        {`${weekdayLong(date)} ${String(day.dateNumber)}${
+                          day.isToday ? ` · ${t('therapist.weekly.today')}` : ''
+                        }`}
+                      </span>
+                    </StyledRowLabel>
 
-                {/* Event lanes — one absolute layer per lane index */}
-                {Array.from({ length: laneCount }, (_, laneIdx) => {
-                  const laneAppts = lanedAppts.filter((la) => la.laneIndex === laneIdx);
-                  return (
-                    <StyledTherWeekLane key={laneIdx} $laneIndex={laneIdx} $laneCount={laneCount}>
-                      {laneAppts.map(({ appt, slotStart, intraOffset }) => {
-                        const span = slotSpanFromDuration(appt.durationMin);
-                        const delay = Math.min(laneIdx * 30 + slotStart * 3, MAX_ANIM_DELAY_MS);
+                    <StyledTrack $lanes={isLibranza ? 1 : laneCount}>
+                      {hours.map((h) => (
+                        <StyledHourLine key={h} $pct={pctOf(h * 60)} aria-hidden="true" />
+                      ))}
+
+                      {isLibranza && (
+                        <StyledLibranzaBand>{t('therapist.weekly.libranza')}</StyledLibranzaBand>
+                      )}
+
+                      {laned.map(({ appt, lane, start, end }) => {
+                        const tone = weekToneOf(appt);
+                        const left = pctOf(start);
                         return (
-                          <StyledTherMiniEvt
+                          <StyledBlock
                             key={appt.id}
-                            $variant={appt.evtVariant}
-                            $slotStart={slotStart}
-                            $slotSpan={span}
-                            $intraOffset={intraOffset}
-                            $slotWidthPx={SLOT_WIDTH_PX}
-                            $delay={delay}
-                            tabIndex={0}
-                            role="button"
-                            aria-label={`${appt.clientName ?? '—'} · ${appt.startTime}–${appt.endTime}`}
+                            type="button"
+                            $tone={tone}
+                            $left={left}
+                            $width={Math.max(pctOf(end) - left, 0.5)}
+                            $lane={lane}
+                            aria-label={blockLabel(appt)}
                             onClick={() => onAppointmentClick?.(appt.id)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter' || e.key === ' ') {
-                                e.preventDefault();
-                                onAppointmentClick?.(appt.id);
-                              }
-                            }}
                           >
-                            <StyledTherMiniEvtTime>{appt.startTime}</StyledTherMiniEvtTime>
-                            <StyledTherMiniEvtClient>
-                              {appt.clientName ?? '—'}
-                            </StyledTherMiniEvtClient>
-                          </StyledTherMiniEvt>
+                            <StyledBlockTime>{appt.startTime}</StyledBlockTime>
+                            <StyledBlockClient aria-hidden="true">
+                              {tone === 'noShow'
+                                ? t('therapist.weekly.tone.noShow')
+                                : shortClientName(appt.clientName)}
+                            </StyledBlockClient>
+                          </StyledBlock>
                         );
                       })}
-                    </StyledTherWeekLane>
-                  );
-                })}
-              </StyledTherWeekTrack>
-            </StyledTherWeekRow>
-          ))}
-        </StyledTherWeekRows>
-      </StyledTherWeekScrollArea>
 
-      {/* ── Legend footer ──────────────────────────────────────────────── */}
-      <StyledTherWeekLegend aria-label={t('rail.legendTitle')}>
-        <StyledTherWeekLegendTitle>{t('rail.legendTitle')}</StyledTherWeekLegendTitle>
-        <StyledTherWeekLegendItems>
-          {LEGEND_ITEMS.map(({ variant, i18nKey }) => (
-            <StyledTherWeekLegendItem key={variant}>
-              <StyledTherWeekLegendDot $variant={variant} />
-              <StyledTherWeekLegendLabel>{t(i18nKey)}</StyledTherWeekLegendLabel>
-            </StyledTherWeekLegendItem>
-          ))}
-        </StyledTherWeekLegendItems>
-      </StyledTherWeekLegend>
-    </StyledTherWeekGrid>
+                      {day.isToday && nowInRange && (
+                        <StyledNowLine
+                          $pct={pctOf(nowMin)}
+                          role="img"
+                          aria-label={t('therapist.weekly.nowLine', {
+                            time: minutesToTime(nowMin),
+                          })}
+                        />
+                      )}
+                    </StyledTrack>
+                  </StyledWeekRow>
+                );
+              })}
+            </StyledWeekRows>
+          </StyledWeekGridDesktop>
+
+          {/* ── < md: vertical list ──────────────────────────────────────── */}
+          <StyledWeekList aria-label={t('therapist.weekly.gridAriaLabel')}>
+            {days.map(({ day, isLibranza, laned }) => {
+              const date = dateFromKey(day.dateStr);
+              return (
+                <StyledListDay key={day.dateStr} $today={day.isToday}>
+                  <StyledListDayLabel>
+                    <StyledRowDayName $today={day.isToday} aria-hidden="true">
+                      {weekdayShort(date)}
+                    </StyledRowDayName>
+                    <StyledRowDayNumber aria-hidden="true">{day.dateNumber}</StyledRowDayNumber>
+                    <span className="sr-only">
+                      {`${weekdayLong(date)} ${String(day.dateNumber)}${
+                        day.isToday ? ` · ${t('therapist.weekly.today')}` : ''
+                      }`}
+                    </span>
+                  </StyledListDayLabel>
+
+                  {isLibranza ? (
+                    <StyledListNote $libranza>{t('therapist.weekly.libranza')}</StyledListNote>
+                  ) : laned.length === 0 ? (
+                    <StyledListNote>{t('therapist.weekly.noCitas')}</StyledListNote>
+                  ) : (
+                    <StyledListChips>
+                      {laned.map(({ appt }) => {
+                        const tone = weekToneOf(appt);
+                        const text = `${appt.startTime} · ${shortClientName(appt.clientName)}${
+                          tone === 'noShow' ? ` · ${t('therapist.weekly.noShowSuffix')}` : ''
+                        }`;
+                        return (
+                          <li key={appt.id}>
+                            <StyledChip
+                              type="button"
+                              $tone={tone}
+                              aria-label={blockLabel(appt)}
+                              onClick={() => onAppointmentClick?.(appt.id)}
+                            >
+                              {text}
+                            </StyledChip>
+                          </li>
+                        );
+                      })}
+                    </StyledListChips>
+                  )}
+                </StyledListDay>
+              );
+            })}
+          </StyledWeekList>
+
+          <StyledLegend aria-label={t('therapist.weekly.legendAriaLabel')}>
+            {WEEK_TONES.map((tone) => (
+              <StyledLegendItem key={tone}>
+                <StyledLegendSwatch $tone={tone} aria-hidden="true" />
+                {t(`therapist.weekly.tone.${tone}`)}
+              </StyledLegendItem>
+            ))}
+          </StyledLegend>
+        </>
+      )}
+    </StyledPanel>
   );
 };
 
 /**
- * memo(): the week grid runs computeLanes (O(n log n)) per day row on every render.
- * Wrapping prevents those recomputations when parent state unrelated to weekDays
- * changes (e.g. a KPI refetch in TherapistAgendaView). The lanedByDay useMemo
- * above is the key work-avoider; memo() ensures it is only run when props change.
- * Compiler is NOT enabled — see project_react_compiler_not_active.
+ * memo(): the view re-renders on modal / mode state; the grid's props are stable
+ * across those renders (weekDays from React Query, libranzaDates memoised in the
+ * view, `now` only changes on the minute tick), so memo() skips them. On the
+ * minute tick only the «ahora» line moves — the lane layout stays memoised.
+ * Compiler is NOT enabled — see CLAUDE.md.
  */
 export const TherapistWeekGrid = memo(TherapistWeekGridInner);

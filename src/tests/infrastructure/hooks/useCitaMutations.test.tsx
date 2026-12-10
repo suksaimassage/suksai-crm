@@ -218,6 +218,32 @@ describe('useReassignCita', () => {
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['agenda'] });
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['cita', 42] });
   });
+
+  it('invalidates the ["dashboard"] family on success (Dashboard «Equipo hoy» / KPIs)', async () => {
+    mockReschedule.mockResolvedValue(makeCita({ id: 42 }));
+    const { wrapper, invalidateSpy } = setup();
+    const { result } = renderHook(() => useReassignCita(), { wrapper });
+
+    result.current.mutate({ citaId: 42, usuarioId: 77 });
+
+    await waitFor(() => {
+      expect(result.current.isSuccess).toBe(true);
+    });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['dashboard'] });
+  });
+
+  it('does not invalidate ["dashboard"] when the reassignment fails', async () => {
+    mockReschedule.mockRejectedValue(new Error('therapist busy'));
+    const { wrapper, invalidateSpy } = setup();
+    const { result } = renderHook(() => useReassignCita(), { wrapper });
+
+    result.current.mutate({ citaId: 42, usuarioId: 77 });
+
+    await waitFor(() => {
+      expect(result.current.isError).toBe(true);
+    });
+    expect(invalidateSpy).not.toHaveBeenCalledWith({ queryKey: ['dashboard'] });
+  });
 });
 
 // ════════════════════════════════════════════════════════════════════════════

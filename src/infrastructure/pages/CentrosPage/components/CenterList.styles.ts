@@ -1,211 +1,294 @@
-import styled from 'styled-components';
+/**
+ * CenterList.styles.ts
+ *
+ *   ≥ xl   left column: stacked centre cards, «+ Añadir centro», network summary
+ *   md–xl  full width above the detail: cards in 2 columns, no summary
+ *   < md   stacked cards, no summary
+ *
+ * Selected card: gold border + gold tint, dark glyph tile.
+ */
 
-export const StyledCenterListCard = styled.div`
-  background: ${({ theme }) =>
-    theme.isDark ? theme.color.background.card : theme.color.neutralWarm[50]};
-  border: ${({ theme }) => theme.border.width.xs} ${({ theme }) => theme.border.style.solid}
-    ${({ theme }) =>
-      theme.isDark ? theme.border.color.neutral.light : theme.border.color.neutral.subtle};
-  border-radius: ${({ theme }) => theme.border.radius.lg};
-  overflow: hidden;
+import styled, { css } from 'styled-components';
+import {
+  cardSurface,
+  focusRing,
+  hairline,
+  reducedMotion,
+  serifTitle,
+  warmFill,
+} from './centros.shared.styles';
+
+export const StyledListCard = styled.section`
+  ${cardSurface}
+  ${({ theme }) => css`
+    display: flex;
+    flex-direction: column;
+    gap: ${theme.spacing.md};
+    min-width: 0;
+    padding: ${theme.spacing.md};
+  `}
 `;
 
-export const StyledSidebarHeader = styled.div`
+export const StyledListHeader = styled.div`
+  ${({ theme }) => css`
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: ${theme.spacing.sm};
+  `}
+`;
+
+export const StyledListTitle = styled.h2`
+  ${serifTitle}
+  font-size: ${({ theme }) => theme.typography.size.xl};
+`;
+
+export const StyledEmptyList = styled.p`
+  ${({ theme }) => css`
+    margin: 0;
+    padding: ${theme.spacing.lg} ${theme.spacing.md};
+    border-radius: ${theme.border.radius.lg};
+    background: ${warmFill(theme)};
+    color: ${theme.color.text.secondary};
+    font-family: ${theme.typography.font.body};
+    font-size: ${theme.typography.size.sm};
+    text-align: center;
+  `}
+`;
+
+export const StyledCenterItems = styled.ul`
+  ${({ theme }) => css`
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: ${theme.spacing.sm};
+    margin: 0;
+    padding: 0;
+    list-style: none;
+
+    @media (min-width: ${theme.breakpoint.md}) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    @media (min-width: ${theme.breakpoint.xl}) {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  `}
+`;
+
+export const StyledCenterGlyph = styled.span`
+  ${({ theme }) => css`
+    display: inline-grid;
+    place-items: center;
+    flex-shrink: 0;
+    width: 40px;
+    height: 40px;
+    border-radius: ${theme.border.radius.md};
+    background: ${warmFill(theme)};
+    color: ${theme.isDark ? theme.color.brand.gold[300] : theme.color.brand.jungle[700]};
+
+    svg {
+      width: 18px;
+      height: 18px;
+    }
+  `}
+`;
+
+export const StyledCenterCard = styled.button<{ readonly $inactive: boolean }>`
+  ${({ theme, $inactive }) => css`
+    /* Anchors the visually-hidden occupancy text. */
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: ${theme.spacing.sm};
+    width: 100%;
+    height: 100%;
+    padding: ${theme.spacing.md};
+    border: ${theme.border.width.xs} solid ${hairline(theme)};
+    border-radius: ${theme.border.radius.xl ?? theme.border.radius.lg};
+    background: ${theme.color.background.card};
+    color: ${theme.color.text.primary};
+    text-align: left;
+    cursor: pointer;
+    opacity: ${$inactive ? 0.75 : 1};
+    transition:
+      border-color ${theme.transition.duration.fast} ${theme.transition.timing.easeOut},
+      background ${theme.transition.duration.fast} ${theme.transition.timing.easeOut};
+
+    &:hover:not([aria-pressed='true']) {
+      border-color: ${theme.isDark ? theme.color.neutral[400] : theme.color.neutralWarm[300]};
+    }
+
+    &[aria-pressed='true'] {
+      border-color: ${theme.color.brand.gold[400]};
+      background: ${theme.isDark ? theme.color.background.elevated : theme.color.brand.gold.bg};
+      box-shadow: inset 3px 0 0 ${theme.color.brand.gold[400]};
+    }
+
+    &[aria-pressed='true'] ${StyledCenterGlyph} {
+      background: ${theme.isDark ? theme.color.brand.gold[400] : theme.color.brand.ink[900]};
+      color: ${theme.isDark ? theme.color.brand.ink[900] : theme.color.brand.gold[300]};
+    }
+  `}
+  ${focusRing}
+  ${reducedMotion}
+`;
+
+export const StyledCenterHead = styled.span`
+  ${({ theme }) => css`
+    display: flex;
+    align-items: flex-start;
+    gap: ${theme.spacing.sm};
+    min-width: 0;
+  `}
+`;
+
+export const StyledCenterText = styled.span`
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: ${({ theme }) => `${theme.spacing.md} ${theme.spacing.lg}`};
-  border-bottom: ${({ theme }) => theme.border.width.xs} ${({ theme }) => theme.border.style.solid}
-    ${({ theme }) => theme.border.color.neutral.light};
-`;
-
-export const StyledSidebarTitle = styled.span`
-  font-family: ${({ theme }) => theme.typography.font.body};
-  font-size: ${({ theme }) => theme.typography.size.sm};
-  font-weight: 700;
-  color: ${({ theme }) => theme.color.text.primary};
-`;
-
-export const StyledSidebarTitleAccent = styled.em`
-  font-style: italic;
-  color: ${({ theme }) => theme.color.intent.primary};
-`;
-
-export const StyledSidebarCount = styled.span`
-  font-family: ${({ theme }) => theme.typography.font.body};
-  font-size: ${({ theme }) => theme.typography.size.xs};
-  color: ${({ theme }) => theme.color.text.tertiary};
-`;
-
-export const StyledCenterListItem = styled.button<{
-  readonly $selected: boolean;
-  readonly $inactive: boolean;
-}>`
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: ${({ theme }) => theme.spacing.md};
-  padding: ${({ theme }) => `${theme.spacing.md} ${theme.spacing.lg}`};
-  background: ${({ theme, $selected }) =>
-    $selected
-      ? theme.isDark
-        ? theme.border.color.neutral.light
-        : theme.border.color.neutral.subtle
-      : theme.color.intent.primary + '0d'};
-  border: none;
-  border-bottom: ${({ theme }) => theme.border.width.xs} ${({ theme }) => theme.border.style.solid}
-    ${({ theme }) => theme.border.color.neutral.subtle};
-  box-shadow: ${({ theme, $selected }) =>
-    $selected ? `inset 3px 0 0 ${theme.color.accent.secondary}` : 'none'};
-  text-align: left;
-  cursor: pointer;
-  transition: background 150ms ease; /* [TOKEN GAP] inline duration */
-  opacity: ${({ $inactive }) => ($inactive ? 0.55 : 1)};
-
-  &:last-child {
-    border-bottom: none;
-  }
-
-  &:hover:not([aria-pressed='true']) {
-    background: ${({ theme, $inactive }) =>
-      $inactive ? 'transparent' : theme.color.background.neutral};
-  }
-
-  &:focus-visible {
-    outline: 2px solid ${({ theme }) => theme.color.intent.focusRing};
-    outline-offset: -2px;
-  }
-`;
-
-export const StyledCenterAvatarSquare = styled.div<{ readonly $colorIndex: number }>`
-  width: 40px; /* [TOKEN GAP] no 40px size token */
-  height: 40px;
-  flex-shrink: 0;
-  border-radius: ${({ theme }) => theme.border.radius.md};
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-family: ${({ theme }) => theme.typography.font.display};
-  font-size: ${({ theme }) => theme.typography.size.lg};
-  font-weight: 700;
-  /* [TOKEN GAP] no avatar color palette in theme — cycling available semantic colors */
-  background: ${({ $colorIndex, theme }) => {
-    const palette = [
-      theme.color.accent.secondary,
-      theme.color.background.dark,
-      theme.color.background.dark,
-      theme.color.background.dark,
-      theme.color.text.tertiary,
-    ];
-    return palette[$colorIndex % 5];
-  }};
-  color: ${({ $colorIndex, theme }) =>
-    $colorIndex % 5 === 0 ? theme.color.text.primary : theme.color.text.inverse};
-`;
-
-export const StyledCenterItemBody = styled.div`
-  flex: 1;
-  min-width: 0;
-  display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
-  gap: 2px; /* [TOKEN GAP] */
+  gap: ${({ theme }) => theme.spacing.xxs};
+  min-width: 0;
 `;
 
-export const StyledCenterItemName = styled.span`
-  font-family: ${({ theme }) => theme.typography.font.body};
-  font-size: ${({ theme }) => theme.typography.size.sm};
-  font-weight: 700;
-  color: ${({ theme }) => theme.color.text.primary};
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  display: block;
+export const StyledCenterName = styled.span`
+  ${serifTitle}
+  ${({ theme }) => css`
+    font-size: ${theme.typography.size.lg};
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  `}
 `;
 
-export const StyledCenterItemNameAccent = styled.em`
-  font-style: italic;
-  color: ${({ theme }) => theme.color.intent.primary};
+export const StyledCenterMeta = styled.span`
+  ${({ theme }) => css`
+    font-family: ${theme.typography.font.body};
+    font-size: ${theme.typography.size.sm};
+    color: ${theme.color.text.secondary};
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  `}
 `;
 
-export const StyledCenterItemMeta = styled.span`
-  font-family: ${({ theme }) => theme.typography.font.body};
-  font-size: ${({ theme }) => theme.typography.size.xs};
-  color: ${({ theme }) => theme.color.text.secondary};
-  display: block;
-`;
-
-export const StyledCenterItemStats = styled.div`
-  display: flex;
-  align-items: center;
-  gap: ${({ theme }) => theme.spacing.xs};
-  margin-top: 2px; /* [TOKEN GAP] */
-`;
-
-export const StyledCenterItemStatText = styled.span`
-  font-family: ${({ theme }) => theme.typography.font.body};
-  font-size: ${({ theme }) => theme.typography.size['2xs']};
-  color: ${({ theme }) => theme.color.text.secondary};
-`;
-
-export const StyledCenterItemStatIcon = styled.span`
-  color: ${({ theme }) => theme.color.text.tertiary};
-  display: flex;
-  align-items: center;
-  flex-shrink: 0;
-`;
-
-export const StyledCenterItemRight = styled.div`
+export const StyledCenterOcc = styled.span`
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 1px; /* [TOKEN GAP] */
   flex-shrink: 0;
 `;
 
-export const StyledCenterOccupancy = styled.span<{ readonly $hasIncident: boolean }>`
-  font-family: ${({ theme }) => theme.typography.font.body};
-  font-size: ${({ theme }) => theme.typography.size.sm};
-  font-weight: 700;
-  color: ${({ theme, $hasIncident }) =>
-    $hasIncident ? theme.color.intent.warning : theme.color.text.primary};
+export const StyledCenterOccValue = styled.span`
+  ${serifTitle}
+  font-size: ${({ theme }) => theme.typography.size.lg};
+  white-space: nowrap;
 `;
 
-export const StyledCenterTodayLabel = styled.span`
-  font-family: ${({ theme }) => theme.typography.font.body};
-  font-size: ${({ theme }) => theme.typography.size['2xs']};
-  color: ${({ theme }) => theme.color.text.secondary};
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
+export const StyledCenterOccLabel = styled.span`
+  ${({ theme }) => css`
+    font-family: ${theme.typography.font.body};
+    font-size: ${theme.typography.size['2xs'] ?? theme.typography.size.xs};
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: ${theme.color.text.secondary};
+  `}
 `;
 
-export const StyledSidebarFooter = styled.div`
-  padding: ${({ theme }) => `${theme.spacing.sm} ${theme.spacing.lg}`};
-  border-top: ${({ theme }) => theme.border.width.xs} ${({ theme }) => theme.border.style.solid}
-    ${({ theme }) =>
-      theme.isDark ? theme.border.color.neutral.light : theme.border.color.neutral.subtle};
+export const StyledCenterStats = styled.span`
+  ${({ theme }) => css`
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: ${theme.spacing.xs} ${theme.spacing.md};
+    padding-top: ${theme.spacing.sm};
+    border-top: ${theme.border.width.xs} solid ${hairline(theme)};
+
+    > :last-child {
+      margin-left: auto;
+    }
+  `}
 `;
 
-export const StyledInactiveBadge = styled.span`
-  display: inline-flex;
-  align-items: center;
-  line-height: 1;
-  background: ${({ theme }) => theme.color.background.neutral};
-  border: 1px solid ${({ theme }) => theme.border.color.neutral.medium};
-  border-radius: ${({ theme }) => theme.border.radius.full};
-  color: ${({ theme }) => theme.color.text.disabled};
-  font-family: ${({ theme }) => theme.typography.font.body};
-  font-size: ${({ theme }) => theme.typography.size['2xs']};
-  font-weight: ${({ theme }) => theme.typography.weight.medium};
-  padding: ${({ theme }) => `${theme.spacing.xxs} ${theme.spacing.xs}`};
+export const StyledCenterStat = styled.span`
+  ${({ theme }) => css`
+    display: inline-flex;
+    align-items: center;
+    gap: ${theme.spacing.xs};
+    font-family: ${theme.typography.font.body};
+    font-size: ${theme.typography.size.sm};
+    color: ${theme.color.text.primary};
+
+    svg {
+      width: 14px;
+      height: 14px;
+      color: ${theme.color.text.secondary};
+    }
+  `}
 `;
 
-export const StyledEmptyList = styled.div`
-  padding: ${({ theme }) => theme.spacing.xl};
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: ${({ theme }) => theme.spacing.sm};
-  color: ${({ theme }) => theme.color.text.disabled};
-  min-height: 120px;
+// ── Network summary (desktop only) ───────────────────────────────────────────
+
+export const StyledSummary = styled.section`
+  ${({ theme }) => css`
+    display: none;
+    flex-direction: column;
+    gap: ${theme.spacing.md};
+    padding: ${theme.spacing.md};
+    border-radius: ${theme.border.radius.xl ?? theme.border.radius.lg};
+    background: ${warmFill(theme)};
+
+    dl {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      margin: 0;
+    }
+
+    @media (min-width: ${theme.breakpoint.xl}) {
+      display: flex;
+    }
+  `}
+`;
+
+export const StyledSummaryTitle = styled.h3`
+  ${({ theme }) => css`
+    margin: 0;
+    font-family: ${theme.typography.font.body};
+    font-size: ${theme.typography.size.xs};
+    font-weight: ${theme.typography.weight.semibold};
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: ${theme.color.text.secondary};
+  `}
+`;
+
+export const StyledSummaryCell = styled.div`
+  ${({ theme }) => css`
+    display: flex;
+    flex-direction: column-reverse;
+    justify-content: flex-end;
+    gap: ${theme.spacing.xxs};
+    padding: 0 ${theme.spacing.md};
+
+    &:first-child {
+      padding-left: 0;
+    }
+
+    & + & {
+      border-left: ${theme.border.width.xs} solid
+        ${theme.isDark ? theme.border.color.neutral.medium : theme.color.neutralWarm[300]};
+    }
+  `}
+`;
+
+export const StyledSummaryValue = styled.dd`
+  ${serifTitle}
+  font-size: ${({ theme }) => theme.typography.size['2xl']};
+`;
+
+export const StyledSummaryLabel = styled.dt`
+  ${({ theme }) => css`
+    font-family: ${theme.typography.font.body};
+    font-size: ${theme.typography.size.xs};
+    color: ${theme.color.text.secondary};
+  `}
 `;

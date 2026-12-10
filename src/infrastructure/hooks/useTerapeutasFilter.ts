@@ -4,6 +4,10 @@
  * Manages filter + sort state for the Terapeutas page.
  * Counts are computed from the full unfiltered aggregate list so that
  * tab badges reflect total counts, not search-reduced counts.
+ *
+ * «Todos» means the ACTIVE team: inactive therapists only appear (and are only
+ * counted) in their own «Inactivos» tab. The search matches the full name AND
+ * the especialidades (accent- and case-insensitive).
  */
 
 import { useState } from 'react';
@@ -30,7 +34,7 @@ const DEFAULT_STATE: ITerapeutasFilterState = {
 function matchesTab(estado: TTerapeutaEstado, tab: TTerapeutasTab): boolean {
   switch (tab) {
     case 'todos':
-      return true;
+      return estado !== 'inactivo';
     case 'en_sala':
       return estado === 'en_sala';
     case 'disponibles':
@@ -40,6 +44,16 @@ function matchesTab(estado: TTerapeutaEstado, tab: TTerapeutasTab): boolean {
     case 'inactivos':
       return estado === 'inactivo';
   }
+}
+
+/** Lower-case without diacritics, so «tailandes» finds «Tailandés». */
+function normalizeSearch(value: string): string {
+  return value.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+}
+
+function matchesSearch(a: ITerapeutaAggregate, needle: string): boolean {
+  const haystack = [`${a.nombre} ${a.apellidos}`, ...a.especialidades];
+  return haystack.some((text) => normalizeSearch(text).includes(needle));
 }
 
 function sortAggregates(
@@ -104,7 +118,7 @@ export const useTerapeutasFilter = (
     filterState.sort !== DEFAULT_STATE.sort;
 
   const counts: Record<TTerapeutasTab, number> = {
-    todos: aggregates.length,
+    todos: aggregates.filter((a) => a.estadoActual !== 'inactivo').length,
     en_sala: aggregates.filter((a) => a.estadoActual === 'en_sala').length,
     disponibles: aggregates.filter((a) => a.estadoActual === 'disponible').length,
     descanso: aggregates.filter(
@@ -117,15 +131,12 @@ export const useTerapeutasFilter = (
     new Set(aggregates.flatMap((a) => [...a.especialidades])),
   ).sort();
 
-  const searchLower = filterState.search.toLowerCase();
+  const searchNeedle = normalizeSearch(filterState.search.trim());
 
   const filtered = sortAggregates(
     aggregates.filter((a) => {
       if (!matchesTab(a.estadoActual, filterState.tab)) return false;
-      if (
-        filterState.search !== '' &&
-        !(a.nombre + ' ' + a.apellidos).toLowerCase().includes(searchLower)
-      ) {
+      if (searchNeedle !== '' && !matchesSearch(a, searchNeedle)) {
         return false;
       }
       if (

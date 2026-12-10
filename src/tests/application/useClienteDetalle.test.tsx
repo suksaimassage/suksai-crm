@@ -6,11 +6,11 @@
  *   - clienteId=1 no longer returns MOCK_LUCIA_DETALLE — calls real adapters
  *   - mock fallback path is gone: every non-null clienteId triggers real fetches
  *   - notaFecha is always null (clientes table has no updated_at column)
- *   - plan is always null, puntos always 0, gastoAnio always 0
+ *   - plan is always null, puntos always 0; gastoAnio (EUROS) from sumYTDGastoByCliente
  *   - totalVisitasAnio comes from citaAdapter.countYTDByCliente (adapter, not supabase direct)
  *   - preferencias are parsed from observaciones by comma-splitting
  *   - proximaCita from findEnrichedByCliente(id, { limit:1, onlyFuture:true })
- *   - citasRecientes from findEnrichedByCliente(id, { limit:5, onlyPast:true })
+ *   - citasRecientes from findEnrichedByCliente(id, { limit:30, onlyPast:true }) (Historial tab)
  *
  * Mock strategy:
  *   - SupabaseClienteAdapter and SupabaseCitaAdapter are mocked as real class
@@ -32,6 +32,7 @@ import type { ICitaEnriquecida } from '@infra/pages/ClientesPage/Clientes.types'
 const mockClienteFindById = vi.fn();
 const mockCitaFindEnriched = vi.fn();
 const mockCountYTD = vi.fn();
+const mockSumYTD = vi.fn((_clienteId: unknown, _startOfYear: unknown) => Promise.resolve(0));
 
 // ── Adapter mocks ─────────────────────────────────────────────────────────────
 // Must be real class constructors — the hook creates instances at module load.
@@ -85,8 +86,8 @@ vi.mock('@infra/adapters/SupabaseCitaAdapter', () => ({
       return mockCountYTD(...args) as Promise<unknown>;
     }
     // sumYTDGastoByCliente: called by useClienteDetalle for gastoAnio
-    sumYTDGastoByCliente(_clienteId: unknown, _startOfYear: unknown): Promise<number> {
-      return Promise.resolve(0);
+    sumYTDGastoByCliente(clienteId: unknown, startOfYear: unknown): Promise<number> {
+      return mockSumYTD(clienteId, startOfYear);
     }
     findById() {
       return Promise.resolve(null);
@@ -258,13 +259,28 @@ describe('useClienteDetalle — real fetch path (non-null clienteId)', () => {
     expect(result.current.detalle?.puntos).toBe(0);
   });
 
-  it('gastoAnio is 0 (pagos table not migrated)', async () => {
+  it('gastoAnio (EUROS) comes from citaAdapter.sumYTDGastoByCliente with startOfYear', async () => {
+    mockSumYTD.mockResolvedValueOnce(245.5);
     const wrapper = createWrapper();
     const { result } = renderHook(() => useClienteDetalle(42), { wrapper });
     await waitFor(() => {
       expect(result.current.isLoading).toBe(false);
     });
-    expect(result.current.detalle?.gastoAnio).toBe(0);
+    expect(result.current.detalle?.gastoAnio).toBe(245.5);
+    expect(mockSumYTD).toHaveBeenCalledWith(
+      42,
+      new Date(new Date().getFullYear(), 0, 1).toISOString(),
+    );
+  });
+
+  it('requests 1 future cita and up to 30 past citas (Historial tab)', async () => {
+    const wrapper = createWrapper();
+    const { result } = renderHook(() => useClienteDetalle(42), { wrapper });
+    await waitFor(() => {
+      expect(result.current.isLoading).toBe(false);
+    });
+    expect(mockCitaFindEnriched).toHaveBeenCalledWith(42, { limit: 1, onlyFuture: true });
+    expect(mockCitaFindEnriched).toHaveBeenCalledWith(42, { limit: 30, onlyPast: true });
   });
 
   it('notaFecha is null (clientes table has no updated_at column)', async () => {

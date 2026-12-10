@@ -124,6 +124,19 @@ const getDisabledColorsTransparent = (theme: DefaultTheme) => ({
  * @param color   - Color semántico del botón
  * @param variant - Variante visual del botón
  */
+/**
+ * Dark-mode text for a solid fill, chosen by the fill's OKLCH lightness: light
+ * fills (e.g. primary-500 caramel, L≈0.68) need the dark surface tone as text,
+ * darker fills keep the light text. Falls back to the shade-based rule when
+ * the colour is not an `oklch()` value.
+ */
+const darkSolidText = (theme: DefaultTheme, color: TButtonColor, shade: 500 | 600): string => {
+  const fill = getColor(theme, color, shade);
+  const lightness = Number(/oklch\(\s*([\d.]+)/.exec(fill)?.[1]);
+  if (Number.isNaN(lightness)) return getContrastText(theme, color, 600);
+  return lightness >= 0.62 ? theme.color.text.inverse : theme.color.text.primary;
+};
+
 export const getButtonVariantColors = (
   color: TButtonColor,
   variant: TButtonVariant,
@@ -134,11 +147,11 @@ export const getButtonVariantColors = (
     case 'solid':
       return {
         background: isDark ? getColor(theme, color, 500) : getColor(theme, color, 600),
-        color: isDark ? getContrastText(theme, color, 600) : getContrastText(theme, color, 600),
+        color: isDark ? darkSolidText(theme, color, 500) : getContrastText(theme, color, 600),
         border: isDark ? getColor(theme, color, 500) : getColor(theme, color, 500),
         hover: {
           background: isDark ? getColor(theme, color, 600) : getColor(theme, color, 600),
-          color: isDark ? getContrastText(theme, color, 600) : getContrastText(theme, color, 600),
+          color: isDark ? darkSolidText(theme, color, 600) : getContrastText(theme, color, 600),
           border: isDark ? getColor(theme, color, 600) : getColor(theme, color, 600),
         },
         active: {
@@ -165,8 +178,23 @@ export const getButtonVariantColors = (
     case 'outlined':
       return {
         background: 'transparent',
-        color: isDark ? getColor(theme, color, 500) : getColor(theme, color, 600),
-        border: isDark ? getColor(theme, color, 700) : getColor(theme, color, 600),
+        // Dark neutral / error: the scale's 500/700 steps sit on the dark surface
+        // (neutral ≈1.6:1, error red on teal) — use the theme's mode-aware text
+        // tokens so «Cancelar» and «Eliminar» stay legible.
+        color: isDark
+          ? color === 'neutral'
+            ? theme.color.text.primary
+            : color === 'error'
+              ? theme.color.text.error
+              : getColor(theme, color, 500)
+          : getColor(theme, color, 600),
+        border: isDark
+          ? color === 'neutral'
+            ? theme.color.text.secondary
+            : color === 'error'
+              ? theme.color.text.error
+              : getColor(theme, color, 700)
+          : getColor(theme, color, 600),
         hover: {
           background: isDark ? toRgba(getColor(theme, color, 900), ALPHAS[32]) : 'transparent',
           color: isDark ? getColor(theme, color, 400) : getColor(theme, color, 700),

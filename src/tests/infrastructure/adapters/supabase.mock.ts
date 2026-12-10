@@ -38,6 +38,7 @@ export function buildMockChain() {
     'not',
     'range',
     'order',
+    'limit',
     'insert',
     'update',
     'delete',

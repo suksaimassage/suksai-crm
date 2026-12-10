@@ -26,7 +26,7 @@
 
 export const accentLight = {
   primary: 'oklch(0.76 0.07 67)', // primary.400
-  secondary: 'oklch(0.76 0.14 79)', // secondary.500
+  secondary: 'oklch(0.76 0.14 79)', // accent.500 (gold)
   tertiary: 'oklch(0.56 0.28 332)', // tertiary.500
 } as const;
 
@@ -38,32 +38,32 @@ export const backgroundLight = {
   dark: 'oklch(0.22 0.01 67)', // neutralWarm.900 — contrast surface
   card: 'oklch(1 0.01 0 / 1)', // above page bg — card surface
   elevated: 'oklch(1 0.01 0)', // same as card — elevation via shadow in light mode
-  overlay: 'oklch(0.11 0.03 204 / 0.60)', // neutralDark.900 @ 60% — modal scrim
-  sidebar: 'oklch(0.16 0.03 204)', // neutralDark.800 — always dark
-  tooltip: 'oklch(0.23 0.04 204)', // neutralDark.700
+  overlay: 'oklch(0.11 0.018 67 / 0.60)', // warm ink 900 @ 60% — modal scrim
+  sidebar: 'oklch(0.16 0.018 67)', // warm ink 800 — always dark
+  tooltip: 'oklch(0.23 0.024 67)', // warm ink 700
   badge: 'oklch(0.56 0.28 332)', // tertiary.500 — live badge
 } as const;
 
 export const backgroundDark = {
-  light: 'oklch(0.16 0.03 204)', // neutralDark.800 — page bg
-  neutral: 'oklch(0.23 0.04 204)', // neutralDark.700 — section dividers
-  dark: 'oklch(0.11 0.03 204)', // neutralDark.900 — deepest bg
-  card: 'oklch(0.23 0.04 204)', // neutralDark.700 — card surface
-  elevated: 'oklch(0.32 0.05 204)', // neutralDark.600 — modal/drawer surface above card
-  overlay: 'oklch(0.08 0.02 204 / 0.75)', // near-black teal @ 75%
-  sidebar: 'oklch(0.11 0.03 204)', // neutralDark.900 — always dark
-  tooltip: 'oklch(0.32 0.05 204)', // neutralDark.600
+  light: 'oklch(0.27 0.048 217)', // neutralDark.800 = #002C36 — page bg
+  neutral: 'oklch(0.32 0.048 217)', // neutralDark.700 — section dividers
+  dark: 'oklch(0.21 0.042 217)', // neutralDark.900 — deepest bg
+  card: 'oklch(0.32 0.048 217)', // neutralDark.700 — card surface
+  elevated: 'oklch(0.37 0.048 217)', // neutralDark.600 — modal/drawer surface above card
+  overlay: 'oklch(0.12 0.03 217 / 0.75)', // near-black petrol @ 75%
+  sidebar: 'oklch(0.21 0.042 217)', // neutralDark.900 — always dark
+  tooltip: 'oklch(0.37 0.048 217)', // neutralDark.600
   badge: 'oklch(0.56 0.28 332)', // tertiary.500 — unchanged
 } as const;
 
 // ── Text ─────────────────────────────────────────────────────────────────────
 
 export const textLight = {
-  primary: 'oklch(0.11 0.03 204)', // neutralDark.900 — 14.8:1 AAA
-  secondary: 'oklch(0.32 0.05 204)', // neutralDark.600 — 7.4:1 AAA
+  primary: 'oklch(0.11 0.018 67)', // warm ink 900 — 14.8:1 AAA
+  secondary: 'oklch(0.32 0.03 67)', // warm ink 600 — 7.4:1 AAA
   tertiary: 'oklch(0.52 0.03 67)', // neutralWarm.600
   neutral: 'oklch(0.52 0.03 67)', // neutralWarm.600
-  muted: 'oklch(0.43 0.05 204)', // neutralDark.500 — 4.7:1 AA
+  muted: 'oklch(0.43 0.03 67)', // warm ink 500 — 4.7:1 AA
   inverse: 'oklch(0.97 0.01 67)', // neutralWarm.50 — on dark surfaces
   link: 'oklch(0.50 0.15 252)', // info.500 — 4.6:1 AA
   linkHover: 'oklch(0.42 0.14 252)', // info.600 — 6.2:1 AA
@@ -72,24 +72,24 @@ export const textLight = {
   warning: 'oklch(0.55 0.16 56)', // warning.600
   error: 'oklch(0.41 0.18 24)', // error.600
   disabled: 'oklch(0.62 0.03 67)', // neutralWarm.500
-  placeholder: 'oklch(0.72 0.03 67)', // neutralWarm.400
+  placeholder: 'oklch(0.52 0.03 67)', // neutralWarm.600 — ≥5:1 on card / input fill (was .400, 2.4:1)
 } as const;
 
 export const textDark = {
-  primary: 'oklch(0.97 0.01 67)', // neutralWarm.50 — 14.2:1 AAA
-  secondary: 'oklch(0.89 0.02 67)', // neutralWarm.200 — 9.1:1 AAA
-  tertiary: 'oklch(0.72 0.03 67)', // neutralWarm.400
-  neutral: 'oklch(0.62 0.03 67)', // neutralWarm.500
-  muted: 'oklch(0.72 0.03 67)', // neutralWarm.400 — 4.6:1 AA
-  inverse: 'oklch(0.16 0.03 204)', // neutralDark.800
-  link: 'oklch(0.73 0.11 252)', // info.300 — 4.8:1 AA
-  linkHover: 'oklch(0.85 0.08 252)', // info.200 — 7.2:1 AA
-  success: 'oklch(0.76 0.10 132)', // success.300 — one stop lighter
-  info: 'oklch(0.73 0.11 252)', // info.300 — one stop lighter
-  warning: 'oklch(0.84 0.13 56)', // warning.300 — one stop lighter
-  error: 'oklch(0.74 0.15 24)', // error.300 — one stop lighter
-  disabled: 'oklch(0.43 0.05 204)', // neutralDark.500
-  placeholder: 'oklch(0.56 0.05 204)', // neutralDark.400
+  primary: 'oklch(0.97 0.008 217)', // neutralDark.50-ish — ≈11:1 on #002C36
+  secondary: 'oklch(0.89 0.016 217)', // ≈8.5:1
+  tertiary: 'oklch(0.80 0.024 217)', // neutralDark.200
+  neutral: 'oklch(0.72 0.03 217)',
+  muted: 'oklch(0.78 0.024 217)', // ≥5:1 on page and card
+  inverse: 'oklch(0.27 0.048 217)', // neutralDark.800
+  link: 'oklch(0.80 0.10 252)', // info, lighter for the petrol surface
+  linkHover: 'oklch(0.88 0.07 252)',
+  success: 'oklch(0.80 0.10 132)', // success, lifted for the petrol surface
+  info: 'oklch(0.80 0.10 252)',
+  warning: 'oklch(0.86 0.12 56)',
+  error: 'oklch(0.78 0.13 24)',
+  disabled: 'oklch(0.52 0.04 217)',
+  placeholder: 'oklch(0.70 0.035 217)', // ≥4.5:1 on field surfaces (#002C36 / input fill), still dimmer than muted
 } as const;
 
 // ── Intent ───────────────────────────────────────────────────────────────────
@@ -98,7 +98,7 @@ export const intentLight = {
   primary: 'oklch(0.76 0.07 67)', // primary.400
   primaryHover: 'oklch(0.68 0.08 67)', // primary.400 one stop darker — button hover
   focusRing: 'oklch(0.59 0.08 67)', // primary.600 — WCAG 2.2 AA (1.4.11) focus ring, ≥3.5:1 on light surfaces
-  secondary: 'oklch(0.76 0.14 79)', // secondary.500
+  secondary: 'oklch(0.27 0.048 217)', // secondary.800 = #002C36
   tertiary: 'oklch(0.56 0.28 332)', // tertiary.500
   success: 'oklch(0.58 0.13 132)', // success.500
   error: 'oklch(0.51 0.22 24)', // error.500
@@ -115,15 +115,15 @@ export const intentDark = {
   primary: 'oklch(0.84 0.06 67)', // primary.300 — one stop lighter
   primaryHover: 'oklch(0.76 0.07 67)', // same as primary.400 in dark mode (inverse logic)
   focusRing: 'oklch(0.84 0.06 67)', // primary.300 — WCAG 2.2 AA (1.4.11) focus ring, ≥7.5:1 on dark surfaces
-  secondary: 'oklch(0.84 0.11 79)', // secondary.300
+  secondary: 'oklch(0.76 0.05 217)', // secondary.300 — readable on the petrol surface
   tertiary: 'oklch(0.76 0.17 332)', // tertiary.300
   success: 'oklch(0.76 0.10 132)', // success.300
   error: 'oklch(0.74 0.15 24)', // error.300
   errorSubtle: 'oklch(0.74 0.15 24 / 0.30)', // error.300 @ 30% — inline error border
-  errorZone: 'oklch(0.20 0.03 24)', // dark error tint zone background
-  successZone: 'oklch(0.17 0.04 132)', // dark sage tint zone bg
-  warningZone: 'oklch(0.18 0.05 56)', // dark amber tint zone bg
-  infoZone: 'oklch(0.16 0.05 252)', // dark navy tint zone bg
+  errorZone: 'oklch(0.31 0.05 24)', // error tint, a step above the petrol page
+  successZone: 'oklch(0.31 0.05 132)', // sage tint zone bg
+  warningZone: 'oklch(0.32 0.06 56)', // amber tint zone bg
+  infoZone: 'oklch(0.31 0.06 252)', // blue tint zone bg
   warning: 'oklch(0.84 0.13 56)', // warning.300
   info: 'oklch(0.73 0.11 252)', // info.300
 } as const;
@@ -146,16 +146,16 @@ export const gradientLight = {
 
 export const overlayLight = {
   light: 'oklch(0.97 0.01 67 / 0.80)',
-  dark: 'oklch(0.11 0.03 204 / 0.80)',
+  dark: 'oklch(0.11 0.018 67 / 0.80)',
   primary: 'oklch(0.76 0.07 67 / 0.10)',
-  secondary: 'oklch(0.76 0.14 79 / 0.10)',
+  secondary: 'oklch(0.27 0.048 217 / 0.10)',
 } as const;
 
 export const overlayDark = {
-  light: 'oklch(0.16 0.03 204 / 0.85)',
-  dark: 'oklch(0.08 0.02 204 / 0.75)',
+  light: 'oklch(0.27 0.048 217 / 0.85)',
+  dark: 'oklch(0.12 0.03 217 / 0.75)',
   primary: 'oklch(0.76 0.07 67 / 0.15)',
-  secondary: 'oklch(0.76 0.14 79 / 0.12)',
+  secondary: 'oklch(0.76 0.05 217 / 0.15)',
 } as const;
 
 // ── Scrollbar ────────────────────────────────────────────────────────────────
@@ -166,8 +166,8 @@ export const scrollbarLight = {
 } as const;
 
 export const scrollbarDark = {
-  scrollbarThumb: 'oklch(0.97 0.01 67 / 0.10)',
-  scrollbarThumbHover: 'oklch(0.97 0.01 67 / 0.06)',
+  scrollbarThumb: 'oklch(0.97 0.008 217 / 0.16)',
+  scrollbarThumbHover: 'oklch(0.97 0.008 217 / 0.26)',
 } as const;
 
 // ── Brand Agenda palette (Suksai calendar UI) ────────────────────────────────
@@ -218,6 +218,25 @@ export const brandAgenda = {
     blockHatchA: 'oklch(0.89 0.02 67 / 0.55)', // stripe ink (neutralWarm[200]-equivalent)
     blockHatchB: 'oklch(0.98 0.01 67)', // gap (background.light-equivalent)
   },
+  /**
+   * App shell header (redesign "Renew - Screens", page Layout), light theme:
+   * the bar uses the light theme's own warm darks. The dark theme swaps in
+   * `shellDark` (see dark.theme.ts) so the bar follows the theme.
+   */
+  shell: {
+    barFrom: 'oklch(0.31 0.02 67)', // #3a3128 — gradient start
+    barTo: 'oklch(0.21 0.01 67)', // #1e1a16 — gradient end / mobile panel
+    barBorder: 'oklch(0.40 0.08 75)', // #674600 — bottom hairline
+    text: 'oklch(0.97 0.01 67)', // #faf4ee — menu items, user name
+    textMuted: 'oklch(0.97 0.01 67 / 0.55)', // subtitle, user role
+    itemHoverBg: 'oklch(0.97 0.01 67 / 0.06)',
+    itemActiveBg: 'oklch(0.74 0.10 75 / 0.14)', // #cda363 @ 14%
+    itemActiveText: 'oklch(0.79 0.12 78)', // #e7b04f
+    chipBg: 'oklch(1 0 0 / 0.06)', // round buttons + user pill
+    chipBorder: 'oklch(0.76 0.07 60 / 0.25)', // #d3a680 @ 25%
+    avatarBg: 'oklch(0.74 0.10 75)', // gold-400
+    avatarText: 'oklch(0.12 0.01 67)', // ink-900
+  },
   /** Round-robin color slots for therapist identity in week view (a–f) */
   therapistAccent: {
     a: 'oklch(0.55 0.15 204)', // teal
@@ -233,6 +252,44 @@ export const brandAgenda = {
     f: 'oklch(0.52 0.12 270)', // violet
     fBg: 'oklch(0.52 0.12 270 / 0.13)',
   },
+} as const;
+
+/**
+ * Shell header in the dark theme: same petrol family as the dark surfaces
+ * (#002C36) but a step deeper than the page, so the bar still reads as chrome.
+ * Text, active item and avatar keep the light-theme values.
+ */
+export const shellDark = {
+  ...brandAgenda.shell,
+  barFrom: 'oklch(0.23 0.045 217)', // just under the page (#002C36)
+  barTo: 'oklch(0.18 0.038 217)', // gradient end / mobile panel
+  barBorder: 'oklch(0.74 0.10 75 / 0.22)', // gold-400 hairline, softer on dark
+  chipBorder: 'oklch(0.76 0.07 60 / 0.18)',
+} as const;
+
+/**
+ * Brand gold in the dark theme: the solid stops, borders and text are shared,
+ * but the translucent washes (selected, today, hero) are neutral light lifts.
+ * Translucent gold over the petrol surface mixes to olive; the gold identity
+ * stays in the border and text that accompany every wash.
+ */
+export const goldDark = {
+  ...brandAgenda.gold,
+  bg: 'oklch(0.97 0.008 217 / 0.07)',
+  bgHero: 'oklch(0.97 0.008 217 / 0.11)',
+  bgNow: 'oklch(0.97 0.008 217 / 0.07)',
+  glow: 'oklch(0.97 0.008 217 / 0.05)',
+} as const;
+
+/**
+ * Brand ink in the dark theme: the deepest petrol tones. Components use
+ * ink-900 as a "darkest surface" (highlight cards, toolbars) and as text on
+ * gold, so in dark mode it must belong to the #002C36 family, not warm brown.
+ */
+export const inkDark = {
+  500: 'oklch(0.56 0.04 217)',
+  700: 'oklch(0.37 0.048 217)',
+  900: 'oklch(0.18 0.038 217)', // below the page (#002C36), = shell bar end
 } as const;
 
 // ── Types ────────────────────────────────────────────────────────────────────

@@ -12,6 +12,8 @@ import * as S from './SegmentoBadge.styles';
 interface ISegmentoBadgeProps {
   readonly segment: TClienteSegmento;
   readonly size?: 'sm' | 'md';
+  /** `dark` when the badge sits on a surface that is dark in both themes. */
+  readonly surface?: S.TSegmentoSurface;
 }
 
 const SEGMENT_CONFIG: Record<TClienteSegmento, { glyph: string; i18nKey: string }> = {
@@ -22,11 +24,11 @@ const SEGMENT_CONFIG: Record<TClienteSegmento, { glyph: string; i18nKey: string 
   inactivo: { glyph: '—', i18nKey: 'segmento.inactivo' },
 } as const;
 
-export const SegmentoBadge = ({ segment, size = 'md' }: ISegmentoBadgeProps) => {
+export const SegmentoBadge = ({ segment, size = 'md', surface = 'auto' }: ISegmentoBadgeProps) => {
   const { t } = useTranslation('clientes');
   const config = SEGMENT_CONFIG[segment];
   return (
-    <S.StyledSegmentoBadge $segment={segment} $size={size}>
+    <S.StyledSegmentoBadge $segment={segment} $size={size} $surface={surface}>
       <S.StyledSegmentoGlyph aria-hidden="true">{config.glyph}</S.StyledSegmentoGlyph>
       {t(config.i18nKey)}
     </S.StyledSegmentoBadge>

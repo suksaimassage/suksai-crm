@@ -15,6 +15,7 @@ export type {
   TEstadoCita,
   TNombreRol,
   TTipoHorario,
+  THorarioColor,
   TDiaSemana,
   TTipoAusencia,
   TEstadoServicio,
@@ -27,6 +28,7 @@ export type {
 } from './types';
 
 export { DomainError, ValidationError, BusinessRuleViolation } from './types';
+export { HorarioColorValues, HORARIO_ETIQUETA_MAX_LENGTH } from './types';
 
 // ── Value Objects ─────────────────────────────────────────────────────────
 export { Email } from './value-objects/Email';
@@ -55,6 +57,7 @@ export type {
   ICreateServicioDTO,
   IUpdateServicioDTO,
   IServicioCentro,
+  IServicioCatalogo,
   IUsuarioCentro,
   IHorarioTrabajo,
   ICreateHorarioDTO,
@@ -122,6 +125,44 @@ export type {
   IEspecificoHorario,
   IScheduleConflictCandidate,
 } from './services/horarioSchedule';
+export {
+  DASHBOARD_PERIODS,
+  DENSITY_FIRST_HOUR,
+  DENSITY_LAST_HOUR,
+  PENDING_HORIZON_DAYS,
+  MIN_FREE_GAP_MINUTES,
+  isBillable,
+  isReservation,
+  startOfLocalDay,
+  addLocalDays,
+  localDayKey,
+  isoWeekday,
+  resolvePeriodRanges,
+  resolveFetchWindow,
+  computeDashboardKpis,
+  computeDensity,
+  selectAgendaHoy,
+  selectPendientes,
+  findNextCita,
+  computeTeamToday,
+  computeWeekSummary,
+  selectUpcomingDays,
+} from './services/dashboardMetrics';
+export type {
+  TDashboardPeriod,
+  IDashboardCita,
+  IDayRange,
+  IDashboardPeriodRanges,
+  ISeriesPoint,
+  IKpiValue,
+  IDashboardKpis,
+  IDensityCell,
+  IDensityResult,
+  IFreeGap,
+  ITeamMemberToday,
+  IWeekSummary,
+  IUpcomingDay,
+} from './services/dashboardMetrics';
 export {
   legalNextEstados,
   isLegalEstadoTransition,
