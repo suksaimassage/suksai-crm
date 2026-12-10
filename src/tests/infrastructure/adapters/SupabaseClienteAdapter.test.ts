@@ -389,6 +389,65 @@ describe('SupabaseClienteAdapter', () => {
 
       await expect(adapter.update(1, { nombre: 'X' })).rejects.toThrow('update error');
     });
+
+    it('sends empty email, telefono and observaciones as null', async () => {
+      mockChain.single.mockResolvedValue({ success: true, data: clienteRow, error: null });
+
+      await adapter.update(1, { email: '', telefono: '', observaciones: '' });
+
+      expect(mockChain.update).toHaveBeenCalledWith({
+        email: null,
+        telefono: null,
+        observaciones: null,
+      });
+    });
+
+    it('sends non-empty values as-is and omits undefined fields from the patch', async () => {
+      mockChain.single.mockResolvedValue({ success: true, data: clienteRow, error: null });
+
+      await adapter.update(1, {
+        apellidos: 'Ruiz',
+        email: 'a@b.es',
+        observaciones: 'Alergia a aceites',
+      });
+
+      expect(mockChain.update).toHaveBeenCalledWith({
+        apellidos: 'Ruiz',
+        email: 'a@b.es',
+        observaciones: 'Alergia a aceites',
+      });
+    });
+  });
+
+  // ── findRecurrenciaPct ─────────────────────────────────────────────────
+  describe('findRecurrenciaPct', () => {
+    it('calls the kpi_recurrencia_90d RPC and returns the numeric scalar', async () => {
+      mockSupabase.rpc.mockResolvedValue({ data: 67, error: null });
+
+      await expect(adapter.findRecurrenciaPct()).resolves.toBe(67);
+      expect(mockSupabase.rpc).toHaveBeenCalledWith('kpi_recurrencia_90d');
+    });
+
+    it('parses a numeric string payload (PostgREST numeric)', async () => {
+      mockSupabase.rpc.mockResolvedValue({ data: '42.5', error: null });
+
+      await expect(adapter.findRecurrenciaPct()).resolves.toBe(42.5);
+    });
+
+    it.each([[null], ['abc'], [{ value: 3 }], [Number.NaN]])(
+      'falls back to 0 for a non-numeric payload: %o',
+      async (payload) => {
+        mockSupabase.rpc.mockResolvedValue({ data: payload, error: null });
+
+        await expect(adapter.findRecurrenciaPct()).resolves.toBe(0);
+      },
+    );
+
+    it('throws on RPC error', async () => {
+      mockSupabase.rpc.mockResolvedValue({ data: null, error: { message: 'rpc down' } });
+
+      await expect(adapter.findRecurrenciaPct()).rejects.toThrow('rpc down');
+    });
   });
 
   // ── deactivate ─────────────────────────────────────────────────────────

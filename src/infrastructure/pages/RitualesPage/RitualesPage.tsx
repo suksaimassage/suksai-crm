@@ -1,247 +1,342 @@
-import { useState } from 'react';
+/**
+ * RitualesPage — «Masajes & servicios.», the house treatment catalogue
+ * (redesign · Masajes, route `/dashboard/rituales`, superadmin).
+ *
+ *   RitualesHeader         eyebrow · h1 · subtitle · Nuevo masaje
+ *   RitualesKpiCards       Masajes activos · Precio medio · Categorías · Reservas / mes
+ *   RitualesToolbar        Centro · Duración · orden · estado tabs · search (`/`)
+ *   CategoryRail           categories + resumen (rail ≥ lg, chip row below)
+ *   results                title · view toggle · active filters · cards / rows
+ *   ComplementosSection    complement services + «Crear nuevo masaje»
+ *
+ * Data: `useCatalogoServicios()` loads the whole catalogue once; every filter,
+ * counter and sort is client-side (`@infra/utils/rituales.list`). Estado
+ * changes go through `useServicioEstado` hooks (they own the cache).
+ */
+
+import { useId, useState } from 'react';
+import type { ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useUserStore } from '@app/stores/useUserStore';
-import { ServicioModal } from '@infra/components/ui/domain/modals/ServicioModal';
-import type { TServicioId, TTipoServicioId } from '@domain/types';
 import { FeaturePermissionService } from '@domain/services/FeaturePermissionService';
-import type { IServicio, ITipoServicio } from '@domain/models';
-import { useServicios } from '@infra/hooks/useServicios';
-import { useTipoServicios } from '@infra/hooks/useTipoServicios';
-import { useDashboardCentroId } from '@infra/hooks/useDashboardCentroId';
-import { useReservasMes } from '@infra/hooks/useReservasMes';
-import { Empty } from '@infra/components/ui/common/Empty';
-import { Button } from '@infra/components/ui/common/Button';
+import type { IServicioCatalogo } from '@domain/models';
+import type { TServicioId } from '@domain/types';
+import { ServicioModal } from '@infra/components/ui/domain/modals/ServicioModal';
+import { ArchiveServicioDialog } from '@infra/components/ui/domain/ArchiveServicioDialog';
+import { useToast } from '@infra/components/ui/common/Toast';
 import { Container, PageLayout, Section } from '@infra/components/ui/core/Layout';
-import { StyledRitualesPage, StyledContentGrid } from './RitualesPage.styles';
-import type { TTone } from './RitualesPage.styles';
-import { RitualesPageHeader } from './components/RitualesPageHeader';
-import { RitualesKPIStrip } from './components/RitualesKPIStrip';
+import { useCatalogoServicios } from '@infra/hooks/useCatalogoServicios';
+import { useCentrosActivos } from '@infra/hooks/useCentrosActivos';
+import { useReservasMes } from '@infra/hooks/useReservasMes';
+import { useActivarServicio, useDesactivarServicio } from '@infra/hooks/useServicioEstado';
+import {
+  buildTipoNombreMap,
+  countByCategoria,
+  countByTab,
+  filterServicios,
+  separarPrincipalesComplementos,
+  sortServicios,
+} from '@infra/utils/rituales.list';
+import { computeRitualesKPI } from '@infra/utils/rituales.stats';
+import { useRitualesListState } from './useRitualesListState';
+import { buildToneMap, resolveRitualesLocale, toneOf } from './components/rituales.utils';
+import type { IServicioHandlers } from './components/servicio.actions';
+import { RitualesHeader } from './components/RitualesHeader';
+import { RitualesKpiCards } from './components/RitualesKpiCards';
+import type { IKpiCategoriaSegment } from './components/RitualesKpiCards';
 import { RitualesToolbar } from './components/RitualesToolbar';
-import type { TActiveTab } from './components/rituales.utils';
 import { CategoryRail } from './components/CategoryRail';
-import { ServiceGridSection, SkeletonGrid, ComingSoonGrid } from './components/ServiceGridSection';
+import { RitualesResultsHeader } from './components/RitualesResultsHeader';
+import type { IActiveFilterChip } from './components/RitualesResultsHeader';
+import { ServiciosCollection } from './components/ServiciosCollection';
 import { ComplementosSection } from './components/ComplementosSection';
-import { StyledSrOnly } from './RitualesPage.styles';
+import {
+  RitualesEmptyAbsolute,
+  RitualesEmptyFiltered,
+  RitualesError,
+  RitualesLoading,
+} from './components/RitualesStates';
+import * as S from './RitualesPage.styles';
 
-// ── Role helpers ───────────────────────────────────────────────────────────────
+export const RitualesPage = (): ReactElement => {
+  const { t, i18n } = useTranslation('rituales');
+  const roles = useUserStore((s) => s.user?.roles) ?? [];
+  const canManage = FeaturePermissionService.canManageRituales(roles);
+  const locale = resolveRitualesLocale(i18n.language);
+  const resultsTitleId = useId();
 
-const canWrite = FeaturePermissionService.canManageRituales;
+  const list = useRitualesListState();
+  const { filtros } = list;
 
-// ── Tone helpers ───────────────────────────────────────────────────────────────
+  const { servicios, tipoServicios, isLoading, isError, refetch } = useCatalogoServicios();
+  const centrosQuery = useCentrosActivos();
+  const reservasQuery = useReservasMes(filtros.centroId);
+  const desactivar = useDesactivarServicio();
+  const activar = useActivarServicio();
+  const { success: toastSuccess, error: toastError } = useToast();
 
-const TONES = ['bamboo', 'gold', 'lotus', 'ink', 'clay', 'default'] as const;
+  const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [editTarget, setEditTarget] = useState<IServicioCatalogo | null>(null);
+  // «Eliminar» (archive) target — consumed by ArchiveServicioDialog.
+  const [archiveTarget, setArchiveTarget] = useState<IServicioCatalogo | null>(null);
+  const [busyId, setBusyId] = useState<TServicioId | null>(null);
 
-function buildToneMap(tipoServicios: readonly ITipoServicio[]): Map<TTipoServicioId, TTone> {
-  return new Map(tipoServicios.map((cat, idx) => [cat.id, TONES[idx % TONES.length]]));
-}
+  // ── Derived (pure list logic) ─────────────────────────────────────────────
+  const centros = centrosQuery.data ?? [];
+  const tipoNombres = buildTipoNombreMap(tipoServicios);
+  const toneMap = buildToneMap(tipoServicios);
+  const filtered = sortServicios(filterServicios(servicios, filtros, tipoNombres), list.sortKey);
+  const { principales, complementos } = separarPrincipalesComplementos(filtered);
+  const tabCounts = countByTab(servicios, filtros, tipoNombres);
+  const categoriaCounts = countByCategoria(servicios, tipoServicios, filtros, tipoNombres);
+  const kpi = computeRitualesKPI(servicios, tipoServicios);
+  const kpiSegments: readonly IKpiCategoriaSegment[] = kpi.categorias.map((tipo) => ({
+    id: tipo.id,
+    tone: toneOf(toneMap, tipo.id),
+    count: servicios.filter((s) => s.estado === 'activo' && s.tipoServicioId === tipo.id).length,
+  }));
+  const isModalOpen = isCreateOpen || editTarget !== null || archiveTarget !== null;
 
-// ── Page root ──────────────────────────────────────────────────────────────────
-
-export const RitualesPage = () => {
-  const { t, i18n } = useTranslation(['rituales']);
-  const user = useUserStore((s) => s.user);
-  const roles = user?.roles ?? [];
-  const locale = i18n.language;
-
-  // Centro resolution
-  const { centroId } = useDashboardCentroId(user?.id ?? null);
-
-  // Data hooks
-  const { servicios, isLoading: servLoading, isError: servError, refetch } = useServicios(centroId);
-  const { tipoServicios, isLoading: tipoLoading, isError: tipoError } = useTipoServicios();
-  const { data: reservasMesData } = useReservasMes(centroId);
-
-  // Local filter state
-  const [activeTab, setActiveTab] = useState<TActiveTab>('activos');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [selectedCategoryId, setSelectedCategoryId] = useState<TTipoServicioId | null>(null);
-
-  // Modal state
-  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
-  const [editServicioId, setEditServicioId] = useState<TServicioId | null>(null);
-  const [editServicioData, setEditServicioData] = useState<IServicio | null>(null);
-
-  // Split bono vs non-bono
-  const serviciosBase = servicios.filter((s) => !s.esBono);
-  const complementos = servicios.filter((s) => s.esBono);
-
-  // Apply filters to base services
-  const filtered = serviciosBase.filter((s) => {
-    if (activeTab !== 'todos' && activeTab !== 'activos') return false;
-    if (selectedCategoryId !== null && s.tipoServicioId !== selectedCategoryId) return false;
-    if (searchQuery.trim() !== '') {
-      return s.nombre.toLowerCase().includes(searchQuery.toLowerCase());
-    }
-    return true;
-  });
-
-  // KPI values
-  const kpiActivos = serviciosBase.filter((s) => s.estado === 'activo').length;
-  const kpiPrecioMedio =
-    serviciosBase.length > 0
-      ? serviciosBase.reduce((sum, s) => sum + s.precioBase, 0) / serviciosBase.length
-      : 0;
-  const kpiCategorias = new Set(serviciosBase.map((s) => s.tipoServicioId)).size;
-  const kpiReservasMes = reservasMesData ?? null;
-
-  // Category counts for the rail
-  const categoryCounts = new Map<TTipoServicioId, number>(
-    tipoServicios.map((cat) => [
-      cat.id,
-      serviciosBase.filter((s) => s.tipoServicioId === cat.id).length,
-    ]),
-  );
-
-  const categoryToneMap = buildToneMap(tipoServicios);
-  const isLoading = servLoading || tipoLoading;
-
-  // ── Error state ────────────────────────────────────────────────────────────
-  if (servError || tipoError) {
-    return (
-      <PageLayout>
-        <Section $py="xs">
-          <Container size="full" gutter="lg">
-            <Empty
-              preset="error"
-              title={t('rituales:empty.error')}
-              description={t('rituales:empty.errorDesc')}
-            >
-              <Button
-                onClick={() => {
-                  void refetch();
-                }}
-                variant="ghost"
-                color="primary"
-              >
-                {t('rituales:empty.retry')}
-              </Button>
-            </Empty>
-          </Container>
-        </Section>
-      </PageLayout>
-    );
+  // ── Active filter chips ───────────────────────────────────────────────────
+  const chip = (filtro: string, valor: string): string =>
+    t('page.activeFilters.chip', { filtro, valor });
+  const chips: IActiveFilterChip[] = [];
+  if (filtros.tab !== 'todos') {
+    chips.push({
+      id: 'estado',
+      label: chip(t('page.activeFilters.estado'), t(`filters.tabs.${filtros.tab}`)),
+      onRemove: () => {
+        list.setTab('todos');
+      },
+    });
+  }
+  if (filtros.tipoServicioId !== null) {
+    chips.push({
+      id: 'categoria',
+      label: chip(
+        t('page.activeFilters.categoria'),
+        tipoNombres.get(filtros.tipoServicioId) ?? t('card.sinCategoria'),
+      ),
+      onRemove: () => {
+        list.setCategoria(null);
+      },
+    });
+  }
+  if (filtros.centroId !== null) {
+    const centroId = filtros.centroId;
+    chips.push({
+      id: 'centro',
+      label: chip(
+        t('filters.centro'),
+        centros.find((c) => c.id === centroId)?.nombre ?? t('filters.centroDesconocido'),
+      ),
+      onRemove: () => {
+        list.setCentro(null);
+      },
+    });
+  }
+  if (filtros.duracion !== 'todas') {
+    chips.push({
+      id: 'duracion',
+      label: chip(t('filters.duracion'), t(`filters.duracionOpciones.${filtros.duracion}`)),
+      onRemove: () => {
+        list.setDuracion('todas');
+      },
+    });
+  }
+  if (filtros.busqueda.trim() !== '') {
+    chips.push({
+      id: 'busqueda',
+      label: chip(t('page.activeFilters.busqueda'), filtros.busqueda.trim()),
+      onRemove: () => {
+        list.setBusqueda('');
+      },
+    });
   }
 
-  const showComingSoon = activeTab === 'inactivos' || activeTab === 'archivados';
-
-  const handleOpenCreate = () => {
-    setIsCreateModalOpen(true);
+  // ── Handlers ──────────────────────────────────────────────────────────────
+  const openCreate = (): void => {
+    setIsCreateOpen(true);
   };
 
-  const handleEdit = (s: IServicio) => {
-    setEditServicioId(s.id);
-    setEditServicioData(s);
+  const changeEstado = async (
+    servicio: IServicioCatalogo,
+    target: 'activo' | 'inactivo',
+  ): Promise<void> => {
+    const mutation = target === 'activo' ? activar : desactivar;
+    const successKey =
+      target === 'inactivo'
+        ? 'page.toast.desactivado'
+        : servicio.estado === 'archivado'
+          ? 'page.toast.restaurado'
+          : 'page.toast.activado';
+    setBusyId(servicio.id);
+    try {
+      await mutation.mutateAsync(servicio.id);
+      toastSuccess(t(successKey, { nombre: servicio.nombre }));
+    } catch (err) {
+      toastError(t('page.toast.error'), {
+        description: err instanceof Error ? err.message : undefined,
+      });
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handlers: IServicioHandlers = {
+    busyId,
+    onEdit: (servicio) => {
+      setEditTarget(servicio);
+    },
+    onDesactivar: (servicio) => {
+      void changeEstado(servicio, 'inactivo');
+    },
+    onActivar: (servicio) => {
+      void changeEstado(servicio, 'activo');
+    },
+    onEliminar: (servicio) => {
+      setArchiveTarget(servicio);
+    },
+  };
+
+  // ── Results body (state machine) ──────────────────────────────────────────
+  const renderResultsBody = (): ReactElement => {
+    if (isLoading) return <RitualesLoading />;
+    if (servicios.length === 0) {
+      return <RitualesEmptyAbsolute onCreate={canManage ? openCreate : undefined} />;
+    }
+    if (principales.length === 0) return <RitualesEmptyFiltered onClear={list.clearFilters} />;
+    return (
+      <ServiciosCollection
+        servicios={principales}
+        view={list.view}
+        label={t(`page.sectionTitle.${filtros.tab}`)}
+        tipoNombres={tipoNombres}
+        toneMap={toneMap}
+        locale={locale}
+        canManage={canManage}
+        handlers={handlers}
+      />
+    );
   };
 
   return (
     <PageLayout>
       <Section $py="xs">
         <Container size="full" gutter="lg">
-          <StyledRitualesPage>
-            {/* ── Page header ───────────────────────────────────────────── */}
-            <RitualesPageHeader onNewRitual={handleOpenCreate} />
+          <S.StyledRitualesPage>
+            <RitualesHeader canCreate={canManage} onCreate={openCreate} />
 
-            {/* ── KPI strip ─────────────────────────────────────────────── */}
-            <RitualesKPIStrip
-              kpiActivos={kpiActivos}
-              kpiPrecioMedio={kpiPrecioMedio}
-              kpiCategorias={kpiCategorias}
-              kpiReservasMes={kpiReservasMes}
-              locale={locale}
-              isLoading={isLoading}
-            />
-
-            {/* ── Toolbar ───────────────────────────────────────────────── */}
-            <RitualesToolbar
-              activeTab={activeTab}
-              onTabChange={setActiveTab}
-              searchQuery={searchQuery}
-              onSearchChange={setSearchQuery}
-              activosCount={serviciosBase.filter((s) => s.estado === 'activo').length}
-              todosCount={serviciosBase.length}
-              filteredCount={filtered.length}
-            />
-
-            {/* ── Main content grid ──────────────────────────────────────── */}
-            <StyledContentGrid>
-              {/* Category rail */}
-              <CategoryRail
-                tipoServicios={tipoServicios}
-                selectedCategoryId={selectedCategoryId}
-                onSelectCategory={setSelectedCategoryId}
-                categoryCounts={categoryCounts}
-                totalCount={serviciosBase.length}
-                avgPrice={kpiPrecioMedio}
-                locale={locale}
+            {isError ? (
+              <RitualesError
+                onRetry={() => {
+                  void refetch();
+                }}
               />
+            ) : (
+              <>
+                <RitualesKpiCards
+                  kpi={kpi}
+                  segments={kpiSegments}
+                  reservasMes={reservasQuery.data ?? null}
+                  isReservasLoading={reservasQuery.isLoading}
+                  isLoading={isLoading}
+                  locale={locale}
+                />
 
-              {/* Service grid area */}
-              {isLoading ? (
-                <SkeletonGrid label={t('rituales:loading.services')} />
-              ) : showComingSoon ? (
-                <ComingSoonGrid message={t('rituales:grid.comingSoonContent')} />
-              ) : (
-                <div>
-                  <StyledSrOnly as="h2">{t('rituales:grid.sectionTitle')}</StyledSrOnly>
-                  <ServiceGridSection
-                    servicios={filtered}
-                    tipoServicios={tipoServicios}
-                    categoryToneMap={categoryToneMap}
-                    searchQuery={searchQuery}
-                    canAdd={canWrite(roles)}
+                <RitualesToolbar
+                  filtros={filtros}
+                  sortKey={list.sortKey}
+                  centros={centros}
+                  tabCounts={tabCounts}
+                  isLoading={isLoading}
+                  shortcutEnabled={!isModalOpen}
+                  onTabChange={list.setTab}
+                  onCentroChange={list.setCentro}
+                  onDuracionChange={list.setDuracion}
+                  onSortChange={list.setSortKey}
+                  onSearchChange={list.setBusqueda}
+                />
+
+                <S.StyledWorkspace>
+                  <CategoryRail
+                    tipos={tipoServicios}
+                    toneMap={toneMap}
+                    counts={categoriaCounts}
+                    selectedId={filtros.tipoServicioId}
+                    kpi={kpi}
+                    isLoading={isLoading}
                     locale={locale}
-                    onAddNew={handleOpenCreate}
-                    onEdit={handleEdit}
+                    onSelect={list.setCategoria}
                   />
-                </div>
-              )}
-            </StyledContentGrid>
 
-            {/* ── Complementos section ───────────────────────────────────── */}
-            {!isLoading && complementos.length > 0 && (
-              <ComplementosSection
-                complementos={complementos}
-                tipoServicios={tipoServicios}
-                categoryToneMap={categoryToneMap}
-                searchQuery={searchQuery}
-                canAdd={canWrite(roles)}
-                locale={locale}
-                onAddNew={handleOpenCreate}
-                onEdit={handleEdit}
-              />
+                  <S.StyledResults
+                    aria-labelledby={resultsTitleId}
+                    aria-busy={isLoading || undefined}
+                  >
+                    <RitualesResultsHeader
+                      titleId={resultsTitleId}
+                      tab={filtros.tab}
+                      sectionCount={principales.length}
+                      totalCount={filtered.length}
+                      chips={chips}
+                      canClear={list.hasCustomFilters}
+                      isLoading={isLoading}
+                      view={list.view}
+                      onViewChange={list.setView}
+                      onClear={list.clearFilters}
+                    />
+                    {renderResultsBody()}
+                  </S.StyledResults>
+                </S.StyledWorkspace>
+
+                {!isLoading && servicios.length > 0 && (
+                  <ComplementosSection
+                    complementos={complementos}
+                    view={list.view}
+                    tipoNombres={tipoNombres}
+                    toneMap={toneMap}
+                    locale={locale}
+                    canManage={canManage}
+                    handlers={handlers}
+                    onCreate={openCreate}
+                  />
+                )}
+              </>
             )}
-          </StyledRitualesPage>
+          </S.StyledRitualesPage>
         </Container>
       </Section>
 
-      {isCreateModalOpen && (
+      {isCreateOpen && (
         <ServicioModal
           open
-          onClose={() => {
-            setIsCreateModalOpen(false);
-          }}
-          onSuccess={() => {
-            void refetch();
-          }}
           mode="create"
+          onClose={() => {
+            setIsCreateOpen(false);
+          }}
         />
       )}
 
-      {editServicioId !== null && (
+      {editTarget !== null && (
         <ServicioModal
           open
-          onClose={() => {
-            setEditServicioId(null);
-            setEditServicioData(null);
-          }}
-          onSuccess={() => {
-            void refetch();
-          }}
           mode="edit"
-          servicioId={editServicioId}
-          initialData={editServicioData ?? undefined}
+          servicioId={editTarget.id}
+          initialData={editTarget}
+          onClose={() => {
+            setEditTarget(null);
+          }}
         />
       )}
+
+      <ArchiveServicioDialog
+        open={archiveTarget !== null}
+        servicio={archiveTarget}
+        onClose={() => {
+          setArchiveTarget(null);
+        }}
+      />
     </PageLayout>
   );
 };

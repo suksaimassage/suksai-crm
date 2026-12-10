@@ -347,15 +347,17 @@ describe('AdminAgendaView — cluster open clears singleton selection (D7)', () 
     render(<AdminAgendaView />, { wrapper: Wrapper });
     enterWeekMode();
 
-    // Select the singleton → its detail popover opens (title "Detalle de la cita").
+    // Select the singleton → its detail popover opens. Since the Fase 2 redesign
+    // the popover has no visible title; "Detalle de la cita" is the dialog's
+    // accessible name (Popover role="dialog" + ariaLabel).
     fireEvent.click(screen.getByRole('button', { name: 'Solo · 15:00–16:00 · Masaje Solo' }));
-    expect(screen.getByText('Detalle de la cita')).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Detalle de la cita' })).toBeInTheDocument();
 
     // Now open the cluster → D7 nulls selectedCitaId → the detail popover unmounts,
     // the cluster list popup is shown instead.
     fireEvent.click(screen.getByRole('button', { name: TRIGGER_NAME }));
     expect(screen.getByRole('list', { name: TRIGGER_NAME })).toBeInTheDocument();
-    expect(screen.queryByText('Detalle de la cita')).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Detalle de la cita' })).not.toBeInTheDocument();
   });
 });
 

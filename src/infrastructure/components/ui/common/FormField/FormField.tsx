@@ -24,6 +24,12 @@ export interface IFormFieldProps {
   readonly errorText?: string;
   readonly required?: boolean;
   readonly requiredAriaSuffix?: string;
+  /**
+   * Keep an empty, fixed-height message slot under the control so a later
+   * helper/error does not shift the layout (default). Dense forms that never
+   * show field messages pass `false` to drop it.
+   */
+  readonly reserveMessageSpace?: boolean;
   readonly children: (controlProps: IFieldControlProps) => ReactNode;
 }
 
@@ -34,6 +40,7 @@ export const FormField = ({
   errorText,
   required = false,
   requiredAriaSuffix = 'obligatorio',
+  reserveMessageSpace = true,
   children,
 }: IFormFieldProps) => {
   const hasError = Boolean(errorText);
@@ -60,16 +67,18 @@ export const FormField = ({
         ) : null}
       </StyledLabel>
       {children(controlProps)}
-      <StyledMessageSlot>
-        {hasError ? (
-          <StyledErrorText id={errorId} role="alert">
-            <StyledErrorIcon aria-hidden="true">!</StyledErrorIcon>
-            {errorText}
-          </StyledErrorText>
-        ) : helperText ? (
-          <StyledHelperText id={helperId}>{helperText}</StyledHelperText>
-        ) : null}
-      </StyledMessageSlot>
+      {(reserveMessageSpace || hasError || Boolean(helperText)) && (
+        <StyledMessageSlot>
+          {hasError ? (
+            <StyledErrorText id={errorId} role="alert">
+              <StyledErrorIcon aria-hidden="true">!</StyledErrorIcon>
+              {errorText}
+            </StyledErrorText>
+          ) : helperText ? (
+            <StyledHelperText id={helperId}>{helperText}</StyledHelperText>
+          ) : null}
+        </StyledMessageSlot>
+      )}
     </StyledFormField>
   );
 };

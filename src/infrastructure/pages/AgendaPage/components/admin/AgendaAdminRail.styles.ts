@@ -1,250 +1,255 @@
-import styled from 'styled-components';
-import type { TTheme } from '@infra/styles/themes/light.theme';
+/**
+ * AgendaAdminRail.styles.ts — rail of the studio agenda: month card + «Por
+ * confirmar» card.
+ *
+ *   ≥ xl   one column beside the view (the parent grid gives it ≈ 320 px)
+ *   md–xl  below the view, the two cards side by side
+ *   < md   below the view, stacked
+ */
+
+import styled, { css } from 'styled-components';
+import { below } from '@infra/styles/media';
 
 export const StyledRail = styled.aside`
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
+  ${({ theme }) => css`
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    gap: ${theme.spacing.md};
+
+    @media (min-width: ${theme.breakpoint.md}) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      align-items: start;
+    }
+
+    @media (min-width: ${theme.breakpoint.xl}) {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  `}
 `;
 
-export const StyledRailPanel = styled.div`
-  background: ${({ theme }) => theme.color.background.card};
-  border: 1px solid ${({ theme }) => theme.border.color.neutral.light};
-  border-radius: 16px;
-  padding: 18px 18px 16px;
+export const StyledRailCard = styled.section<{ readonly $hideBelowMd?: boolean }>`
+  ${({ theme }) => css`
+    min-width: 0;
+    padding: ${theme.spacing.lg} ${theme.spacing.md};
+    background: ${theme.color.background.card};
+    border: ${theme.border.width.xs} solid ${theme.border.color.neutral.light};
+    border-radius: ${theme.border.radius['2xl']};
+  `}
+
+  /* Mes on mobile: the view already renders the month grid — drop the duplicate. */
+  ${({ $hideBelowMd = false }) =>
+    $hideBelowMd &&
+    css`
+      ${below.md} {
+        display: none;
+      }
+    `}
 `;
 
-export const StyledRailPanelTitle = styled.h3`
-  font-family: ${({ theme }) => theme.typography.font.display};
-  font-size: ${({ theme }) => theme.typography.size.lg};
-  font-weight: 400;
-  color: ${({ theme }) => (theme.isDark ? theme.color.text.primary : theme.color.brand.ink[900])};
-  margin: 0 0 12px;
-  line-height: 1.3;
+// ─── «Por confirmar» ────────────────────────────────────────────────────────
 
-  em {
-    font-style: italic;
-    color: ${({ theme }) =>
-      theme.isDark ? theme.color.brand.gold[300] : theme.color.brand.gold[700]};
-  }
+export const StyledCardHead = styled.div`
+  ${({ theme }) => css`
+    display: flex;
+    align-items: center;
+    gap: ${theme.spacing.sm};
+    padding-bottom: ${theme.spacing.md};
+    border-bottom: ${theme.border.width.xs} solid ${theme.border.color.neutral.light};
+  `}
 `;
 
-export const StyledPendingItem = styled.div<{ $optimistic?: boolean }>`
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 12px 0;
-  border-bottom: 1px dashed ${({ theme }) => theme.border.color.neutral.light};
-  opacity: ${({ $optimistic }) => ($optimistic ? 0.6 : 1)};
-  transition: opacity 200ms ${({ theme }) => theme.transition.timing.easeOut};
-
-  &:last-child {
-    border-bottom: none;
-    padding-bottom: 0;
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    transition: none;
-  }
+export const StyledCardTitle = styled.h2`
+  ${({ theme }) => css`
+    margin: 0;
+    font-family: ${theme.typography.font.display};
+    font-size: ${theme.typography.size['2xl']};
+    font-weight: ${theme.typography.weight.medium};
+    line-height: ${theme.typography.type.largeTitle.lineHeight.xs};
+    color: ${theme.color.text.primary};
+  `}
 `;
 
-/** Avatar + name row at the top of a pending item. */
-export const StyledPendingHead = styled.div`
-  display: flex;
-  align-items: center;
-  gap: ${({ theme }) => theme.spacing.sm};
+export const StyledCountBadge = styled.span`
+  ${({ theme }) => css`
+    display: inline-grid;
+    place-items: center;
+    min-width: 24px;
+    height: 24px;
+    padding: 0 ${theme.spacing.xs};
+    border-radius: ${theme.border.radius.full};
+    background: ${theme.isDark ? theme.color.brand.gold.bg : theme.color.brand.gold[100]};
+    color: ${theme.isDark ? theme.color.brand.gold[300] : theme.color.brand.gold[700]};
+    font-family: ${theme.typography.font.body};
+    font-size: ${theme.typography.size.xs};
+    font-weight: ${theme.typography.weight.semibold};
+  `}
 `;
 
-export const StyledPendingClientName = styled.span`
-  font-family: ${({ theme }) => theme.typography.font.body};
-  font-size: 13px;
-  font-weight: 600;
-  color: ${({ theme }) => (theme.isDark ? theme.color.text.primary : theme.color.brand.ink[900])};
+export const StyledViewAll = styled.button`
+  ${({ theme }) => css`
+    margin-left: auto;
+    padding: ${theme.spacing.xs} 0;
+    border: none;
+    background: none;
+    color: ${theme.isDark ? theme.color.brand.gold[300] : theme.color.brand.gold[700]};
+    font-family: ${theme.typography.font.body};
+    font-size: ${theme.typography.size.xs};
+    font-weight: ${theme.typography.weight.semibold};
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    cursor: pointer;
+
+    &:hover {
+      text-decoration: underline;
+    }
+
+    &:focus-visible {
+      outline: 2px solid ${theme.color.intent.focusRing};
+      outline-offset: 2px;
+      border-radius: ${theme.border.radius.xs};
+    }
+  `}
 `;
 
-/** "JUE 14:30 · CON SOM · VENCE EN 1 H" caption (§1.10). */
-export const StyledPendingMetaLine = styled.span<{ $urgent?: boolean }>`
-  font-family: ${({ theme }) => theme.typography.font.body};
-  font-size: ${({ theme }) => theme.typography.size.xs};
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: ${({ $urgent, theme }) =>
-    $urgent
-      ? theme.color.brand.clay[600]
-      : theme.isDark
-        ? theme.color.text.muted
-        : theme.color.brand.ink[500]};
+export const StyledPendingList = styled.ul`
+  margin: 0;
+  padding: 0;
+  list-style: none;
+`;
+
+export const StyledPendingItem = styled.li<{ readonly $optimistic: boolean }>`
+  ${({ theme, $optimistic }) => css`
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      'avatar info'
+      'actions actions';
+    column-gap: ${theme.spacing.md};
+    row-gap: ${theme.spacing.sm};
+    align-items: center;
+    padding: ${theme.spacing.md} 0;
+    opacity: ${$optimistic ? 0.6 : 1};
+    transition: opacity ${theme.transition.duration.fast} ${theme.transition.timing.easeOut};
+
+    & + & {
+      border-top: ${theme.border.width.xs} solid ${theme.border.color.neutral.light};
+    }
+
+    &:last-child {
+      padding-bottom: 0;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      transition: none;
+    }
+  `}
+`;
+
+export const StyledPendingAvatar = styled.span`
+  grid-area: avatar;
   display: inline-flex;
-  align-items: center;
-  gap: 5px;
 `;
 
-export const StyledPendingMeta = styled.span`
-  font-family: ${({ theme }) => theme.typography.font.body};
-  font-size: 11.5px;
-  color: ${({ theme }) => (theme.isDark ? theme.color.text.muted : theme.color.brand.ink[500])};
+export const StyledPendingInfo = styled.div`
+  grid-area: info;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+`;
+
+export const StyledPendingClient = styled.span`
+  ${({ theme }) => css`
+    font-family: ${theme.typography.font.body};
+    font-size: ${theme.typography.size.md};
+    font-weight: ${theme.typography.weight.semibold};
+    color: ${theme.color.text.primary};
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  `}
+`;
+
+export const StyledPendingWhen = styled.span<{ readonly $alert: boolean }>`
+  ${({ theme, $alert }) => css`
+    font-family: ${theme.typography.font.body};
+    font-size: ${theme.typography.size.xs};
+    font-weight: ${$alert ? theme.typography.weight.semibold : theme.typography.weight.regular};
+    color: ${$alert ? theme.color.intent.error : theme.color.text.muted};
+  `}
 `;
 
 export const StyledPendingActions = styled.div`
-  display: flex;
-  gap: 6px;
-  margin-top: 4px;
+  ${({ theme }) => css`
+    grid-area: actions;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: ${theme.spacing.sm};
+  `}
 `;
 
-export const StyledPendingBtn = styled.button<{ $primary?: boolean }>`
-  flex: 1;
-  padding: 6px 10px;
-  border-radius: 999px;
-  font-family: ${({ theme }) => theme.typography.font.body};
-  font-size: 11.5px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background 150ms;
-  border: 1px solid
-    ${({ $primary, theme }) =>
-      $primary ? theme.color.brand.gold[300] : theme.border.color.neutral.light};
-  background: ${({ $primary, theme }) =>
-    $primary ? theme.color.brand.gold[50] : theme.color.background.card};
-  color: ${({ $primary, theme }) =>
-    $primary
-      ? theme.isDark
-        ? theme.color.brand.gold[300]
-        : theme.color.brand.gold[700]
-      : theme.isDark
-        ? theme.color.text.muted
-        : theme.color.brand.ink[500]};
+export const StyledPendingButton = styled.button<{ readonly $variant: 'dark' | 'outline' }>`
+  ${({ theme, $variant }) => {
+    const { color, isDark } = theme;
+    const dark = $variant === 'dark';
+    return css`
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 32px;
+      padding: 0 ${theme.spacing.md};
+      border-radius: ${theme.border.radius.full};
+      border: ${theme.border.width.xs} solid
+        ${dark ? 'transparent' : theme.border.color.neutral.medium};
+      background: ${dark
+        ? isDark
+          ? color.brand.gold[400]
+          : color.brand.ink[900]
+        : color.background.card};
+      color: ${dark
+        ? isDark
+          ? color.brand.ink[900]
+          : color.brand.shell.text
+        : color.text.primary};
+      font-family: ${theme.typography.font.body};
+      font-size: ${theme.typography.size.sm};
+      font-weight: ${theme.typography.weight.semibold};
+      white-space: nowrap;
+      cursor: pointer;
 
-  &:hover {
-    background: ${({ $primary, theme }) =>
-      $primary
-        ? theme.color.brand.gold[100]
-        : theme.isDark
-          ? theme.color.background.elevated
-          : theme.color.neutralWarm[100]};
-  }
+      &:hover:not(:disabled) {
+        background: ${dark
+          ? isDark
+            ? color.brand.gold[300]
+            : color.brand.jungle[700]
+          : isDark
+            ? color.background.elevated
+            : color.background.neutral};
+      }
 
-  &:focus-visible {
-    outline: 2px solid ${({ theme }) => theme.color.brand.gold[400]};
-    outline-offset: 2px;
-  }
+      &:focus-visible {
+        outline: 2px solid ${color.intent.focusRing};
+        outline-offset: 2px;
+      }
+
+      &:disabled {
+        opacity: 0.55;
+        cursor: not-allowed;
+      }
+
+      /* Lone action (no Confirmar) spans the row. */
+      &:only-child {
+        grid-column: 1 / -1;
+      }
+    `;
+  }}
 `;
 
-export const StyledAlertItem = styled.div<{ $type: string }>`
-  display: flex;
-  gap: 10px;
-  padding: 10px 0;
-  border-bottom: 1px dashed ${({ theme }) => theme.border.color.neutral.light};
-
-  &:last-child {
-    border-bottom: none;
-    padding-bottom: 0;
-  }
-`;
-
-function alertDotColor($type: string, theme: TTheme): string {
-  switch ($type) {
-    case 'double_booking':
-      return theme.color.error[500];
-    case 'cancellation':
-      return theme.color.warning[400];
-    default:
-      return theme.isDark ? theme.color.text.muted : theme.color.brand.ink[500];
-  }
-}
-
-export const StyledAlertDot = styled.span<{ $type: string }>`
-  width: 8px;
-  height: 8px;
-  border-radius: 999px;
-  flex-shrink: 0;
-  margin-top: 4px;
-  background: ${({ $type, theme }) => alertDotColor($type, theme)};
-`;
-
-/** Non-color glyph paired with the alert dot (WCAG 1.4.1). */
-export const StyledAlertGlyph = styled.span`
-  font-size: 12px;
-  line-height: 1;
-  margin-top: 1px;
-  flex-shrink: 0;
-`;
-
-export const StyledAlertContent = styled.div`
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-`;
-
-export const StyledAlertTitle = styled.span`
-  font-family: ${({ theme }) => theme.typography.font.body};
-  font-size: 12px;
-  font-weight: 600;
-  color: ${({ theme }) => (theme.isDark ? theme.color.text.primary : theme.color.brand.ink[900])};
-`;
-
-export const StyledAlertMessage = styled.span`
-  font-family: ${({ theme }) => theme.typography.font.body};
-  font-size: 11.5px;
-  color: ${({ theme }) => (theme.isDark ? theme.color.text.muted : theme.color.brand.ink[500])};
-  line-height: 1.4;
-`;
-
-export const StyledLegendItem = styled.div`
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 5px 0;
-`;
-
-function legendDotBg($variant: string, theme: TTheme): string {
-  switch ($variant) {
-    case 'gold':
-      return theme.color.brand.gold.bg;
-    case 'jungle':
-      return theme.color.brand.jungle.bg;
-    case 'clay':
-      return theme.color.brand.clay.bg;
-    case 'lotus':
-      return theme.color.brand.lotus.bg;
-    case 'pending':
-      return theme.color.background.light;
-    case 'break':
-      return 'transparent';
-    default:
-      return theme.isDark ? theme.color.background.elevated : theme.color.neutralWarm[100];
-  }
-}
-
-function legendDotBorderColor($variant: string, theme: TTheme): string {
-  switch ($variant) {
-    case 'gold':
-      return theme.color.brand.gold.border;
-    case 'jungle':
-      return theme.color.brand.jungle.border;
-    case 'clay':
-      return theme.color.brand.clay.border;
-    case 'lotus':
-      return theme.color.brand.lotus.border;
-    case 'pending':
-      return theme.color.brand.gold.pendingBorder;
-    default:
-      return theme.border.color.neutral.medium;
-  }
-}
-
-export const StyledLegendDot = styled.span<{ $variant: string }>`
-  width: 10px;
-  height: 10px;
-  border-radius: 3px;
-  flex-shrink: 0;
-  border: 1px solid;
-  background: ${({ $variant, theme }) => legendDotBg($variant, theme)};
-  border-color: ${({ $variant, theme }) => legendDotBorderColor($variant, theme)};
-`;
-
-export const StyledLegendLabel = styled.span`
-  font-family: ${({ theme }) => theme.typography.font.body};
-  font-size: 12px;
-  color: ${({ theme }) => (theme.isDark ? theme.color.text.secondary : theme.color.brand.ink[700])};
+export const StyledEmpty = styled.p`
+  ${({ theme }) => css`
+    margin: ${theme.spacing.md} 0 0;
+    font-family: ${theme.typography.font.body};
+    font-size: ${theme.typography.size.sm};
+    color: ${theme.color.text.muted};
+  `}
 `;

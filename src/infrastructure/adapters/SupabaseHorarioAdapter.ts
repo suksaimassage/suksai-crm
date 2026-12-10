@@ -2,10 +2,34 @@ import { supabase } from './supabase.client';
 import type { IHorariosTrabajoRow } from './database.types';
 import type { IHorarioRepositoryPort } from '@domain/ports';
 import type { IHorarioTrabajo, ICreateHorarioDTO } from '@domain/models';
-import type { THorarioId, TUserId, TCentroId, TTipoHorario, TDiaSemana } from '@domain/types';
+import { HorarioColorValues } from '@domain/types';
+import type {
+  THorarioId,
+  TUserId,
+  TCentroId,
+  TTipoHorario,
+  TDiaSemana,
+  THorarioColor,
+} from '@domain/types';
 
 const HORARIO_COLUMNS =
-  'id, usuario_id, tipo, dia_semana, fecha, hora_inicio, hora_fin, centro_id, activo, created_at, updated_at';
+  'id, usuario_id, tipo, dia_semana, fecha, hora_inicio, hora_fin, centro_id, activo, etiqueta, color, notas, created_at, updated_at';
+
+const HORARIO_COLOR_SET: ReadonlySet<string> = new Set(Object.values(HorarioColorValues));
+
+/** Narrows the raw DB string to the palette union (unknown/absent → null). */
+function toHorarioColor(raw: string | null | undefined): THorarioColor | null {
+  if (raw === null || raw === undefined || !HORARIO_COLOR_SET.has(raw)) return null;
+  return raw as THorarioColor;
+}
+
+/** Trims free text; blank → null so the column stays NULL instead of ''. */
+function normalizeText(raw: string | null | undefined): string | null {
+  const trimmed = raw?.trim() ?? '';
+  return trimmed === '' ? null : trimmed;
+}
+const normalizeEtiqueta = normalizeText;
+const normalizeNotas = normalizeText;
 
 export class SupabaseHorarioAdapter implements IHorarioRepositoryPort {
   #toModel(row: IHorariosTrabajoRow): IHorarioTrabajo {
@@ -19,6 +43,11 @@ export class SupabaseHorarioAdapter implements IHorarioRepositoryPort {
       horaInicio: row.hora_inicio.slice(0, 5),
       horaFin: row.hora_fin.slice(0, 5),
       activo: row.activo,
+      // `?? null`: the generated row type says non-undefined, but a slim select
+      // or a DB without the 20261206040000 migration returns undefined at runtime.
+      etiqueta: row.etiqueta ?? null,
+      color: toHorarioColor(row.color),
+      notas: row.notas ?? null,
     };
   }
 
@@ -109,6 +138,9 @@ export class SupabaseHorarioAdapter implements IHorarioRepositoryPort {
         hora_inicio: data.horaInicio,
         hora_fin: data.horaFin,
         centro_id: data.centroId,
+        etiqueta: normalizeEtiqueta(data.etiqueta),
+        color: data.color ?? null,
+        notas: normalizeNotas(data.notas),
       })
       .select(HORARIO_COLUMNS)
       .single();
@@ -125,6 +157,9 @@ export class SupabaseHorarioAdapter implements IHorarioRepositoryPort {
       hora_inicio?: string;
       hora_fin?: string;
       centro_id?: number;
+      etiqueta?: string | null;
+      color?: string | null;
+      notas?: string | null;
     } = {};
     // usuario_id is mapped so a Day-view drag that reassigns a shift to another
     // therapist actually persists (was previously dropped here → the card jumped
@@ -136,6 +171,10 @@ export class SupabaseHorarioAdapter implements IHorarioRepositoryPort {
     if (data.horaInicio !== undefined) patch.hora_inicio = data.horaInicio;
     if (data.horaFin !== undefined) patch.hora_fin = data.horaFin;
     if (data.centroId !== undefined) patch.centro_id = data.centroId;
+    // undefined = leave unchanged; null/'' = clear the stored value.
+    if (data.etiqueta !== undefined) patch.etiqueta = normalizeEtiqueta(data.etiqueta);
+    if (data.color !== undefined) patch.color = data.color;
+    if (data.notas !== undefined) patch.notas = normalizeNotas(data.notas);
 
     const result = await supabase
       .from('horarios_trabajo')

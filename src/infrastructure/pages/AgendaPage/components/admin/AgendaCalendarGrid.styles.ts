@@ -1,26 +1,83 @@
-import styled from 'styled-components';
+import styled, { css } from 'styled-components';
 import type { TAgendaEvtVariant } from '@domain/types';
-import type { TTheme } from '@infra/styles/themes/light.theme';
+import { below } from '@infra/styles/media';
+import { AGENDA_GRID_SLOT_PX } from '../../agenda.constants';
+import { cardInk, cardInkSoft, variantAccent, variantTint } from './agendaGrid.shared.styles';
+
+/** Width of the narrow hour ruler column (structural, shared by head + body). */
+const HOUR_COL = '56px';
+/** Minimum therapist column width before the grid scrolls horizontally. */
+const MIN_TRACK = '150px';
+
+/** Card/track divider colour — mode-aware warm hairline. */
+const hairline = css`
+  ${({ theme }) => (theme.isDark ? theme.border.color.neutral.light : theme.color.neutralWarm[200])}
+`;
 
 // ── Calendar shell ─────────────────────────────────────────────────────────────
 
 export const StyledCal = styled.section`
   background: ${({ theme }) => theme.color.background.card};
-  border: 1px solid ${({ theme }) => theme.border.color.neutral.light};
-  border-radius: 16px;
+  border: ${({ theme }) => theme.border.width.xs} solid ${hairline};
+  border-radius: ${({ theme }) => theme.border.radius.xl};
   overflow: hidden;
 
-  /* Below md, StyledCalHead/StyledCalBody grow past 100% width (their own
-     minmax floor) — StyledCal is their single shared ancestor (no other
-     siblings), so it owns horizontal scroll for BOTH at once. This keeps the
-     therapist-name header and the appointment columns in lock-step when
-     scrolled (a single native scrollbar, no JS scroll-sync needed) — mirrors
-     TherapistWeekGrid's StyledTherWeekScrollArea pattern. */
-  @media (max-width: ${({ theme }) => theme.breakpoint.md}) {
+  /* md…lg: N therapist columns may not fit — StyledCal is the single shared
+     ancestor of head + body, so it owns horizontal scroll for both at once
+     (header and columns stay in lock-step without JS scroll sync). Below md the
+     grid collapses to ONE column (compact layout) and never scrolls sideways. */
+  @media (max-width: ${({ theme }) => theme.breakpoint.lg}) {
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
-    mask-image: linear-gradient(to right, black calc(100% - 32px), transparent 100%);
-    -webkit-mask-image: linear-gradient(to right, black calc(100% - 32px), transparent 100%);
+  }
+`;
+
+// ── Compact (phone) therapist chips ───────────────────────────────────────────
+
+export const StyledMobileChips = styled.div`
+  display: flex;
+  gap: ${({ theme }) => theme.spacing.sm};
+  padding: ${({ theme }) => theme.spacing.md};
+  overflow-x: auto;
+  border-bottom: ${({ theme }) => theme.border.width.xs} solid ${hairline};
+  scrollbar-width: none;
+`;
+
+export const StyledMobileChip = styled.button<{
+  $active: boolean;
+  $tone: 'all' | 'unassigned' | 'therapist';
+}>`
+  flex-shrink: 0;
+  min-width: 44px;
+  min-height: 36px;
+  padding: 0 ${({ theme }) => theme.spacing.md};
+  border: none;
+  border-radius: ${({ theme }) => theme.border.radius.full};
+  font-family: ${({ theme }) => theme.typography.font.body};
+  font-size: ${({ theme }) => theme.typography.size.xs};
+  font-weight: ${({ theme }) => theme.typography.weight.semibold};
+  cursor: pointer;
+  transition: opacity ${({ theme }) => theme.transition.duration.fast};
+  background: ${({ $active, $tone, theme }) => {
+    if ($active) return theme.isDark ? theme.color.brand.gold[400] : theme.color.brand.ink[900];
+    if ($tone === 'unassigned') return theme.color.brand.clay.tint;
+    return theme.isDark ? theme.color.background.elevated : theme.color.neutralWarm[100];
+  }};
+  color: ${({ $active, $tone, theme }) => {
+    if ($active) return theme.isDark ? theme.color.brand.ink[900] : theme.color.text.inverse;
+    if ($tone === 'unassigned')
+      return theme.isDark ? theme.color.text.primary : theme.color.brand.clay[600];
+    return theme.isDark ? theme.color.text.secondary : theme.color.brand.ink[700];
+  }};
+
+  &:focus-visible {
+    outline: ${({ theme }) => theme.border.width.sm} solid
+      ${({ theme }) => theme.color.intent.focusRing};
+    outline-offset: ${({ theme }) => theme.spacing.xxs};
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
   }
 `;
 
@@ -28,30 +85,43 @@ export const StyledCal = styled.section`
 
 export const StyledCalHead = styled.div<{ $trackCount: number }>`
   display: grid;
-  grid-template-columns: 64px repeat(${({ $trackCount }) => $trackCount}, 1fr);
-  border-bottom: 1px solid ${({ theme }) => theme.border.color.neutral.light};
-  background: ${({ theme }) =>
-    theme.isDark ? theme.color.background.light : theme.color.neutralWarm[50]};
+  grid-template-columns: ${HOUR_COL} repeat(
+      ${({ $trackCount }) => $trackCount},
+      minmax(${MIN_TRACK}, 1fr)
+    );
+  min-width: calc(${HOUR_COL} + ${({ $trackCount }) => $trackCount} * ${MIN_TRACK});
+  border-bottom: ${({ theme }) => theme.border.width.xs} solid ${hairline};
+  background: ${({ theme }) => theme.color.background.card};
+  /*
+   * Same right gutter as the scrollable body so the therapist columns line up
+   * with the body's vertical lines. scrollbar-gutter only applies to a scroll
+   * container (overflow ≠ visible) — without overflow: hidden the head ignored
+   * it and its 1fr columns were wider than the body's (same fix as the week grid).
+   */
+  overflow: hidden;
   scrollbar-gutter: stable;
 
-  @media (max-width: ${({ theme }) => theme.breakpoint.md}) {
-    grid-template-columns: 64px repeat(${({ $trackCount }) => $trackCount}, minmax(120px, 1fr));
-    min-width: calc(64px + ${({ $trackCount }) => $trackCount} * 120px);
+  ${below.md} {
+    min-width: 0;
   }
 `;
 
 export const StyledCalCorner = styled.div`
-  width: 64px;
-  border-right: 1px solid ${({ theme }) => theme.border.color.neutral.light};
-  flex-shrink: 0;
+  border-right: ${({ theme }) => theme.border.width.xs} solid ${hairline};
 `;
 
 export const StyledTherapistColHeader = styled.div`
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    'avatar meta pct'
+    'bar bar bar';
   align-items: center;
-  gap: 11px;
-  padding: 14px;
-  border-right: 1px solid ${({ theme }) => theme.border.color.neutral.light};
+  column-gap: ${({ theme }) => theme.spacing.sm};
+  row-gap: ${({ theme }) => theme.spacing.sm};
+  padding: ${({ theme }) => theme.spacing.sm} ${({ theme }) => theme.spacing.md};
+  border-right: ${({ theme }) => theme.border.width.xs} solid ${hairline};
+  min-width: 0;
 
   &:last-child {
     border-right: none;
@@ -59,20 +129,20 @@ export const StyledTherapistColHeader = styled.div`
 `;
 
 export const StyledTherapistAvatar = styled.div<{ $inactive: boolean }>`
-  width: 36px;
-  height: 36px;
-  border-radius: 999px;
-  flex-shrink: 0;
+  grid-area: avatar;
+  width: 32px;
+  height: 32px;
+  border-radius: ${({ theme }) => theme.border.radius.full};
   display: grid;
   place-items: center;
   font-family: ${({ theme }) => theme.typography.font.body};
-  font-weight: 700;
-  font-size: 12px;
+  font-weight: ${({ theme }) => theme.typography.weight.bold};
+  font-size: ${({ theme }) => theme.typography.size['2xs']};
   letter-spacing: 0.04em;
   background: ${({ $inactive, theme }) => {
     if ($inactive)
       return theme.isDark ? theme.color.background.elevated : theme.color.neutralWarm[200];
-    return theme.isDark ? theme.color.background.elevated : theme.color.brand.jungle[900];
+    return theme.isDark ? theme.color.background.elevated : theme.color.brand.ink[900];
   }};
   color: ${({ $inactive, theme }) =>
     $inactive
@@ -83,6 +153,7 @@ export const StyledTherapistAvatar = styled.div<{ $inactive: boolean }>`
 `;
 
 export const StyledTherapistColMeta = styled.div`
+  grid-area: meta;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -90,64 +161,85 @@ export const StyledTherapistColMeta = styled.div`
 
 export const StyledTherapistColName = styled.span`
   font-family: ${({ theme }) => theme.typography.font.body};
-  font-size: 12.5px;
-  font-weight: 600;
-  color: ${({ theme }) => (theme.isDark ? theme.color.text.primary : theme.color.brand.ink[900])};
+  font-size: ${({ theme }) => theme.typography.size.sm};
+  font-weight: ${({ theme }) => theme.typography.weight.semibold};
+  color: ${({ theme }) => cardInk(theme)};
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 `;
 
-export const StyledTherapistColRoom = styled.span`
+export const StyledTherapistColSub = styled.span`
   font-family: ${({ theme }) => theme.typography.font.body};
-  font-size: 11px;
+  font-size: ${({ theme }) => theme.typography.size['2xs']};
   color: ${({ theme }) => (theme.isDark ? theme.color.text.muted : theme.color.brand.ink[500])};
   white-space: nowrap;
-`;
-
-export type TTherapistStatusVariant = 'none' | 'next' | 'done';
-
-export const StyledTherapistColStatus = styled.span<{ $variant: TTherapistStatusVariant }>`
-  font-family: ${({ theme }) => theme.typography.font.body};
-  font-size: 11px;
-  font-weight: 500;
-  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  color: ${({ theme, $variant }) => {
-    if ($variant === 'done')
-      return theme.isDark ? theme.color.intent.success : theme.color.brand.jungle[700];
-    if ($variant === 'next')
-      return theme.isDark ? theme.color.brand.gold[300] : theme.color.brand.gold[700];
-    return theme.isDark ? theme.color.text.muted : theme.color.brand.ink[500];
-  }};
 `;
 
-// ── "Sin asignación" primary column header ───────────────────────────────────
-// Distinct from a therapist header: a clay attention accent (left bar + badge)
-// marks it as the day's primary "needs attention" column.
+export const StyledOccupancyPct = styled.span`
+  grid-area: pct;
+  align-self: start;
+  font-family: ${({ theme }) => theme.typography.font.display};
+  font-size: ${({ theme }) => theme.typography.size.md};
+  font-weight: ${({ theme }) => theme.typography.weight.medium};
+  color: ${({ theme }) => cardInk(theme)};
+  white-space: nowrap;
+`;
+
+/** Thin occupancy bar. The fill scales on the X axis (transform-only motion). */
+export const StyledOccupancyBar = styled.div<{ $pct: number }>`
+  grid-area: bar;
+  position: relative;
+  height: 4px;
+  border-radius: ${({ theme }) => theme.border.radius.full};
+  overflow: hidden;
+  background: ${({ theme }) =>
+    theme.isDark ? theme.color.background.elevated : theme.color.neutralWarm[100]};
+
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: ${({ theme }) =>
+      theme.isDark ? theme.color.brand.gold[400] : theme.color.brand.jungle[700]};
+    transform-origin: left center;
+    transform: scaleX(${({ $pct }) => Math.min(100, Math.max(0, $pct)) / 100});
+    transition: transform ${({ theme }) => theme.transition.duration.slow}
+      ${({ theme }) => theme.transition.timing.easeOut};
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    &::after {
+      transition: none;
+    }
+  }
+`;
+
+// ── "Sin asignar" column header ──────────────────────────────────────────────
 
 export const StyledUnassignedColHeader = styled.div`
   display: flex;
   align-items: center;
-  gap: 11px;
-  padding: 14px;
-  border-right: 1px solid ${({ theme }) => theme.border.color.neutral.light};
-  border-left: 3px solid ${({ theme }) => theme.color.brand.clay[500]};
-  background: ${({ theme }) =>
-    theme.isDark ? theme.color.brand.clay.bg : theme.color.brand.clay.tint};
+  gap: ${({ theme }) => theme.spacing.sm};
+  padding: ${({ theme }) => theme.spacing.sm} ${({ theme }) => theme.spacing.md};
+  border-right: ${({ theme }) => theme.border.width.xs} solid ${hairline};
+  background: ${({ theme }) => theme.color.brand.clay.bg};
+  min-width: 0;
 `;
 
 export const StyledUnassignedColBadge = styled.div`
-  width: 36px;
-  height: 36px;
-  border-radius: 999px;
+  width: 32px;
+  height: 32px;
+  border-radius: ${({ theme }) => theme.border.radius.full};
   flex-shrink: 0;
   display: grid;
   place-items: center;
-  font-family: ${({ theme }) => theme.typography.font.display};
-  font-weight: 700;
-  font-size: 18px;
+  font-family: ${({ theme }) => theme.typography.font.body};
+  font-weight: ${({ theme }) => theme.typography.weight.bold};
+  font-size: ${({ theme }) => theme.typography.size.sm};
   line-height: 1;
   background: ${({ theme }) => theme.color.brand.clay[500]};
   color: ${({ theme }) => theme.color.text.inverse};
@@ -161,8 +253,8 @@ export const StyledUnassignedColMeta = styled.div`
 
 export const StyledUnassignedColTitle = styled.span`
   font-family: ${({ theme }) => theme.typography.font.body};
-  font-size: 12.5px;
-  font-weight: 700;
+  font-size: ${({ theme }) => theme.typography.size.sm};
+  font-weight: ${({ theme }) => theme.typography.weight.semibold};
   color: ${({ theme }) => (theme.isDark ? theme.color.text.primary : theme.color.brand.clay[600])};
   white-space: nowrap;
   overflow: hidden;
@@ -171,7 +263,7 @@ export const StyledUnassignedColTitle = styled.span`
 
 export const StyledUnassignedColCount = styled.span`
   font-family: ${({ theme }) => theme.typography.font.body};
-  font-size: 11px;
+  font-size: ${({ theme }) => theme.typography.size['2xs']};
   color: ${({ theme }) => (theme.isDark ? theme.color.text.muted : theme.color.brand.ink[500])};
   white-space: nowrap;
 `;
@@ -183,87 +275,126 @@ export const StyledCalEmptyState = styled.div`
   align-items: center;
   justify-content: center;
   min-height: 240px;
-  padding: 40px 24px;
+  padding: ${({ theme }) => theme.spacing['2xl']} ${({ theme }) => theme.spacing.lg};
 `;
 
 // ── Calendar body grid ─────────────────────────────────────────────────────────
 
 export const StyledCalBody = styled.div<{ $trackCount: number }>`
   display: grid;
-  grid-template-columns: 64px repeat(${({ $trackCount }) => $trackCount}, 1fr);
-  min-height: 600px;
+  grid-template-columns: ${HOUR_COL} repeat(
+      ${({ $trackCount }) => $trackCount},
+      minmax(${MIN_TRACK}, 1fr)
+    );
+  min-width: calc(${HOUR_COL} + ${({ $trackCount }) => $trackCount} * ${MIN_TRACK});
   position: relative;
-  /* Horizontal scroll lives on StyledCal (shared with StyledCalHead) — this
-     keeps only the vertical (time-of-day) scroll axis. */
+  /* Horizontal scroll lives on StyledCal (shared with StyledCalHead). */
   overflow-y: auto;
-  max-height: 660px;
+  max-height: min(720px, 75vh);
   scrollbar-gutter: stable;
   -webkit-overflow-scrolling: touch;
 
-  @media (max-width: ${({ theme }) => theme.breakpoint.md}) {
-    grid-template-columns: 64px repeat(${({ $trackCount }) => $trackCount}, minmax(120px, 1fr));
-    min-width: calc(64px + ${({ $trackCount }) => $trackCount} * 120px);
+  ${below.md} {
+    min-width: 0;
+    max-height: none;
   }
 `;
 
 // ── Hour ruler column (sticky left) ───────────────────────────────────────────
 
 export const StyledHourColWrapper = styled.div`
-  display: flex;
-  flex-direction: column;
-  border-right: 1px solid ${({ theme }) => theme.border.color.neutral.light};
-  background: ${({ theme }) =>
-    theme.isDark ? theme.color.background.light : theme.color.neutralWarm[50]};
   position: sticky;
   left: 0;
-  z-index: 1;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  border-right: ${({ theme }) => theme.border.width.xs} solid ${hairline};
+  background: ${({ theme }) => theme.color.background.card};
 `;
 
-export const StyledHourLbl = styled.div`
-  height: 60px;
-  padding: 6px 8px 0 10px;
-  font-family: ${({ theme }) => theme.typography.font.mono};
-  font-size: 11px;
+/**
+ * One HOUR row label (two 30-min slots tall). `$hidden` keeps the row's height
+ * but hides the text the «ahora» pill would otherwise cover.
+ */
+export const StyledHourLbl = styled.div<{ readonly $hidden?: boolean }>`
+  visibility: ${({ $hidden = false }) => ($hidden ? 'hidden' : 'visible')};
+  height: ${AGENDA_GRID_SLOT_PX * 2}px;
+  padding: ${({ theme }) => theme.spacing.xs} ${({ theme }) => theme.spacing.sm} 0 0;
+  font-family: ${({ theme }) => theme.typography.font.body};
+  font-size: ${({ theme }) => theme.typography.size['2xs']};
+  font-weight: ${({ theme }) => theme.typography.weight.medium};
+  font-variant-numeric: tabular-nums;
   text-align: right;
-  font-weight: 600;
   color: ${({ theme }) => (theme.isDark ? theme.color.text.muted : theme.color.brand.ink[500])};
   box-sizing: border-box;
   flex-shrink: 0;
 `;
 
-// ── Therapist track ────────────────────────────────────────────────────────────
+/** "Now" time pill pinned in the hour ruler (today only). */
+export const StyledNowPill = styled.span<{ $top: number }>`
+  position: absolute;
+  left: ${({ theme }) => theme.spacing.xs};
+  right: ${({ theme }) => theme.spacing.xs};
+  top: ${({ $top }) => $top}px;
+  transform: translateY(-50%);
+  z-index: 4;
+  padding: ${({ theme }) => theme.spacing.xxs} 0;
+  border-radius: ${({ theme }) => theme.border.radius.full};
+  text-align: center;
+  font-family: ${({ theme }) => theme.typography.font.body};
+  font-size: ${({ theme }) => theme.typography.size['2xs']};
+  font-weight: ${({ theme }) => theme.typography.weight.bold};
+  font-variant-numeric: tabular-nums;
+  line-height: ${({ theme }) => theme.typography.type.body.lineHeight.xs};
+  /* Same pairing as the dashboard 'Ahora' pill: text.inverse is dark petrol in
+     the dark theme (≈2:1 on clay), shell.text stays light in both themes. */
+  background: ${({ theme }) => theme.color.brand.clay[600]};
+  color: ${({ theme }) => theme.color.brand.shell.text};
+  pointer-events: none;
+`;
+
+// ── Track (one column) ─────────────────────────────────────────────────────────
+
+/** Hour line (solid) + half-hour line (faint) — one period = one hour row. */
+const gridLines = css`
+  background-image:
+    linear-gradient(
+      to bottom,
+      transparent ${AGENDA_GRID_SLOT_PX * 2 - 1}px,
+      ${({ theme }) => theme.color.brand.agenda.gridLine} ${AGENDA_GRID_SLOT_PX * 2 - 1}px
+    ),
+    linear-gradient(
+      to bottom,
+      transparent ${AGENDA_GRID_SLOT_PX - 1}px,
+      ${({ theme }) =>
+          theme.isDark ? theme.color.background.elevated : theme.color.neutralWarm[100]}
+        ${AGENDA_GRID_SLOT_PX - 1}px,
+      ${({ theme }) =>
+          theme.isDark ? theme.color.background.elevated : theme.color.neutralWarm[100]}
+        ${AGENDA_GRID_SLOT_PX}px,
+      transparent ${AGENDA_GRID_SLOT_PX}px
+    );
+  background-size: 100% ${AGENDA_GRID_SLOT_PX * 2}px;
+`;
 
 export const StyledTrack = styled.div<{
-  $isToday: boolean;
   $dropTarget?: boolean;
-  /** The leading "Sin asignación" column — a faint clay tint + left accent bar. */
+  /** The leading "Sin asignar" column — a soft clay wash. */
   $unassigned?: boolean;
 }>`
   position: relative;
-  border-right: 1px solid ${({ theme }) => theme.border.color.neutral.light};
-  border-left: ${({ $unassigned, theme }) =>
-    $unassigned ? `3px solid ${theme.color.brand.clay[500]}` : 'none'};
-  background: ${({ $isToday, $unassigned, theme }) =>
-    $unassigned
-      ? theme.isDark
-        ? theme.color.brand.clay.bg
-        : theme.color.brand.clay.tint
-      : $isToday
-        ? theme.color.brand.agenda.nowTrackBg
-        : 'transparent'};
-  background-image: repeating-linear-gradient(
-    180deg,
-    transparent 0px,
-    transparent 59px,
-    ${({ theme }) => theme.color.brand.agenda.gridLine} 59px,
-    ${({ theme }) => theme.color.brand.agenda.gridLine} 60px
-  );
-  transition: box-shadow 150ms ease;
+  min-width: 0;
+  /* Cards switch to their narrow layout (status glyph instead of pill) via a
+     container query on the column width. */
+  container-type: inline-size;
+  border-right: ${({ theme }) => theme.border.width.xs} solid ${hairline};
+  background-color: ${({ $unassigned, theme }) =>
+    $unassigned ? theme.color.brand.clay.bg : 'transparent'};
+  ${gridLines}
+  transition: box-shadow ${({ theme }) => theme.transition.duration.fast} ease;
 
-  /* Drop-target orientation wash (Designer §4.3): a subtle, mode-aware column
-     tint signalling "this therapist will receive the cita". Layered via box-shadow
-     inset so it composes over the existing background/grid-line image without
-     clobbering it. Surface A never pre-validates overlaps → no invalid state. */
+  /* Drop-target orientation wash — an inset box-shadow composes over the grid
+     lines without clobbering them. */
   ${({ $dropTarget, theme }) =>
     $dropTarget ? `box-shadow: inset 0 0 0 9999px ${theme.color.overlay.primary};` : ''}
 
@@ -292,84 +423,7 @@ export const StyledNowLine = styled.div<{ $top: number }>`
   background: ${({ theme }) => theme.color.brand.clay[500]};
   z-index: 2;
   pointer-events: none;
-
-  &::before {
-    content: '';
-    position: absolute;
-    left: -1px;
-    top: -4px;
-    width: 10px;
-    height: 10px;
-    border-radius: 999px;
-    background: ${({ theme }) => theme.color.brand.clay[500]};
-  }
 `;
-
-// ── Event variant styles (plain function — receives resolved theme) ─────────────
-
-function evtVariantStyles(variant: TAgendaEvtVariant, theme: TTheme): string {
-  const isDark = theme.isDark;
-
-  switch (variant) {
-    case 'gold':
-      return `
-        background: ${theme.color.brand.gold.bg};
-        border-color: ${theme.color.brand.gold.border};
-        color: ${isDark ? theme.color.brand.gold[300] : theme.color.brand.gold[700]};
-      `;
-    case 'jungle':
-      return `
-        background: ${theme.color.brand.jungle.bg};
-        border-color: ${theme.color.brand.jungle.border};
-        color: ${isDark ? theme.color.intent.success : theme.color.brand.jungle[700]};
-      `;
-    case 'clay':
-      return `
-        background: ${theme.color.brand.clay.bg};
-        border-color: ${theme.color.brand.clay.border};
-        color: ${isDark ? 'oklch(0.82 0.10 40)' /* dark clay text */ : theme.color.brand.clay[600]};
-      `;
-    case 'lotus':
-      return `
-        background: ${theme.color.brand.lotus.bg};
-        border-color: ${theme.color.brand.lotus.border};
-        color: ${isDark ? theme.color.tertiary[300] : theme.color.brand.lotus.text};
-      `;
-    case 'sand':
-      return `
-        background: ${isDark ? theme.color.background.elevated : theme.color.neutralWarm[100]};
-        border-color: ${theme.border.color.neutral.medium};
-        color: ${isDark ? theme.color.text.primary : theme.color.brand.ink[900]};
-      `;
-    case 'pending':
-      return `
-        background: repeating-linear-gradient(
-          135deg,
-          ${isDark ? theme.color.background.elevated : theme.color.background.light} 0px,
-          ${isDark ? theme.color.background.elevated : theme.color.background.light} 6px,
-          ${isDark ? theme.color.background.dark : theme.color.neutralWarm[100]} 6px,
-          ${isDark ? theme.color.background.dark : theme.color.neutralWarm[100]} 12px
-        );
-        border-style: dashed;
-        border-color: ${theme.color.brand.gold.pendingBorder};
-        color: ${isDark ? theme.color.brand.gold[300] : theme.color.brand.gold[700]};
-      `;
-    case 'break':
-      return `
-        background: transparent;
-        border-style: dashed;
-        border-color: ${theme.border.color.neutral.medium};
-        color: ${isDark ? theme.color.text.muted : theme.color.brand.ink[500]};
-      `;
-    case 'unassigned':
-      return `
-        background: ${isDark ? theme.color.background.dark : theme.color.neutralWarm[50]};
-        border-style: dashed;
-        border-color: ${theme.border.color.neutral.light};
-        color: ${theme.color.text.muted};
-      `;
-  }
-}
 
 // ── Appointment event block ────────────────────────────────────────────────────
 
@@ -377,6 +431,9 @@ export const StyledEvt = styled.div<{
   $variant: TAgendaEvtVariant;
   $top: number;
   $height: number;
+  /** Lane placement when citas share one track (compact "Todos"). */
+  $lane?: number;
+  $lanes?: number;
   $selected: boolean;
   $optimistic: boolean;
   /** Role permits + non-terminal estado → block can be picked up (Surface A). */
@@ -389,14 +446,28 @@ export const StyledEvt = styled.div<{
   $dragDisabled?: boolean;
 }>`
   position: absolute;
-  left: 6px;
-  right: 6px;
-  top: ${({ $top }) => $top}px;
-  height: ${({ $height }) => Math.max($height - 4, 20)}px;
-  border-radius: 10px;
-  padding: 9px 11px;
-  border: 1px solid;
+  top: ${({ $top }) => $top + 2}px;
+  height: ${({ $height }) => Math.max($height - 4, 22)}px;
+  left: calc(
+    ${({ theme }) => theme.spacing.xs} + (100% - ${({ theme }) => theme.spacing.sm}) *
+      ${({ $lane = 0, $lanes = 1 }) => $lane / $lanes}
+  );
+  width: calc(
+    (100% - ${({ theme }) => theme.spacing.sm}) / ${({ $lanes = 1 }) => $lanes} -
+      ${({ $lanes = 1, theme }) => ($lanes > 1 ? theme.spacing.xxs : '0px')}
+  );
+  box-sizing: border-box;
+  border-radius: ${({ theme }) => theme.border.radius.md};
+  padding: ${({ theme }) => theme.spacing.xs} ${({ theme }) => theme.spacing.sm}
+    ${({ theme }) => theme.spacing.xs} calc(${({ theme }) => theme.spacing.sm} + 3px);
+  border: ${({ theme }) => theme.border.width.xs} solid transparent;
   overflow: hidden;
+  background: ${({ $variant, theme }) => variantTint($variant, theme)};
+  color: ${({ theme }) => cardInk(theme)};
+  ${({ $variant, theme }) =>
+    $variant === 'pending' || $variant === 'unassigned'
+      ? `border-color: ${theme.color.brand.gold.pendingBorder};`
+      : ''}
   /* Grab affordance only when draggable (fine pointer). Disabled-busy wins. */
   cursor: ${({ $draggable, $dragDisabled }) =>
     $dragDisabled ? 'not-allowed' : $draggable ? 'grab' : 'pointer'};
@@ -404,56 +475,57 @@ export const StyledEvt = styled.div<{
   touch-action: ${({ $draggable }) => ($draggable ? 'none' : 'auto')};
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  justify-content: ${({ $height }) => ($height < 40 ? 'center' : 'flex-start')};
+  gap: ${({ theme }) => theme.spacing.xxs};
   transition:
-    background 150ms ${({ theme }) => theme.transition.timing.easeOut},
     box-shadow 150ms ${({ theme }) => theme.transition.timing.easeOut},
     opacity 150ms ${({ theme }) => theme.transition.timing.easeOut},
     transform 120ms ${({ theme }) => theme.transition.timing.easeOut};
-  /* Lifted block rides above neighbours; selection keeps its existing priority. */
   z-index: ${({ $selected, $lifted }) => ($lifted ? 4 : $selected ? 3 : 1)};
   opacity: ${({ $optimistic, $dragging }) => ($dragging ? 0.4 : $optimistic ? 0.6 : 1)};
 
-  ${({ $variant, theme }) => evtVariantStyles($variant, theme)}
+  /* Left accent bar — the card's colour identity. */
+  &::before {
+    content: '';
+    position: absolute;
+    left: ${({ theme }) => theme.spacing.xs};
+    top: ${({ theme }) => theme.spacing.xs};
+    bottom: ${({ theme }) => theme.spacing.xs};
+    width: 3px;
+    border-radius: ${({ theme }) => theme.border.radius.full};
+    background: ${({ $variant, theme }) => variantAccent($variant, theme)};
+  }
 
-  /* Persistent selection ring — distinct from the transient focus outline.
-     PRESERVED as-is (brand.gold[400]) — identity cue, not a drag ring. */
+  /* Persistent selection ring — mode-aware focusRing (≥3:1, WCAG 1.4.11). */
   ${({ $selected, theme }) =>
-    $selected ? `box-shadow: 0 0 0 2px ${theme.color.brand.gold[400]};` : ''}
+    $selected ? `box-shadow: 0 0 0 2px ${theme.color.intent.focusRing};` : ''}
 
-  /* Dragging source: a dashed ring in intent.focusRing reads as "ghosted origin"
-     — the non-color cue (dashed pattern) pairs with the reduced opacity above so
-     the state never relies on dimming alone (WCAG 1.4.1). NEW ring = focusRing. */
+  /* Dragging source: dashed ring + reduced opacity (non-color cue, WCAG 1.4.1). */
   ${({ $dragging, theme }) =>
     $dragging
       ? `box-shadow: 0 0 0 1px ${theme.color.intent.focusRing} inset, 0 0 0 1px ${theme.color.intent.focusRing}; border-style: dashed;`
       : ''}
 
-  /* Lift on grab (past threshold): elevation + scale = "the grab was registered".
-     transform is dropped under reduced-motion below. */
+  /* Lift on grab (past threshold). transform is dropped under reduced-motion. */
   ${({ $lifted, theme }) =>
     $lifted
       ? `box-shadow: ${theme.effect.shadow.outer.md}; transform: scale(1.02); cursor: grabbing;`
       : ''}
 
-  @media (hover: hover) {
+  @media (hover: hover) and (pointer: fine) {
     &:hover {
-      box-shadow: ${({ theme }) =>
-        theme.isDark
-          ? '0 2px 8px 0 oklch(0.97 0.01 67 / 0.10)'
-          : '0 2px 8px 0 oklch(0.11 0.03 204 / 0.12)'};
-      filter: brightness(${({ theme }) => (theme.isDark ? '1.08' : '0.98')});
+      box-shadow: ${({ theme }) => theme.effect.shadow.outer.sm};
     }
   }
 
   &:focus-visible {
-    outline: 2px solid ${({ theme }) => theme.color.brand.gold[400]};
-    outline-offset: 2px;
+    outline: ${({ theme }) => theme.border.width.sm} solid
+      ${({ theme }) => theme.color.intent.focusRing};
+    outline-offset: ${({ theme }) => theme.spacing.xxs};
   }
 
   @media (prefers-reduced-motion: reduce) {
     transition:
-      background 150ms,
       box-shadow 150ms,
       opacity 150ms;
     transform: none;
@@ -463,145 +535,186 @@ export const StyledEvt = styled.div<{
   }
 `;
 
-/** Leading estado glyph (aria-hidden — meaning lives in the aria-label + text). */
-export const StyledEvtGlyph = styled.span`
-  font-size: 10px;
-  line-height: 1;
-  margin-right: 4px;
+/** One line of a card: text on the left, status (pill / glyph) on the right. */
+export const StyledEvtRow = styled.span`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: ${({ theme }) => theme.spacing.xs};
+  min-width: 0;
 `;
 
-/**
- * Lock badge on a terminal-estado (non-draggable) block — a non-color "can't
- * move" cue (Designer §4.1). Pinned to the block's top-right corner so it never
- * disturbs the column text layout. Decorative: `aria-hidden`; the meaning is
- * carried by the block's aria-label suffix (`a11y.lockedHint`). Mirrors
- * StyledWeekEvtLock.
- */
+export const StyledEvtTime = styled.span`
+  font-family: ${({ theme }) => theme.typography.font.body};
+  font-size: ${({ theme }) => theme.typography.size['2xs']};
+  font-weight: ${({ theme }) => theme.typography.weight.semibold};
+  font-variant-numeric: tabular-nums;
+  color: ${({ theme }) => cardInkSoft(theme)};
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+`;
+
+export const StyledEvtClient = styled.span`
+  font-family: ${({ theme }) => theme.typography.font.body};
+  font-size: ${({ theme }) => theme.typography.size.xs};
+  font-weight: ${({ theme }) => theme.typography.weight.semibold};
+  line-height: ${({ theme }) => theme.typography.type.body.lineHeight.xs};
+  color: ${({ theme }) => cardInk(theme)};
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+`;
+
+export const StyledEvtMeta = styled.span`
+  font-family: ${({ theme }) => theme.typography.font.body};
+  font-size: ${({ theme }) => theme.typography.size['2xs']};
+  color: ${({ theme }) => cardInkSoft(theme)};
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+`;
+
+/** Status slot: the pill on wide columns, the estado glyph on narrow ones. */
+export const StyledEvtStatus = styled.span`
+  display: inline-flex;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing.xxs};
+  flex-shrink: 0;
+
+  & > [data-evt-glyph] {
+    display: none;
+  }
+
+  @container (max-width: 200px) {
+    & > [data-evt-pill] {
+      display: none;
+    }
+    & > [data-evt-glyph] {
+      display: inline;
+    }
+  }
+`;
+
+/** Estado glyph (aria-hidden — meaning lives in the aria-label + pill text). */
+export const StyledEvtGlyph = styled.span`
+  font-size: ${({ theme }) => theme.typography.size['2xs']};
+  line-height: 1;
+  color: ${({ theme }) => cardInkSoft(theme)};
+`;
+
+/** Lock badge on a terminal-estado (non-draggable) block. Decorative. */
 export const StyledEvtLock = styled.span`
-  position: absolute;
-  top: 6px;
-  right: 8px;
-  font-size: 10px;
+  font-size: ${({ theme }) => theme.typography.size['2xs']};
   line-height: 1;
   opacity: 0.7;
   pointer-events: none;
 `;
 
-// ── Non-bookable block ─────────────────────────────────────────────────────────
-
-/**
- * Non-bookable block (break / libranza / mantenimiento). NOT interactive: no
- * role=button, no tabIndex, no click — a decorative blocked region (Designer
- * §4.2). Coarse 45° hatch distinct from the pending 135° fine stripe.
- */
-export const StyledBlock = styled.div<{ $top: number; $height: number }>`
-  position: absolute;
-  left: 6px;
-  right: 6px;
-  top: ${({ $top }) => $top}px;
-  height: ${({ $height }) => Math.max($height - 4, 20)}px;
-  border-radius: 10px;
-  padding: 9px 11px;
-  border: 1px solid ${({ theme }) => theme.border.color.neutral.medium};
-  overflow: hidden;
-  cursor: default;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  z-index: 1;
-  color: ${({ theme }) => (theme.isDark ? theme.color.text.muted : theme.color.brand.ink[500])};
-  background-image: repeating-linear-gradient(
-    45deg,
-    ${({ theme }) =>
-        theme.isDark
-          ? 'oklch(0.43 0.05 204 / 0.55)' /* dark: border.color.neutral.medium */
-          : theme.color.brand.agenda.blockHatchA}
-      0px,
-    ${({ theme }) =>
-        theme.isDark ? 'oklch(0.43 0.05 204 / 0.55)' : theme.color.brand.agenda.blockHatchA}
-      2px,
-    ${({ theme }) =>
-        theme.isDark
-          ? 'oklch(0.32 0.05 204)' /* dark: background.elevated */
-          : theme.color.brand.agenda.blockHatchB}
-      2px,
-    ${({ theme }) => (theme.isDark ? 'oklch(0.32 0.05 204)' : theme.color.brand.agenda.blockHatchB)}
-      9px
-  );
-`;
-
-export const StyledBlockLabel = styled.span`
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-family: ${({ theme }) => theme.typography.font.body};
-  font-size: 11.5px;
-  font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-`;
-
-// ── Event text slots ───────────────────────────────────────────────────────────
-
-export const StyledEvtTime = styled.span`
-  font-family: ${({ theme }) => theme.typography.font.mono};
-  font-size: 10.5px;
-  font-weight: 600;
-  opacity: 0.85;
-  flex-shrink: 0;
-`;
-
-export const StyledEvtClient = styled.span`
-  font-family: ${({ theme }) => theme.typography.font.body};
-  font-size: 13px;
-  font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  flex-shrink: 0;
-`;
-
-export const StyledEvtService = styled.span`
-  font-family: ${({ theme }) => theme.typography.font.body};
-  font-size: 12px;
-  opacity: 0.78;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-`;
-
-export const StyledEvtRoom = styled.span`
-  font-family: ${({ theme }) => theme.typography.font.body};
-  font-size: 10.5px;
-  opacity: 0.65;
-  margin-top: 2px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-`;
-
-/** Centro name line — a location glyph + name, one notch fainter than the room. */
 export const StyledEvtCentro = styled.span`
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: ${({ theme }) => theme.spacing.xxs};
   font-family: ${({ theme }) => theme.typography.font.body};
-  font-size: 10.5px;
-  opacity: 0.6;
+  font-size: ${({ theme }) => theme.typography.size['2xs']};
+  color: ${({ theme }) => cardInkSoft(theme)};
+  opacity: 0.8;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 `;
 
+// ── Non-bookable block / derived break ("Descanso · 14:00 – 15:00") ─────────────
+
+/**
+ * Non-interactive blocked region: a non-bookable cita ('break' variant) or a gap
+ * between two working windows. No role=button, no tabIndex, no click.
+ */
+export const StyledBlock = styled.div<{ $top: number; $height: number }>`
+  position: absolute;
+  left: ${({ theme }) => theme.spacing.xs};
+  right: ${({ theme }) => theme.spacing.xs};
+  top: ${({ $top }) => $top + 2}px;
+  height: ${({ $height }) => Math.max($height - 4, 22)}px;
+  border-radius: ${({ theme }) => theme.border.radius.md};
+  padding: 0 ${({ theme }) => theme.spacing.sm};
+  overflow: hidden;
+  cursor: default;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: ${({ theme }) => theme.spacing.xs};
+  z-index: 1;
+  background: ${({ theme }) =>
+    theme.isDark ? theme.color.background.elevated : theme.color.neutralWarm[100]};
+  color: ${({ theme }) => (theme.isDark ? theme.color.text.muted : theme.color.brand.ink[500])};
+`;
+
+export const StyledBlockLabel = styled.span`
+  font-family: ${({ theme }) => theme.typography.font.body};
+  font-size: ${({ theme }) => theme.typography.size['2xs']};
+  font-weight: ${({ theme }) => theme.typography.weight.medium};
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+`;
+
+// ── "+ Añadir cita · 13:00" affordance ─────────────────────────────────────────
+
+/**
+ * Pointer-tracking layer UNDER the cards (z-index 0): hovering an empty part of
+ * the column moves the add button to the hovered free slot. Cards sit above, so
+ * hovering a card naturally hides the affordance.
+ */
+export const StyledAddLayer = styled.div`
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+`;
+
+export const StyledAddSlotButton = styled.button<{ $top: number; $visible: boolean }>`
+  position: absolute;
+  left: ${({ theme }) => theme.spacing.xs};
+  right: ${({ theme }) => theme.spacing.xs};
+  top: ${({ $top }) => $top + 2}px;
+  height: ${AGENDA_GRID_SLOT_PX - 4}px;
+  border-radius: ${({ theme }) => theme.border.radius.md};
+  border: ${({ theme }) => theme.border.width.xs} solid
+    ${({ theme }) =>
+      theme.isDark ? theme.border.color.neutral.medium : theme.color.neutralWarm[300]};
+  background: ${({ theme }) => theme.color.background.card};
+  color: ${({ theme }) =>
+    theme.isDark ? theme.color.brand.gold[300] : theme.color.brand.gold[700]};
+  font-family: ${({ theme }) => theme.typography.font.body};
+  font-size: ${({ theme }) => theme.typography.size['2xs']};
+  font-weight: ${({ theme }) => theme.typography.weight.semibold};
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  opacity: ${({ $visible }) => ($visible ? 1 : 0)};
+  pointer-events: ${({ $visible }) => ($visible ? 'auto' : 'none')};
+  transition: opacity ${({ theme }) => theme.transition.duration.fast} ease;
+
+  &:focus-visible {
+    opacity: 1;
+    pointer-events: auto;
+    outline: ${({ theme }) => theme.border.width.sm} solid
+      ${({ theme }) => theme.color.intent.focusRing};
+    outline-offset: ${({ theme }) => theme.spacing.xxs};
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
+`;
+
 // ── Drag preview ghost (Surface A) ───────────────────────────────────────────────
-// The pessimistic-commit signal (Designer §4.2): the real block never moves during
-// the gesture, so this snapped silhouette shows WHERE (which therapist column) +
-// WHEN the cita will land. Mirrors StyledEvt geometry exactly (left:6/right:6,
-// snapped top, durationToHeight height, Math.max(height-4,20) floor) so it reads as
-// the same object in its future home. An outline + low-fill (not an opaque
-// duplicate) keeps grid lines + any underlying block legible. Ring uses
-// intent.focusRing (never brand.gold). No pulse. Mirrors StyledWeekGhost.
+// Pessimistic-commit signal: the real block never moves, this snapped silhouette
+// shows WHERE (column) + WHEN the cita will land. Ring = intent.focusRing.
 
 export const StyledDayGhost = styled.div<{
   $top: number;
@@ -610,13 +723,14 @@ export const StyledDayGhost = styled.div<{
   $overlap?: boolean;
 }>`
   position: absolute;
-  left: 6px;
-  right: 6px;
-  top: ${({ $top }) => $top}px;
-  height: ${({ $height }) => Math.max($height - 4, 20)}px;
-  border-radius: 10px;
-  padding: 5px 9px;
-  outline: 2px solid ${({ theme }) => theme.color.intent.focusRing};
+  left: ${({ theme }) => theme.spacing.xs};
+  right: ${({ theme }) => theme.spacing.xs};
+  top: ${({ $top }) => $top + 2}px;
+  height: ${({ $height }) => Math.max($height - 4, 22)}px;
+  border-radius: ${({ theme }) => theme.border.radius.md};
+  padding: ${({ theme }) => theme.spacing.xs} ${({ theme }) => theme.spacing.sm};
+  outline: ${({ theme }) => theme.border.width.sm} solid
+    ${({ theme }) => theme.color.intent.focusRing};
   outline-offset: -1px;
   background: ${({ $overlap, theme }) =>
     $overlap ? theme.color.intent.warningZone : theme.color.intent.successZone};
@@ -624,29 +738,23 @@ export const StyledDayGhost = styled.div<{
   z-index: 5;
   display: flex;
   align-items: flex-start;
-  gap: 4px;
+  gap: ${({ theme }) => theme.spacing.xs};
   overflow: hidden;
-  /* Follows the pointer via top updates; entrance has no transition so the
-     tracking feels 1:1 (Designer §7). */
-
-  @media (prefers-reduced-motion: reduce) {
-    transition: none;
-  }
 `;
 
-/** Insert/move glyph (top-left) — the non-color cue that this is a landing slot. */
+/** Insert/move glyph — the non-color cue that this is a landing slot. */
 export const StyledDayGhostGlyph = styled.span`
   flex-shrink: 0;
-  font-size: 11px;
+  font-size: ${({ theme }) => theme.typography.size['2xs']};
   line-height: 1.4;
   color: ${({ theme }) => theme.color.intent.focusRing};
 `;
 
-/** Snapped HH:MM–HH:MM chip — mono, matches StyledEvtTime sizing. */
+/** Snapped HH:MM–HH:MM chip. */
 export const StyledDayGhostChip = styled.span`
-  font-family: ${({ theme }) => theme.typography.font.mono};
-  font-size: 10.5px;
-  font-weight: 600;
+  font-family: ${({ theme }) => theme.typography.font.body};
+  font-size: ${({ theme }) => theme.typography.size['2xs']};
+  font-weight: ${({ theme }) => theme.typography.weight.semibold};
   line-height: 1.4;
   white-space: nowrap;
   overflow: hidden;

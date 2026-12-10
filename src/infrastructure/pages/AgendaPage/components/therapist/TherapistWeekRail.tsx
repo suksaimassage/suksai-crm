@@ -1,144 +1,125 @@
-import React from 'react';
-import { useTranslation } from 'react-i18next';
-import type { IAgendaTherapistWeekDay, IAgendaWeekBalance } from '@domain/models/agenda.models';
-import { formatHorasEnSala } from '@infra/utils/agenda.utils';
+/**
+ * TherapistWeekRail.tsx — side panels of «Mi semana»: «Tu balance»,
+ * «Por venir» and «Horas en sala» (bars per day, today highlighted).
+ */
+
+import { useId } from 'react';
+import type { ReactElement } from 'react';
+import { TherapistUpcomingList } from './TherapistUpcomingList';
+import type { IUpcomingCita } from './TherapistUpcomingList';
+import { useTherapistFormat } from './useTherapistFormat';
 import {
-  StyledTherWeekRail,
-  StyledTherWeekRailCard,
-  StyledTherWeekRailCardHeader,
-  StyledTherWeekRailCardTitle,
-  StyledTherWeekRailCardBody,
-  StyledTherWeekBalanceGrid,
-  StyledTherWeekBalanceStat,
-  StyledTherWeekBalanceStatValue,
-  StyledTherWeekBalanceStatLabel,
-  StyledTherWeekUpcomingItem,
-  StyledTherWeekUpcomingDate,
-  StyledTherWeekUpcomingDateDay,
-  StyledTherWeekUpcomingDateNum,
-  StyledTherWeekUpcomingMeta,
-  StyledTherWeekUpcomingTime,
-  StyledTherWeekUpcomingService,
-  StyledTherWeekEmpty,
+  StyledBar,
+  StyledBarDay,
+  StyledBarItem,
+  StyledBars,
+  StyledBarSlot,
 } from './TherapistWeekRail.styles';
+import {
+  StyledPanel,
+  StyledPanelHeader,
+  StyledPanelPill,
+  StyledPanelTitle,
+  StyledSideRail,
+  StyledStat,
+  StyledStatGrid,
+  StyledStatLabel,
+  StyledStatValue,
+} from '../../views/TherapistAgendaView.styles';
+
+export interface IWeekDayMinutes {
+  readonly dateStr: string;
+  readonly date: Date;
+  readonly minutes: number;
+  readonly isToday: boolean;
+}
+
+export interface IWeekBalanceSummary {
+  readonly citas: number;
+  readonly completadas: number;
+  readonly minutesInRoom: number;
+  readonly masajeMasRealizado: string | null;
+}
 
 interface ITherapistWeekRailProps {
-  readonly weekDays: readonly IAgendaTherapistWeekDay[];
-  readonly balance: IAgendaWeekBalance;
+  readonly balance: IWeekBalanceSummary;
+  readonly upcoming: readonly IUpcomingCita[];
+  readonly dayMinutes: readonly IWeekDayMinutes[];
 }
 
 export const TherapistWeekRail = ({
-  weekDays,
   balance,
-}: ITherapistWeekRailProps): React.ReactElement => {
-  const { t } = useTranslation('agenda');
+  upcoming,
+  dayMinutes,
+}: ITherapistWeekRailProps): ReactElement => {
+  const { t, duration, weekdayNarrow, weekdayLong } = useTherapistFormat();
+  const balanceId = useId();
+  const upcomingId = useId();
+  const hoursId = useId();
 
-  // Upcoming = appointments from today onwards (not past)
-  const upcomingAppts = weekDays
-    .filter((d) => !d.isPast || d.isToday)
-    .flatMap((d) =>
-      d.appointments
-        .filter((a) => a.timelineState === 'pending' || a.timelineState === 'now')
-        .map((a) => ({ ...a, dateStr: d.dateStr, dayLabel: d.label, dayNumber: d.dateNumber })),
-    )
-    .slice(0, 5);
+  const maxMinutes = dayMinutes.reduce((max, d) => Math.max(max, d.minutes), 0);
 
   return (
-    <StyledTherWeekRail aria-label={t('therapist.myWeek')}>
-      {/* Balance card */}
-      <StyledTherWeekRailCard>
-        <StyledTherWeekRailCardHeader>
-          <StyledTherWeekRailCardTitle>
-            {t('therapist.week.railBalance')}
-          </StyledTherWeekRailCardTitle>
-        </StyledTherWeekRailCardHeader>
-        <StyledTherWeekRailCardBody>
-          <StyledTherWeekBalanceGrid>
-            <StyledTherWeekBalanceStat>
-              <StyledTherWeekBalanceStatValue>{balance.citasTotal}</StyledTherWeekBalanceStatValue>
-              <StyledTherWeekBalanceStatLabel>
-                {t('therapist.week.statCitas')}
-              </StyledTherWeekBalanceStatLabel>
-            </StyledTherWeekBalanceStat>
-            <StyledTherWeekBalanceStat>
-              <StyledTherWeekBalanceStatValue>
-                {balance.citasCompletadas}
-              </StyledTherWeekBalanceStatValue>
-              <StyledTherWeekBalanceStatLabel>
-                {t('therapist.week.statCompletadas')}
-              </StyledTherWeekBalanceStatLabel>
-            </StyledTherWeekBalanceStat>
-            <StyledTherWeekBalanceStat>
-              <StyledTherWeekBalanceStatValue>
-                {formatHorasEnSala(balance.horasEnSala)}
-              </StyledTherWeekBalanceStatValue>
-              <StyledTherWeekBalanceStatLabel>
-                {t('therapist.week.statHoras')}
-              </StyledTherWeekBalanceStatLabel>
-            </StyledTherWeekBalanceStat>
-            {balance.valoracionMedia > 0 && (
-              <StyledTherWeekBalanceStat>
-                <StyledTherWeekBalanceStatValue>
-                  {balance.valoracionMedia.toFixed(1)}
-                </StyledTherWeekBalanceStatValue>
-                <StyledTherWeekBalanceStatLabel>
-                  {t('therapist.week.statValoracion')}
-                </StyledTherWeekBalanceStatLabel>
-              </StyledTherWeekBalanceStat>
-            )}
-          </StyledTherWeekBalanceGrid>
-        </StyledTherWeekRailCardBody>
-      </StyledTherWeekRailCard>
+    <StyledSideRail>
+      <StyledPanel aria-labelledby={balanceId}>
+        <StyledPanelTitle id={balanceId}>{t('therapist.weekly.balanceTitle')}</StyledPanelTitle>
+        <StyledStatGrid>
+          <StyledStat>
+            <StyledStatLabel>{t('therapist.weekly.citas')}</StyledStatLabel>
+            <StyledStatValue>{balance.citas}</StyledStatValue>
+          </StyledStat>
+          <StyledStat>
+            <StyledStatLabel>{t('therapist.weekly.completadas')}</StyledStatLabel>
+            <StyledStatValue>{balance.completadas}</StyledStatValue>
+          </StyledStat>
+          <StyledStat>
+            <StyledStatLabel>{t('therapist.weekly.enSala')}</StyledStatLabel>
+            <StyledStatValue>{duration(balance.minutesInRoom)}</StyledStatValue>
+          </StyledStat>
+          <StyledStat>
+            <StyledStatLabel>{t('therapist.weekly.masRealizado')}</StyledStatLabel>
+            <StyledStatValue
+              $text={balance.masajeMasRealizado !== null}
+              title={balance.masajeMasRealizado ?? undefined}
+            >
+              {balance.masajeMasRealizado ?? '—'}
+            </StyledStatValue>
+          </StyledStat>
+        </StyledStatGrid>
+      </StyledPanel>
 
-      {/* Upcoming card */}
-      <StyledTherWeekRailCard>
-        <StyledTherWeekRailCardHeader>
-          <StyledTherWeekRailCardTitle>
-            {t('therapist.week.railUpcoming')}
-          </StyledTherWeekRailCardTitle>
-        </StyledTherWeekRailCardHeader>
-        <StyledTherWeekRailCardBody>
-          {upcomingAppts.length === 0 ? (
-            <StyledTherWeekEmpty>{t('therapist.week.noAppointments')}</StyledTherWeekEmpty>
-          ) : (
-            upcomingAppts.map((appt) => (
-              <StyledTherWeekUpcomingItem key={`${appt.dateStr}-${appt.id}`}>
-                <StyledTherWeekUpcomingDate>
-                  <StyledTherWeekUpcomingDateDay>{appt.dayLabel}</StyledTherWeekUpcomingDateDay>
-                  <StyledTherWeekUpcomingDateNum>{appt.dayNumber}</StyledTherWeekUpcomingDateNum>
-                </StyledTherWeekUpcomingDate>
-                <StyledTherWeekUpcomingMeta>
-                  <StyledTherWeekUpcomingTime>
-                    {appt.startTime}–{appt.endTime}
-                  </StyledTherWeekUpcomingTime>
-                  <StyledTherWeekUpcomingService>{appt.serviceName}</StyledTherWeekUpcomingService>
-                </StyledTherWeekUpcomingMeta>
-              </StyledTherWeekUpcomingItem>
-            ))
-          )}
-        </StyledTherWeekRailCardBody>
-      </StyledTherWeekRailCard>
+      <StyledPanel aria-labelledby={upcomingId}>
+        <StyledPanelTitle id={upcomingId}>{t('therapist.weekly.upcomingTitle')}</StyledPanelTitle>
+        <TherapistUpcomingList items={upcoming} emptyLabel={t('therapist.weekly.upcomingEmpty')} />
+      </StyledPanel>
 
-      {/* This week summary card */}
-      <StyledTherWeekRailCard>
-        <StyledTherWeekRailCardHeader>
-          <StyledTherWeekRailCardTitle>
-            {t('therapist.week.railThisWeek')}
-          </StyledTherWeekRailCardTitle>
-        </StyledTherWeekRailCardHeader>
-        <StyledTherWeekRailCardBody>
-          <StyledTherWeekBalanceGrid>
-            {weekDays.map((d) => (
-              <StyledTherWeekBalanceStat key={d.dateStr}>
-                <StyledTherWeekBalanceStatValue>{d.citaCount}</StyledTherWeekBalanceStatValue>
-                <StyledTherWeekBalanceStatLabel>
-                  {d.label} {d.dateNumber}
-                </StyledTherWeekBalanceStatLabel>
-              </StyledTherWeekBalanceStat>
-            ))}
-          </StyledTherWeekBalanceGrid>
-        </StyledTherWeekRailCardBody>
-      </StyledTherWeekRailCard>
-    </StyledTherWeekRail>
+      <StyledPanel aria-labelledby={hoursId}>
+        <StyledPanelHeader>
+          <StyledPanelTitle id={hoursId}>{t('therapist.weekly.hoursTitle')}</StyledPanelTitle>
+          <StyledPanelPill>{duration(balance.minutesInRoom)}</StyledPanelPill>
+        </StyledPanelHeader>
+        <StyledBars aria-labelledby={hoursId}>
+          {dayMinutes.map((d) => (
+            <StyledBarItem key={d.dateStr}>
+              <span className="sr-only">
+                {t('therapist.weekly.hoursBarLabel', {
+                  day: weekdayLong(d.date),
+                  time: duration(d.minutes),
+                })}
+              </span>
+              <StyledBarSlot aria-hidden="true">
+                <StyledBar
+                  $pct={maxMinutes > 0 ? (d.minutes / maxMinutes) * 100 : 0}
+                  $today={d.isToday}
+                />
+              </StyledBarSlot>
+              <StyledBarDay $today={d.isToday} aria-hidden="true">
+                {weekdayNarrow(d.date)}
+              </StyledBarDay>
+            </StyledBarItem>
+          ))}
+        </StyledBars>
+      </StyledPanel>
+    </StyledSideRail>
   );
 };

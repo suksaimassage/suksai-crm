@@ -1,282 +1,251 @@
-import styled from 'styled-components';
-import type { TSalaStatus } from './centros.types';
+/**
+ * SalaCard.styles.ts — grid of sala cards + «Añadir sala» tile.
+ *
+ * Columns follow the width of the salas section (size container
+ * `centros-salas`, declared in DetailPanel.styles): 1 → 2 (≥ 520px) → 3
+ * (≥ 760px) → 4 (≥ 940px, e.g. 3 cards + add tile at 1440px).
+ */
+
+import styled, { css } from 'styled-components';
+import {
+  focusRing,
+  hairline,
+  reducedMotion,
+  serifTitle,
+  warmFill,
+  warmFillHover,
+} from './centros.shared.styles';
 
 export const StyledSalaGrid = styled.div`
-  display: grid;
-  /* Mobile: columna única */
-  grid-template-columns: 1fr;
-  gap: ${({ theme }) => theme.spacing.md};
+  ${({ theme }) => css`
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: ${theme.spacing.sm};
 
-  @media (min-width: ${({ theme }) => theme.breakpoint.sm}) {
-    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-  }
-
-  @media (min-width: ${({ theme }) => theme.breakpoint.md}) {
-    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  }
-`;
-
-export const StyledSalaCard = styled.article<{ readonly $status: TSalaStatus }>`
-  background: ${({ theme }) => theme.color.background.card};
-  border: ${({ theme }) => theme.border.width.xs} ${({ theme }) => theme.border.style.solid}
-    ${({ theme, $status }) =>
-      $status === 'en_sesion'
-        ? theme.color.intent.primary + '66'
-        : $status === 'mantenimiento'
-          ? theme.color.intent.warning + '66'
-          : theme.border.color.neutral.subtle};
-  border-radius: ${({ theme }) => theme.border.radius.lg};
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  cursor: pointer;
-  transition:
-    transform 150ms ease-out,
-    /* [TOKEN GAP] inline duration */ box-shadow 150ms ease-out;
-
-  @media (hover: hover) and (pointer: fine) {
-    &:hover {
-      transform: translateY(-1px);
-      box-shadow: ${({ theme }) => theme.effect.elevation.raised};
+    @container centros-salas (min-width: 520px) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
-  }
 
-  &:focus-visible {
-    outline: 2px solid ${({ theme }) => theme.color.intent.focusRing};
-    outline-offset: 2px;
-  }
+    @container centros-salas (min-width: 760px) {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    @container centros-salas (min-width: 940px) {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  `}
 `;
 
-export const StyledSalaHeroArea = styled.div<{ readonly $colorVariant: 0 | 1 | 2 | 3 | 4 }>`
-  height: 100px; /* [TOKEN GAP] */
-  position: relative;
-  display: grid;
-  place-items: center;
-  background: ${({ theme, $colorVariant }) => {
-    const palettes: [string, string, string, string, string] = [
-      theme.color.intent.primary + '33',
-      theme.color.intent.success + '33',
-      theme.color.intent.secondary + '33',
-      theme.color.intent.warning + '33',
-      theme.color.intent.info + '33',
-    ];
-    return palettes[$colorVariant];
-  }};
-  color: ${({ theme }) => theme.color.text.secondary};
-`;
-
-export const StyledSalaStatusPill = styled.div<{
-  readonly $status: TSalaStatus;
-  readonly $static?: boolean;
-}>`
-  ${({ $static }) => ($static !== true ? 'position: absolute; top: 10px; left: 10px;' : '')}
-  display: inline-flex;
-  align-items: center;
-  gap: 4px; /* [TOKEN GAP] */
-  padding: 3px 8px; /* [TOKEN GAP] */
-  border-radius: ${({ theme }) => theme.border.radius.full};
-  font-size: 10px; /* [TOKEN GAP] */
-  font-weight: 700;
-  font-family: ${({ theme }) => theme.typography.font.body};
-  background: ${({ theme, $status }) =>
-    $status === 'en_sesion'
-      ? theme.color.intent.error + '1a'
-      : $status === 'mantenimiento'
-        ? theme.color.intent.warning + '1a'
-        : theme.color.intent.success + '1a'};
-  color: ${({ theme, $status }) =>
-    $status === 'en_sesion'
-      ? theme.color.intent.error
-      : $status === 'mantenimiento'
-        ? theme.color.intent.warning
-        : theme.color.intent.success};
-`;
-
-/* Absolute anchor for the sala-card context menu (top-right of the hero area).
-   Holds the DropdownMenu trigger + isolates click/keydown from the card body. */
-export const StyledSalaMenuAnchor = styled.span`
-  position: absolute;
-  top: ${({ theme }) => theme.spacing.sm};
-  right: ${({ theme }) => theme.spacing.sm};
-  z-index: 1;
-  display: inline-flex;
-`;
-
-export const StyledSalaMoreBtn = styled.button`
-  position: relative;
-  width: 24px; /* [TOKEN GAP] no 24px icon-size token — visual glyph box */
-  height: 24px;
-  border: none;
-  background: transparent;
-  border-radius: ${({ theme }) => theme.border.radius.sm};
-  cursor: pointer;
-  color: ${({ theme }) => theme.color.text.tertiary};
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition:
-    background ${({ theme }) => theme.transition.duration.fast}
-      ${({ theme }) => theme.transition.timing.easeOut},
-    color ${({ theme }) => theme.transition.duration.fast}
-      ${({ theme }) => theme.transition.timing.easeOut};
-
-  /* Expand the interactive hit area to ≥44px (WCAG 2.5.5) without enlarging the
-     24px glyph box. [TOKEN GAP] no 44px touch-target sizing token. */
-  &::before {
-    content: '';
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    width: 44px;
-    height: 44px;
-    transform: translate(-50%, -50%);
-  }
-
-  &:hover {
-    background: ${({ theme }) => theme.color.background.neutral};
-    color: ${({ theme }) => theme.color.text.primary};
-  }
-
-  &:focus-visible {
-    outline: 2px solid ${({ theme }) => theme.color.intent.focusRing};
-    outline-offset: 2px;
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    transition: none;
-  }
-`;
-
-export const StyledSalaCardBody = styled.div`
-  padding: ${({ theme }) => theme.spacing.md};
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: ${({ theme }) => theme.spacing.xs};
-`;
-
-export const StyledSalaCode = styled.span`
-  font-family: ${({ theme }) => theme.typography.font.body};
-  font-size: 10px; /* [TOKEN GAP] */
-  letter-spacing: 0.22em;
-  text-transform: uppercase;
-  color: ${({ theme }) => theme.color.text.secondary};
-`;
-
-export const StyledSalaCardNameRow = styled.div`
-  display: flex;
-  align-items: center;
-  gap: ${({ theme }) => theme.spacing.xs};
-  min-width: 0;
-`;
-
-export const StyledSalaName = styled.span`
-  font-family: ${({ theme }) => theme.typography.font.body};
-  font-size: ${({ theme }) => theme.typography.size.sm};
-  font-weight: 700;
-  color: ${({ theme }) => theme.color.text.primary};
-  display: block;
-  min-width: 0;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-`;
-
-export const StyledSalaNameAccent = styled.em`
-  font-style: italic;
-  color: ${({ theme }) => theme.color.intent.primary};
-`;
-
-export const StyledSalaEquipmentTags = styled.div`
-  display: flex;
-  flex-wrap: wrap;
-  gap: ${({ theme }) => theme.spacing.xs};
-  margin-top: ${({ theme }) => theme.spacing.xs};
-  min-width: 0;
-
-  /* Each chip is a Tag (renders as <span>). Tag hardcodes flex-shrink:0 +
-     white-space:nowrap, so constrain it from the owned container: cap width to
-     the card body and allow the chip to shrink. (Tag.styles.ts is not owned.) */
-  > span {
-    max-width: 100%;
+export const StyledSalaCard = styled.article<{ readonly $inactive: boolean }>`
+  ${({ theme, $inactive }) => css`
+    display: flex;
+    flex-direction: column;
+    gap: ${theme.spacing.sm};
     min-width: 0;
-    flex-shrink: 1;
-    overflow: hidden;
-  }
+    padding: ${theme.spacing.md};
+    border: ${theme.border.width.xs} solid ${hairline(theme)};
+    border-radius: ${theme.border.radius.xl ?? theme.border.radius.lg};
+    background: ${$inactive ? warmFill(theme) : theme.color.background.card};
+  `}
+`;
 
-  /* Inner label (Typography as="span") — truncate long single words / phrases. */
-  > span > span {
-    display: block;
-    max-width: 100%;
+export const StyledSalaHead = styled.div`
+  ${({ theme }) => css`
+    display: flex;
+    align-items: flex-start;
+    gap: ${theme.spacing.sm};
+    padding-bottom: ${theme.spacing.sm};
+    border-bottom: ${theme.border.width.xs} solid ${hairline(theme)};
+  `}
+`;
+
+/** Two-digit code tile («01»). */
+export const StyledSalaCodeTile = styled.span`
+  ${({ theme }) => css`
+    display: inline-grid;
+    place-items: center;
+    flex-shrink: 0;
+    width: 36px;
+    height: 36px;
+    border-radius: ${theme.border.radius.md};
+    border: ${theme.border.width.xs} solid
+      ${theme.isDark ? theme.border.color.neutral.medium : theme.color.neutralWarm[200]};
+    background: ${warmFill(theme)};
+    color: ${theme.color.text.secondary};
+    font-family: ${theme.typography.font.display};
+    font-size: ${theme.typography.size.sm};
+  `}
+`;
+
+export const StyledSalaText = styled.div`
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: ${({ theme }) => theme.spacing.xxs};
+  min-width: 0;
+`;
+
+export const StyledSalaName = styled.h4`
+  ${serifTitle}
+  ${({ theme }) => css`
+    font-size: ${theme.typography.size.lg};
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
+  `}
 `;
 
-export const StyledSalaSlotSummary = styled.div`
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding-top: ${({ theme }) => theme.spacing.xs};
-  margin-top: auto;
-  border-top: ${({ theme }) => theme.border.width.xs} ${({ theme }) => theme.border.style.solid}
-    ${({ theme }) => theme.border.color.neutral.subtle};
+export const StyledSalaSubtitle = styled.p`
+  ${({ theme }) => css`
+    margin: 0;
+    font-family: ${theme.typography.font.body};
+    font-size: ${theme.typography.size.xs};
+    color: ${theme.color.text.secondary};
+    /* Up to two lines: the 4-up grid would otherwise clip «· N plazas». */
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+  `}
 `;
 
-export const StyledSalaSlotLabel = styled.span`
-  font-family: ${({ theme }) => theme.typography.font.body};
-  font-size: ${({ theme }) => theme.typography.size['2xs']};
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: ${({ theme }) => theme.color.text.secondary};
+export const StyledMenuButton = styled.button`
+  ${({ theme }) => css`
+    display: inline-grid;
+    place-items: center;
+    flex-shrink: 0;
+    width: 32px;
+    height: 32px;
+    margin: -${theme.spacing.xxs} -${theme.spacing.xs} 0 0;
+    padding: 0;
+    border: none;
+    border-radius: ${theme.border.radius.full};
+    background: transparent;
+    color: ${theme.color.text.primary};
+    cursor: pointer;
+    transition: background ${theme.transition.duration.fast} ${theme.transition.timing.easeOut};
+
+    svg {
+      width: 18px;
+      height: 18px;
+    }
+
+    &:hover {
+      background: ${warmFill(theme)};
+    }
+  `}
+  ${focusRing}
+  ${reducedMotion}
 `;
 
-export const StyledSalaSlotCount = styled.span`
-  font-family: ${({ theme }) => theme.typography.font.body};
-  font-size: ${({ theme }) => theme.typography.size.xs};
-  color: ${({ theme }) => theme.color.text.secondary};
+export const StyledSalaToday = styled.div`
+  ${({ theme }) => css`
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: ${theme.spacing.sm};
+  `}
 `;
 
-export const StyledSlotBar = styled.div`
-  display: flex;
-  gap: 2px; /* [TOKEN GAP] */
-  margin-top: ${({ theme }) => theme.spacing.xs};
+export const StyledSalaTodayLabel = styled.span`
+  ${({ theme }) => css`
+    font-family: ${theme.typography.font.body};
+    font-size: ${theme.typography.size.xs};
+    font-weight: ${theme.typography.weight.semibold};
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: ${theme.color.text.secondary};
+  `}
 `;
 
-export const StyledSlotSegment = styled.div<{ readonly $status: 'used' | 'free' }>`
-  flex: 1;
-  height: 4px; /* [TOKEN GAP] */
-  border-radius: 2px; /* [TOKEN GAP] */
-  background: ${({ theme, $status }) =>
-    $status === 'used' ? theme.color.intent.primary : theme.border.color.neutral.subtle};
+export const StyledSalaTodayValue = styled.span`
+  ${({ theme }) => css`
+    font-family: ${theme.typography.font.body};
+    font-size: ${theme.typography.size.sm};
+    font-weight: ${theme.typography.weight.medium};
+    font-variant-numeric: tabular-nums;
+    color: ${theme.color.text.primary};
+  `}
 `;
+
+export const StyledSalaFooter = styled.div`
+  ${({ theme }) => css`
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: ${theme.spacing.sm};
+    margin-top: ${theme.spacing.xxs};
+  `}
+`;
+
+export const StyledSalaCode = styled.span`
+  ${({ theme }) => css`
+    font-family: ${theme.typography.font.body};
+    font-size: ${theme.typography.size['2xs'] ?? theme.typography.size.xs};
+    letter-spacing: 0.12em;
+    color: ${theme.color.text.secondary};
+    white-space: nowrap;
+  `}
+`;
+
+// ── Add sala tile ────────────────────────────────────────────────────────────
 
 export const StyledAddSalaCard = styled.button`
-  background: transparent;
-  border: ${({ theme }) => theme.border.width.sm} ${({ theme }) => theme.border.style.dashed}
-    ${({ theme }) => theme.border.color.neutral.subtle};
-  border-radius: ${({ theme }) => theme.border.radius.lg};
-  min-height: 160px; /* [TOKEN GAP] */
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: ${({ theme }) => theme.spacing.sm};
-  cursor: pointer;
-  color: ${({ theme }) => theme.color.text.disabled};
-  transition:
-    border-color 150ms,
-    /* [TOKEN GAP] */ color 150ms;
+  ${({ theme }) => css`
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: ${theme.spacing.xs};
+    min-height: 140px;
+    padding: ${theme.spacing.md};
+    border: ${theme.border.width.xs} solid
+      ${theme.isDark ? theme.border.color.neutral.medium : theme.color.brand.gold.border};
+    border-radius: ${theme.border.radius.xl ?? theme.border.radius.lg};
+    background: ${theme.isDark ? theme.color.background.elevated : theme.color.brand.gold.bg};
+    color: ${theme.color.text.primary};
+    cursor: pointer;
+    transition: background ${theme.transition.duration.fast} ${theme.transition.timing.easeOut};
 
-  &:hover {
-    border-color: ${({ theme }) => theme.color.intent.primary};
-    color: ${({ theme }) => theme.color.intent.primary};
-  }
+    &:hover {
+      background: ${theme.isDark ? warmFillHover(theme) : theme.color.brand.gold.bgHero};
+    }
+  `}
+  ${focusRing}
+  ${reducedMotion}
+`;
 
-  &:focus-visible {
-    outline: 2px solid ${({ theme }) => theme.color.intent.focusRing};
-    outline-offset: 2px;
-  }
+export const StyledAddSalaIcon = styled.span`
+  ${({ theme }) => css`
+    display: inline-grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    margin-bottom: ${theme.spacing.xs};
+    border-radius: ${theme.border.radius.full};
+    border: ${theme.border.width.xs} solid
+      ${theme.isDark ? theme.border.color.neutral.medium : theme.color.neutralWarm[300]};
+    background: ${theme.color.background.card};
+
+    svg {
+      width: 16px;
+      height: 16px;
+    }
+  `}
+`;
+
+export const StyledAddSalaLabel = styled.span`
+  ${({ theme }) => css`
+    font-family: ${theme.typography.font.body};
+    font-size: ${theme.typography.size.sm};
+    font-weight: ${theme.typography.weight.semibold};
+  `}
+`;
+
+export const StyledAddSalaHint = styled.span`
+  ${({ theme }) => css`
+    font-family: ${theme.typography.font.body};
+    font-size: ${theme.typography.size.xs};
+    color: ${theme.color.text.secondary};
+  `}
 `;

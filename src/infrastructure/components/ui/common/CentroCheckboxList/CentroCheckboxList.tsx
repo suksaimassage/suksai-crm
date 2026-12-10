@@ -1,3 +1,13 @@
+/**
+ * CentroCheckboxList — centro membership picker with an optional single
+ * «principal» radio per selected centro.
+ *
+ * Redesign Fase 5 «Terapeutas» (`modal-terapeuta.png`): each centro is a
+ * bordered card (checkbox + name + «Principal» badge, radio below); the
+ * selected card gets a strong border. The section head can show a «N de M»
+ * counter (`countLabel`). The public API is unchanged — the new props
+ * (`countLabel`, `principalBadge`, `emptyText`) are optional.
+ */
 import { useId } from 'react';
 import type { ICentro } from '@domain/models';
 import type { TCentroId } from '@domain/types';
@@ -24,7 +34,15 @@ export interface ICentroCheckboxListProps {
   readonly principalHelp?: string;
   /** i18n-built aria-label for each principal radio. Receives the centro name. */
   readonly principalRadioAriaLabel?: (centroName: string) => string;
+  /** Optional counter shown on the right of the label (e.g. «1 de 2»). */
+  readonly countLabel?: string;
+  /** Optional badge text shown on the principal centro's card (decorative). */
+  readonly principalBadge?: string;
+  /** Text shown when there are no centros. */
+  readonly emptyText?: string;
 }
+
+const DEFAULT_EMPTY_TEXT = 'No hay centros disponibles';
 
 export const CentroCheckboxList = ({
   centros,
@@ -37,6 +55,9 @@ export const CentroCheckboxList = ({
   principalLabel,
   principalHelp,
   principalRadioAriaLabel,
+  countLabel,
+  principalBadge,
+  emptyText = DEFAULT_EMPTY_TEXT,
 }: ICentroCheckboxListProps) => {
   const radioGroupName = useId();
   const helpId = useId();
@@ -52,10 +73,12 @@ export const CentroCheckboxList = ({
 
   return (
     <S.StyledCentroCheckboxList>
-      <S.StyledListLabel>{label}</S.StyledListLabel>
-      {showPrincipal && principalHelp !== undefined && (
-        <S.StyledHelpText id={helpId}>{principalHelp}</S.StyledHelpText>
-      )}
+      <S.StyledListHead>
+        <S.StyledListLabel>{label}</S.StyledListLabel>
+        {countLabel !== undefined && !isLoading && centros.length > 0 && (
+          <S.StyledCount aria-live="polite">{countLabel}</S.StyledCount>
+        )}
+      </S.StyledListHead>
       <S.StyledScrollBox
         aria-label={label}
         role={showPrincipal ? undefined : 'group'}
@@ -67,36 +90,44 @@ export const CentroCheckboxList = ({
       >
         {isLoading ? (
           <S.StyledGrid aria-busy="true">
-            {Array.from({ length: 4 }).map((_, i) => (
+            {Array.from({ length: 2 }).map((_, i) => (
               <S.StyledSkeletonRow key={i} aria-hidden="true" />
             ))}
           </S.StyledGrid>
         ) : centros.length === 0 ? (
-          <S.StyledEmptyText>No hay centros disponibles</S.StyledEmptyText>
+          <S.StyledEmptyText>{emptyText}</S.StyledEmptyText>
         ) : showPrincipal ? (
           // No wrapping role="radiogroup": a radiogroup may only contain radios,
-          // but each row pairs a Checkbox (membership) with a Radio (principal).
+          // but each card pairs a Checkbox (membership) with a Radio (principal).
           // The principal radios share `name`, forming a native radio group, and
           // each carries its own aria-label — valid per WCAG 4.1.2 without the
           // invalid nesting.
           <S.StyledGrid>
             {centros.map((centro) => {
               const isChecked = selected.includes(centro.id);
+              const isPrincipal = isChecked && principalId === centro.id;
               return (
-                <S.StyledCentroRow key={centro.id}>
-                  <Checkbox
-                    label={centro.nombre}
-                    checked={isChecked}
-                    onChange={(checked) => {
-                      handleToggle(centro.id, checked);
-                    }}
-                  />
+                <S.StyledCentroCard key={centro.id} $checked={isChecked}>
+                  <S.StyledCentroCardTop>
+                    <Checkbox
+                      label={centro.nombre}
+                      checked={isChecked}
+                      onChange={(checked) => {
+                        handleToggle(centro.id, checked);
+                      }}
+                    />
+                    {isPrincipal && principalBadge !== undefined && (
+                      <S.StyledPrincipalBadge aria-hidden="true">
+                        {principalBadge}
+                      </S.StyledPrincipalBadge>
+                    )}
+                  </S.StyledCentroCardTop>
                   <S.StyledPrincipalSlot $disabled={!isChecked}>
                     <Radio
                       name={radioGroupName}
                       value={String(centro.id)}
                       label={principalLabel}
-                      checked={isChecked && principalId === centro.id}
+                      checked={isPrincipal}
                       disabled={!isChecked}
                       size="sm"
                       onChange={() => {
@@ -109,25 +140,32 @@ export const CentroCheckboxList = ({
                       }
                     />
                   </S.StyledPrincipalSlot>
-                </S.StyledCentroRow>
+                </S.StyledCentroCard>
               );
             })}
           </S.StyledGrid>
         ) : (
           <S.StyledGrid>
-            {centros.map((centro) => (
-              <Checkbox
-                key={centro.id}
-                label={centro.nombre}
-                checked={selected.includes(centro.id)}
-                onChange={(checked) => {
-                  handleToggle(centro.id, checked);
-                }}
-              />
-            ))}
+            {centros.map((centro) => {
+              const isChecked = selected.includes(centro.id);
+              return (
+                <S.StyledCentroCard key={centro.id} $checked={isChecked}>
+                  <Checkbox
+                    label={centro.nombre}
+                    checked={isChecked}
+                    onChange={(checked) => {
+                      handleToggle(centro.id, checked);
+                    }}
+                  />
+                </S.StyledCentroCard>
+              );
+            })}
           </S.StyledGrid>
         )}
       </S.StyledScrollBox>
+      {showPrincipal && principalHelp !== undefined && (
+        <S.StyledHelpText id={helpId}>{principalHelp}</S.StyledHelpText>
+      )}
     </S.StyledCentroCheckboxList>
   );
 };

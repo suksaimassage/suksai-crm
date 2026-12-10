@@ -13,9 +13,16 @@
  *  - Price is display-only (calculateFinalPrice) — not a form field, not stored.
  *  - States: loading-options, options-empty, validating, submitting,
  *    submit-success, submit-error-rule, submit-error-network, edit-prefilling.
+ *
+ * Redesign Fase 2 (presentation only — validation/mutations untouched): the
+ * start time is a single-select listbox of slot chips with a "N huecos libres"
+ * counter, "Termina a las …" sits under it, and the price box carries a derived
+ * availability check (selected hour still among the computed slots). In inline
+ * mode the actions can be portalled into a host footer (`actionsTarget`).
  */
 
-import { useState, useEffect, useActionState } from 'react';
+import { useState, useEffect, useActionState, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { Modal } from '@infra/components/ui/common/Modal';
 import { Button } from '@infra/components/ui/common/Button';
@@ -26,6 +33,7 @@ import { Textarea } from '@infra/components/ui/common/Textarea';
 import { Avatar } from '@infra/components/ui/common/Avatar';
 import { Empty } from '@infra/components/ui/common/Empty';
 import { Spinner } from '@infra/components/ui/common/Spinner';
+import { VisuallyHidden } from '@infra/components/ui/shared/VisuallyHidden';
 import { useToast } from '@infra/components/ui/common/Toast';
 import { useCentrosActivos } from '@infra/hooks/useCentrosActivos';
 import { useClientesActivos } from '@infra/hooks/useClientesActivos';
@@ -81,6 +89,12 @@ export interface ICitaModalProps {
    * warn before silently discarding in-progress input.
    */
   readonly onDirty?: () => void;
+  /**
+   * Inline mode only: host element the action buttons (and, on phones, the
+   * price summary) are portalled into — e.g. the overlay's footer. When
+   * omitted/null the actions render at the bottom of the inline pane.
+   */
+  readonly actionsTarget?: HTMLElement | null;
 }
 
 type TFormState =
@@ -112,6 +126,132 @@ function toFechaString(d: Date): string {
   return `${y}-${m}-${day}`;
 }
 
+const IconClock = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+    <circle cx="12" cy="12" r="9" />
+    <polyline points="12 7 12 12 15 14" />
+  </svg>
+);
+
+const IconCheck = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true">
+    <polyline points="20 6 9 17 4 12" />
+  </svg>
+);
+
+const IconWarn = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+    <circle cx="12" cy="12" r="9" />
+    <line x1="12" y1="8" x2="12" y2="12" />
+    <line x1="12" y1="16" x2="12.01" y2="16" />
+  </svg>
+);
+
+// ── Slot chips (single-select listbox, selection follows focus) ──────────────
+
+interface ISlotChipsProps {
+  readonly id: string;
+  readonly labelledBy: string;
+  readonly describedBy?: string;
+  readonly options: readonly { readonly value: string; readonly label: string }[];
+  readonly value: string;
+  readonly disabled: boolean;
+  readonly onChange: (value: string) => void;
+}
+
+const SlotChips = ({
+  id,
+  labelledBy,
+  describedBy,
+  options,
+  value,
+  disabled,
+  onChange,
+}: ISlotChipsProps) => {
+  const optionRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const selectedIndex = options.findIndex((o) => o.value === value);
+  const tabStop = selectedIndex >= 0 ? selectedIndex : 0;
+
+  const moveTo = (index: number) => {
+    const clamped = Math.max(0, Math.min(index, options.length - 1));
+    const target = options.at(clamped);
+    if (target === undefined) return;
+    optionRefs.current[clamped]?.focus();
+    if (target.value !== value) onChange(target.value);
+  };
+
+  const handleKeyDown = (event: React.KeyboardEvent, index: number) => {
+    if (disabled) return;
+    switch (event.key) {
+      case 'ArrowRight':
+      case 'ArrowDown':
+        event.preventDefault();
+        moveTo(index + 1);
+        break;
+      case 'ArrowLeft':
+      case 'ArrowUp':
+        event.preventDefault();
+        moveTo(index - 1);
+        break;
+      case 'Home':
+        event.preventDefault();
+        moveTo(0);
+        break;
+      case 'End':
+        event.preventDefault();
+        moveTo(options.length - 1);
+        break;
+      case 'Enter':
+      case ' ': {
+        event.preventDefault();
+        const opt = options.at(index);
+        if (opt !== undefined && opt.value !== value) onChange(opt.value);
+        break;
+      }
+      default:
+        break;
+    }
+  };
+
+  return (
+    <S.StyledSlotList
+      id={id}
+      role="listbox"
+      aria-labelledby={labelledBy}
+      aria-describedby={describedBy}
+      aria-required="true"
+      aria-disabled={disabled || undefined}
+      aria-orientation="horizontal"
+    >
+      {options.map((opt, index) => {
+        const selected = opt.value === value;
+        return (
+          <S.StyledSlotChip
+            key={opt.value}
+            ref={(el) => {
+              optionRefs.current[index] = el;
+            }}
+            role="option"
+            aria-selected={selected}
+            aria-disabled={disabled || undefined}
+            tabIndex={!disabled && index === tabStop ? 0 : -1}
+            $selected={selected}
+            $disabled={disabled}
+            onClick={() => {
+              if (!disabled && !selected) onChange(opt.value);
+            }}
+            onKeyDown={(event) => {
+              handleKeyDown(event, index);
+            }}
+          >
+            {opt.label}
+          </S.StyledSlotChip>
+        );
+      })}
+    </S.StyledSlotList>
+  );
+};
+
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export const CitaModal = ({
@@ -124,6 +264,7 @@ export const CitaModal = ({
   prefill,
   presentation = 'modal',
   onDirty,
+  actionsTarget = null,
 }: ICitaModalProps) => {
   const { t } = useTranslation('agenda');
   const { success: toastSuccess } = useToast();
@@ -481,6 +622,41 @@ export const CitaModal = ({
     slotReady && !slotsError && !hadSchedule && usuarioId === '' && slotOptions.length > 0;
   const slotNoScheduleFallback =
     slotReady && !slotsError && !hadSchedule && usuarioId !== '' && slotOptions.length > 0;
+  // The chips are only interactive once availability resolved with ≥1 slot;
+  // every other state renders the disabled placeholder trigger instead.
+  const showSlotChips = slotReady && !slotsError && slotOptions.length > 0;
+  const freeSlotsCount = slotReady && !slotsError ? slotOptions.length : null;
+  const slotPlaceholder = slotFieldDisabled
+    ? t('modal.cita.horaInicio.needsFields')
+    : slotsLoading
+      ? t('modal.cita.horaInicio.loading')
+      : slotErrorState
+        ? t('modal.cita.horaInicio.error')
+        : t('modal.cita.horaInicio.empty');
+
+  // Availability check shown beside the price — derived ONLY from data the form
+  // already loaded (the computed slots), never a new query. The selected hour is
+  // "free" when it is still one of the slots computed for the current
+  // therapist/sala/service/date combination.
+  const selectedTherapistName =
+    usuarioId !== '' ? (masajistas.find((m) => String(m.id) === usuarioId)?.nombre ?? null) : null;
+  const availability: { readonly ok: boolean; readonly text: string } | null =
+    slotReady && !slotsError && horaInicio !== ''
+      ? slotOptions.some((o) => o.value === horaInicio)
+        ? {
+            ok: true,
+            text:
+              selectedTherapistName !== null && salaId !== ''
+                ? t('modal.cita.availability.bothFree', { terapeuta: selectedTherapistName })
+                : selectedTherapistName !== null
+                  ? t('modal.cita.availability.therapistFree', { terapeuta: selectedTherapistName })
+                  : salaId !== ''
+                    ? t('modal.cita.availability.salaFree')
+                    : t('modal.cita.availability.slotFree'),
+          }
+        : { ok: false, text: t('modal.cita.availability.unavailable') }
+      : null;
+  const priceText = priceLabel ?? (servicioId !== '' ? t('modal.cita.precio.loading') : '—');
 
   const title = mode === 'create' ? t('modal.cita.createTitle') : t('modal.cita.editTitle');
   const submitLabel = mode === 'create' ? t('modal.cita.submitCreate') : t('modal.cita.submitEdit');
@@ -498,6 +674,39 @@ export const CitaModal = ({
     ) : null;
 
   // ── Reusable body + actions (shared by modal + inline presentations) ─────────
+  // Fields drop FormField's empty message slot (`reserveMessageSpace={false}`):
+  // this form never shows per-field messages (errors go to the banner), and the
+  // reserved 24px per row kept the overlay form from fitting without scroll.
+
+  // Observaciones: alone in create, beside Estado in edit (board layout).
+  const observacionesField = (
+    <FormField
+      reserveMessageSpace={false}
+      id="cita-observaciones"
+      label={
+        <>
+          {t('modal.cita.observaciones.label')}
+          <S.StyledOptionalHint>{t('modal.cita.optional')}</S.StyledOptionalHint>
+        </>
+      }
+    >
+      {(ctrl) => (
+        <Textarea
+          id={ctrl.id}
+          name="observaciones"
+          value={observaciones}
+          onChange={(e) => {
+            markDirty();
+            setObservaciones(e.target.value);
+          }}
+          placeholder={t('modal.cita.observaciones.placeholder')}
+          disabled={fieldsDisabled}
+          rows={2}
+        />
+      )}
+    </FormField>
+  );
+
   const body = allPrereqsMissing ? (
     <Empty
       preset="no-results"
@@ -509,74 +718,84 @@ export const CitaModal = ({
       <S.StyledCitaFormGrid>
         {errorBanner}
 
-        <FormField
-          id="cita-centro"
-          label={t('modal.cita.centro.label')}
-          required={mode === 'create'}
-        >
-          {(ctrl) => (
-            <Select
-              id={ctrl.id}
-              value={centroId !== null ? String(centroId) : ''}
-              onChange={(v) => {
-                markDirty();
-                setCentroId(v !== '' ? Number(v) : null);
-                // Changing centro invalidates the dependent selections (they belong
-                // to the previous centro); the pickers re-scope on the new centroId.
-                setServicioId('');
-                setSalaId('');
-                setUsuarioId('');
-                setHoraInicio('');
-              }}
-              options={centroSelectOptions}
-              placeholder={
-                centrosLoading
-                  ? t('modal.cita.loadingOptions')
-                  : centroOptions.length === 0
-                    ? t('modal.cita.centro.empty')
-                    : t('modal.cita.centro.placeholder')
-              }
-              disabled={mode === 'edit' || fieldsDisabled || centrosLoading}
-              required={mode === 'create'}
-            />
-          )}
-        </FormField>
-
-        <FormField
-          id="cita-cliente"
-          label={
-            <>
-              {t('modal.cita.cliente.label')}
-              <S.StyledOptionalHint>{t('modal.cita.observaciones.optional')}</S.StyledOptionalHint>
-            </>
-          }
-        >
-          {(ctrl) => (
-            <>
+        {/* ROW 1 — Centro + Cliente (redesign: two-up, like the board). */}
+        <S.StyledFormRow>
+          <FormField
+            reserveMessageSpace={false}
+            id="cita-centro"
+            label={t('modal.cita.centro.label')}
+            required={mode === 'create'}
+          >
+            {(ctrl) => (
               <Select
                 id={ctrl.id}
-                value={clienteId}
+                value={centroId !== null ? String(centroId) : ''}
                 onChange={(v) => {
                   markDirty();
-                  setClienteId(v);
+                  setCentroId(v !== '' ? Number(v) : null);
+                  // Changing centro invalidates the dependent selections (they belong
+                  // to the previous centro); the pickers re-scope on the new centroId.
+                  setServicioId('');
+                  setSalaId('');
+                  setUsuarioId('');
+                  setHoraInicio('');
                 }}
-                options={clienteOptions}
-                searchable
+                options={centroSelectOptions}
                 placeholder={
-                  clientesLoading
+                  centrosLoading
                     ? t('modal.cita.loadingOptions')
-                    : missingClientes
-                      ? t('modal.cita.cliente.empty')
-                      : t('modal.cita.cliente.placeholder')
+                    : centroOptions.length === 0
+                      ? t('modal.cita.centro.empty')
+                      : t('modal.cita.centro.placeholder')
                 }
-                disabled={fieldsDisabled || clientesLoading}
+                disabled={mode === 'edit' || fieldsDisabled || centrosLoading}
+                required={mode === 'create'}
               />
-            </>
-          )}
-        </FormField>
+            )}
+          </FormField>
+
+          <FormField
+            reserveMessageSpace={false}
+            id="cita-cliente"
+            label={
+              <>
+                {t('modal.cita.cliente.label')}
+                <S.StyledOptionalHint>{t('modal.cita.optional')}</S.StyledOptionalHint>
+              </>
+            }
+          >
+            {(ctrl) => (
+              <>
+                <Select
+                  id={ctrl.id}
+                  value={clienteId}
+                  onChange={(v) => {
+                    markDirty();
+                    setClienteId(v);
+                  }}
+                  options={clienteOptions}
+                  searchable
+                  placeholder={
+                    clientesLoading
+                      ? t('modal.cita.loadingOptions')
+                      : missingClientes
+                        ? t('modal.cita.cliente.empty')
+                        : t('modal.cita.cliente.placeholder')
+                  }
+                  disabled={fieldsDisabled || clientesLoading}
+                />
+              </>
+            )}
+          </FormField>
+        </S.StyledFormRow>
 
         <S.StyledFormRow>
-          <FormField id="cita-servicio" label={t('modal.cita.servicio.label')} required>
+          <FormField
+            reserveMessageSpace={false}
+            id="cita-servicio"
+            label={t('modal.cita.servicio.label')}
+            required
+          >
             {(ctrl) => (
               <>
                 <Select
@@ -606,13 +825,12 @@ export const CitaModal = ({
           </FormField>
 
           <FormField
+            reserveMessageSpace={false}
             id="cita-therapist"
             label={
               <>
                 {t('modal.cita.therapist.label')}
-                <S.StyledOptionalHint>
-                  {t('modal.cita.observaciones.optional')}
-                </S.StyledOptionalHint>
+                <S.StyledOptionalHint>{t('modal.cita.optional')}</S.StyledOptionalHint>
               </>
             }
           >
@@ -643,7 +861,12 @@ export const CitaModal = ({
                   start-time field. Sala precedes Hora (source + visual order) so
                   every input unlocking Hora is reached before it (Designer §1.1). */}
         <S.StyledFormRow>
-          <FormField id="cita-fecha" label={t('modal.cita.fecha.label')} required>
+          <FormField
+            reserveMessageSpace={false}
+            id="cita-fecha"
+            label={t('modal.cita.fecha.label')}
+            required
+          >
             {(ctrl) => (
               <DatePicker
                 name="fecha"
@@ -663,13 +886,12 @@ export const CitaModal = ({
           </FormField>
 
           <FormField
+            reserveMessageSpace={false}
             id="cita-sala"
             label={
               <>
                 {t('modal.cita.sala.label')}
-                <S.StyledOptionalHint>
-                  {t('modal.cita.observaciones.optional')}
-                </S.StyledOptionalHint>
+                <S.StyledOptionalHint>{t('modal.cita.optional')}</S.StyledOptionalHint>
               </>
             }
           >
@@ -696,134 +918,137 @@ export const CitaModal = ({
           </FormField>
         </S.StyledFormRow>
 
-        {/* ROW 3 — Hora de inicio + derived end time (cause beside effect). */}
-        <S.StyledFormRow>
-          <FormField id="cita-hora" label={t('modal.cita.horaInicio.label')} required>
-            {(ctrl) => (
-              <>
-                <Select
-                  id={ctrl.id}
-                  value={horaInicio}
-                  onChange={(v) => {
-                    markDirty();
-                    setHoraInicio(v);
-                  }}
-                  options={slotOptions}
-                  placeholder={
-                    slotFieldDisabled
-                      ? t('modal.cita.horaInicio.needsFields')
-                      : slotsLoading
-                        ? t('modal.cita.horaInicio.loading')
-                        : slotErrorState
-                          ? t('modal.cita.horaInicio.error')
-                          : slotOptions.length === 0
-                            ? t('modal.cita.horaInicio.empty')
-                            : t('modal.cita.horaInicio.placeholder')
-                  }
-                  disabled={slotFieldDisabled || slotsLoading || slotErrorState}
-                  required
-                />
-                {!slotFieldDisabled && slotsLoading && (
-                  <S.StyledValidatingNote aria-live="polite">
-                    <Spinner size="xs" />
-                    {t('modal.cita.validating')}
-                  </S.StyledValidatingNote>
-                )}
-                {/* No-schedule fallback: field is USABLE (full grid). A
-                          distinct status line so a non-visual user knows WHY the
-                          list is the full open–close grid, not a restricted
-                          window — and so it is not confused with ready-empty. */}
-                {slotNoTherapistFallback && (
-                  <S.StyledSlotStatus aria-live="polite">
-                    {t('modal.cita.horaInicio.noTherapistFallback')}
-                  </S.StyledSlotStatus>
-                )}
-                {slotNoScheduleFallback && (
-                  <S.StyledSlotStatus aria-live="polite">
-                    {t('modal.cita.horaInicio.noSchedule')}
-                  </S.StyledSlotStatus>
-                )}
-              </>
+        {/* ROW 3 — Hora de inicio: slot chips + free-slot counter, with the
+                  derived end time right under it (cause beside effect). */}
+        <S.StyledSlotField>
+          <S.StyledSlotHeader>
+            <S.StyledSlotLabel id="cita-hora-label">
+              {t('modal.cita.horaInicio.label')}
+              <S.StyledRequiredMark aria-hidden="true">*</S.StyledRequiredMark>
+              <VisuallyHidden> {t('modal.cita.requiredSuffix')}</VisuallyHidden>
+            </S.StyledSlotLabel>
+            {freeSlotsCount !== null && (
+              <S.StyledOptionalHint id="cita-hora-count">
+                {t('modal.cita.horaInicio.freeSlots', { count: freeSlotsCount })}
+              </S.StyledOptionalHint>
             )}
-          </FormField>
+          </S.StyledSlotHeader>
 
-          <S.StyledDerivedField>
-            <S.StyledDerivedLabel id="cita-fin-label">
-              {t('modal.cita.horaFin.label')}
-            </S.StyledDerivedLabel>
-            <S.StyledDerivedValue aria-live="polite" aria-labelledby="cita-fin-label">
-              {derivedEnd !== null && duracionMinutos !== null
-                ? t('modal.cita.horaFin.value', {
-                    end: derivedEnd,
-                    duration: duracionMinutos,
-                  })
-                : t('modal.cita.horaFin.pending')}
-            </S.StyledDerivedValue>
-          </S.StyledDerivedField>
-        </S.StyledFormRow>
-
-        <S.StyledPriceSummary>
-          <S.StyledPriceLabel>{t('modal.cita.precio.label')}</S.StyledPriceLabel>
-          <S.StyledPriceValue>
-            {priceLabel ?? (servicioId !== '' ? t('modal.cita.precio.loading') : '—')}
-          </S.StyledPriceValue>
-        </S.StyledPriceSummary>
-
-        <FormField
-          id="cita-observaciones"
-          label={
-            <>
-              {t('modal.cita.observaciones.label')}
-              <S.StyledOptionalHint>{t('modal.cita.observaciones.optional')}</S.StyledOptionalHint>
-            </>
-          }
-        >
-          {(ctrl) => (
-            <Textarea
-              id={ctrl.id}
-              name="observaciones"
-              value={observaciones}
-              onChange={(e) => {
-                markDirty();
-                setObservaciones(e.target.value);
-              }}
-              placeholder={t('modal.cita.observaciones.placeholder')}
+          {showSlotChips ? (
+            <SlotChips
+              id="cita-hora"
+              labelledBy="cita-hora-label"
+              describedBy={freeSlotsCount !== null ? 'cita-hora-count' : undefined}
+              options={slotOptions}
+              value={horaInicio}
               disabled={fieldsDisabled}
-              rows={3}
+              onChange={(v) => {
+                markDirty();
+                setHoraInicio(v);
+              }}
             />
+          ) : (
+            <S.StyledSlotPlaceholder
+              id="cita-hora"
+              type="button"
+              disabled
+              aria-labelledby="cita-hora-label cita-hora"
+            >
+              {slotPlaceholder}
+            </S.StyledSlotPlaceholder>
           )}
-        </FormField>
 
-        {mode === 'edit' && currentEstado !== null && (
-          <FormField id="cita-estado" label={t('modal.cita.estado.label')}>
-            {(ctrl) => (
-              <>
-                <Select
-                  id={ctrl.id}
-                  value={estado}
-                  onChange={(v) => {
-                    markDirty();
-                    setEstado(v);
-                  }}
-                  options={estadoOptions}
-                  disabled={fieldsDisabled || isTerminalCurrentEstado}
-                />
-                {isTerminalCurrentEstado && (
-                  <S.StyledFormHint>{t('modal.cita.estado.terminal')}</S.StyledFormHint>
-                )}
-              </>
-            )}
-          </FormField>
+          {!slotFieldDisabled && slotsLoading && (
+            <S.StyledValidatingNote aria-live="polite">
+              <Spinner size="xs" />
+              {t('modal.cita.validating')}
+            </S.StyledValidatingNote>
+          )}
+          {/* No-schedule fallback: field is USABLE (full grid). A distinct
+                    status line so a non-visual user knows WHY the list is the
+                    full open–close grid, not a restricted window — and so it is
+                    not confused with ready-empty. */}
+          {slotNoTherapistFallback && (
+            <S.StyledSlotStatus aria-live="polite">
+              {t('modal.cita.horaInicio.noTherapistFallback')}
+            </S.StyledSlotStatus>
+          )}
+          {slotNoScheduleFallback && (
+            <S.StyledSlotStatus aria-live="polite">
+              {t('modal.cita.horaInicio.noSchedule')}
+            </S.StyledSlotStatus>
+          )}
+
+          <VisuallyHidden>
+            <span id="cita-fin-label">{t('modal.cita.horaFin.label')}</span>
+          </VisuallyHidden>
+          <S.StyledEndLine aria-live="polite" aria-labelledby="cita-fin-label">
+            <IconClock />
+            {derivedEnd !== null && duracionMinutos !== null
+              ? t('modal.cita.horaFin.value', {
+                  end: derivedEnd,
+                  duration: duracionMinutos,
+                })
+              : t('modal.cita.horaFin.pending')}
+          </S.StyledEndLine>
+        </S.StyledSlotField>
+
+        {/* Edit: Estado + Observaciones share a row (board layout); create:
+            Observaciones alone, full width. */}
+        {mode === 'edit' && currentEstado !== null ? (
+          <S.StyledFormRow>
+            <FormField
+              reserveMessageSpace={false}
+              id="cita-estado"
+              label={t('modal.cita.estado.label')}
+            >
+              {(ctrl) => (
+                <>
+                  <Select
+                    id={ctrl.id}
+                    value={estado}
+                    onChange={(v) => {
+                      markDirty();
+                      setEstado(v);
+                    }}
+                    options={estadoOptions}
+                    disabled={fieldsDisabled || isTerminalCurrentEstado}
+                  />
+                  {isTerminalCurrentEstado && (
+                    <S.StyledFormHint>{t('modal.cita.estado.terminal')}</S.StyledFormHint>
+                  )}
+                </>
+              )}
+            </FormField>
+            {observacionesField}
+          </S.StyledFormRow>
+        ) : (
+          observacionesField
         )}
+
+        {/* Price (display-only) + derived availability check. */}
+        <S.StyledPriceSummary>
+          <S.StyledPriceGroup>
+            <S.StyledPriceLabel>{t('modal.cita.precio.label')}</S.StyledPriceLabel>
+            <S.StyledPriceValue>{priceText}</S.StyledPriceValue>
+          </S.StyledPriceGroup>
+          {availability !== null && (
+            <S.StyledAvailability role="status" $ok={availability.ok}>
+              {availability.ok ? <IconCheck /> : <IconWarn />}
+              {availability.text}
+            </S.StyledAvailability>
+          )}
+        </S.StyledPriceSummary>
       </S.StyledCitaFormGrid>
     </form>
   );
 
-  const actions = (
+  const buttons = (
     <>
       <Button
-        variant="ghost"
+        variant="outlined"
         color="neutral"
+        shape="pill"
         type="button"
         disabled={isPending}
         onClick={handleClose}
@@ -833,6 +1058,7 @@ export const CitaModal = ({
       <Button
         variant="solid"
         color="primary"
+        shape="pill"
         type="submit"
         form="cita-form"
         loading={isPending}
@@ -845,11 +1071,21 @@ export const CitaModal = ({
 
   // ── Inline presentation: flat pane, no dialog chrome (WCAG 2.1.2) ─────────────
   if (presentation === 'inline') {
+    // Host footer slot (overlay): the form's buttons only — the price stays in
+    // the body summary on every viewport (mobile board).
+    const portalledActions =
+      actionsTarget !== null
+        ? createPortal(<S.StyledFooterRight>{buttons}</S.StyledFooterRight>, actionsTarget)
+        : null;
+
     return (
       <S.StyledFormPane>
-        <S.StyledFormSectionTitle id="cita-inline-title">{title}</S.StyledFormSectionTitle>
+        <S.StyledFormSectionTitle id="cita-inline-title">
+          {t('modal.cita.dataSection')}
+        </S.StyledFormSectionTitle>
         {body}
-        <S.StyledInlineActions>{actions}</S.StyledInlineActions>
+        {actionsTarget === null && <S.StyledInlineActions>{buttons}</S.StyledInlineActions>}
+        {portalledActions}
       </S.StyledFormPane>
     );
   }
@@ -869,7 +1105,7 @@ export const CitaModal = ({
         {body}
       </Modal.Body>
       <Modal.Footer align="right">
-        <S.StyledFooterRight>{actions}</S.StyledFooterRight>
+        <S.StyledFooterRight>{buttons}</S.StyledFooterRight>
       </Modal.Footer>
     </Modal>
   );

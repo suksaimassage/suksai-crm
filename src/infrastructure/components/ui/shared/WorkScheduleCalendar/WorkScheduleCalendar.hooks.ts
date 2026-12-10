@@ -14,6 +14,7 @@ import type {
   ScheduleView,
   Shift,
   ShiftDraft,
+  TShiftWriteOutcome,
   VisibleHourRange,
   WorkScheduleCalendarProps,
 } from './WorkScheduleCalendar.types';
@@ -68,7 +69,7 @@ function shiftsSignature(list: readonly Shift[]): string {
   return list
     .map(
       (s) =>
-        `${s.id}|${s.employeeId}|${s.date}|${s.startTime}|${s.endTime}|${s.color ?? ''}|${s.label ?? ''}`,
+        `${s.id}|${s.employeeId}|${s.date}|${s.startTime}|${s.endTime}|${s.color ?? ''}|${s.label ?? ''}|${s.note ?? ''}`,
     )
     .join('~');
 }
@@ -101,8 +102,14 @@ export interface UseWorkScheduleReturn {
   createModalOpen: boolean;
   openCreateModal: (draft: ShiftDraft) => void;
   closeCreateModal: () => void;
-  createShift: (draft: ShiftDraft) => void;
-  updateShift: (shift: Shift) => void;
+  /**
+   * Asks the consumer to create (onShiftCreate). On acceptance an especifico
+   * draft is inserted optimistically and the modal closes; a rejected outcome
+   * ('overlap' | 'invalid') is returned so the modal can show its inline warning.
+   */
+  createShift: (draft: ShiftDraft) => TShiftWriteOutcome;
+  /** Same contract as createShift for an edit (onShiftUpdate). */
+  updateShift: (shift: Shift) => TShiftWriteOutcome;
   /**
    * Optimistic-only local move: dispatches a reducer UPDATE WITHOUT calling the
    * external onShiftUpdate callback or closing any modal. Used by the drag
@@ -249,24 +256,36 @@ export function useWorkScheduleCalendar(
   }, []);
 
   const createShift = useCallback(
-    (draft: ShiftDraft) => {
-      const shift: Shift = {
-        ...draft,
-        id: generateShiftId(),
-        color: 'primary',
-      };
-      dispatchShift({ type: 'CREATE', payload: shift });
-      onShiftCreate?.(draft);
+    (draft: ShiftDraft): TShiftWriteOutcome => {
+      // Consumer validates first so a rejected write never flashes an
+      // optimistic shift that then vanishes.
+      const outcome = onShiftCreate?.(draft) ?? 'accepted';
+      if (outcome !== 'accepted') return outcome;
+      // Recurrente drafts have no single date — the refetch renders every
+      // weekly occurrence, so only especifico drafts are inserted optimistically.
+      if ((draft.tipo ?? 'especifico') === 'especifico') {
+        const shift: Shift = {
+          id: generateShiftId(),
+          employeeId: draft.employeeId,
+          date: draft.date,
+          startTime: draft.startTime,
+          endTime: draft.endTime,
+        };
+        dispatchShift({ type: 'CREATE', payload: shift });
+      }
       closeCreateModal();
+      return outcome;
     },
     [onShiftCreate, closeCreateModal],
   );
 
   const updateShift = useCallback(
-    (shift: Shift) => {
+    (shift: Shift): TShiftWriteOutcome => {
+      const outcome = onShiftUpdate?.(shift) ?? 'accepted';
+      if (outcome !== 'accepted') return outcome;
       dispatchShift({ type: 'UPDATE', payload: shift });
-      onShiftUpdate?.(shift);
       closeEditModal();
+      return outcome;
     },
     [onShiftUpdate, closeEditModal],
   );
@@ -593,12 +612,16 @@ export function useDayDnD(onCommit: (proposed: Shift, origin: Shift) => void) {
 // ─── useWeekDnD ───────────────────────────────────────────────────────────────
 
 /**
- * HTML5 drag-based DnD for the Week view.
+ * HTML5 drag-based DnD for the Week view (therapist × day matrix).
+ *
+ * A drop target is a CELL = (employeeId, dateKey). The employee argument is
+ * optional everywhere: when omitted the target is the dragged shift's own row
+ * (day-only move — the pre-matrix column behaviour).
  *
  * Rules:
- *   - Drag a shift card from its source day column
- *   - If target day column already contains a shift for that employee → invalid drop
- *   - Otherwise → shift is moved to the new date
+ *   - Same cell → invalid (no-op).
+ *   - Target cell already holds another shift of the target employee → invalid.
+ *   - Otherwise → shift moves to that day and/or therapist.
  *
  * On a valid drop it calls `onCommit(proposed, origin)` — it does NOT persist or
  * mutate the shift list. The owner (WorkScheduleCalendar) gates persistence
@@ -609,13 +632,22 @@ export function useWeekDnD(
   onCommit: (proposed: Shift, origin: Shift) => void,
 ) {
   const [draggingShift, setDraggingShift] = useState<Shift | null>(null);
-  const [dragOverDateKey, setDragOverDateKey] = useState<string | null>(null);
+  const [dragOverCellKey, setDragOverCellKey] = useState<string | null>(null);
+
+  const cellKeyFor = useCallback(
+    (dateKey: string, employeeId: string | undefined, shift: Shift | null): string =>
+      `${employeeId ?? shift?.employeeId ?? ''}:${dateKey}`,
+    [],
+  );
 
   const isValidDrop = useCallback(
-    (shift: Shift | null, targetDateKey: string): boolean => {
+    (shift: Shift | null, targetDateKey: string, targetEmployeeId?: string): boolean => {
       if (!shift) return false;
-      if (shift.date === targetDateKey) return false; // same column
-      const existing = getShiftsForEmployee(shift.employeeId, targetDateKey, shiftIndex);
+      const employeeId = targetEmployeeId ?? shift.employeeId;
+      if (shift.date === targetDateKey && shift.employeeId === employeeId) return false; // same cell
+      const existing = getShiftsForEmployee(employeeId, targetDateKey, shiftIndex).filter(
+        (s) => s.id !== shift.id,
+      );
       return existing.length === 0;
     },
     [shiftIndex],
@@ -626,48 +658,64 @@ export function useWeekDnD(
   }, []);
 
   const handleDragOver = useCallback(
-    (e: React.DragEvent, dateKey: string) => {
+    (e: React.DragEvent, dateKey: string, employeeId?: string) => {
       e.preventDefault();
-      setDragOverDateKey(dateKey);
-      e.dataTransfer.dropEffect = isValidDrop(draggingShift, dateKey) ? 'move' : 'none';
+      const key = cellKeyFor(dateKey, employeeId, draggingShift);
+      setDragOverCellKey((prev) => (prev === key ? prev : key));
+      e.dataTransfer.dropEffect = isValidDrop(draggingShift, dateKey, employeeId) ? 'move' : 'none';
     },
-    [draggingShift, isValidDrop],
+    [draggingShift, isValidDrop, cellKeyFor],
   );
 
   const handleDragLeave = useCallback((e: React.DragEvent) => {
-    // Only clear when leaving the column itself, not a child element
+    // Only clear when leaving the cell itself, not a child element
     if (!e.currentTarget.contains(e.relatedTarget as Node)) {
-      setDragOverDateKey(null);
+      setDragOverCellKey(null);
     }
   }, []);
 
   const handleDrop = useCallback(
-    (dateKey: string) => {
-      if (draggingShift && isValidDrop(draggingShift, dateKey)) {
-        // Report proposed (new date) + origin; owner gates persistence.
-        onCommit({ ...draggingShift, date: dateKey }, draggingShift);
+    (dateKey: string, employeeId?: string) => {
+      if (draggingShift && isValidDrop(draggingShift, dateKey, employeeId)) {
+        // Report proposed (new day and/or therapist) + origin; owner gates persistence.
+        onCommit(
+          {
+            ...draggingShift,
+            date: dateKey,
+            employeeId: employeeId ?? draggingShift.employeeId,
+          },
+          draggingShift,
+        );
       }
       setDraggingShift(null);
-      setDragOverDateKey(null);
+      setDragOverCellKey(null);
     },
     [draggingShift, isValidDrop, onCommit],
   );
 
   const handleDragEnd = useCallback(() => {
     setDraggingShift(null);
-    setDragOverDateKey(null);
+    setDragOverCellKey(null);
   }, []);
 
   const getDragOverState = useCallback(
-    (dateKey: string) => ({
-      isDragOver: dragOverDateKey === dateKey,
-      isValidDrop: dragOverDateKey === dateKey && isValidDrop(draggingShift, dateKey),
-    }),
-    [dragOverDateKey, draggingShift, isValidDrop],
+    (dateKey: string, employeeId?: string) => {
+      const isDragOver = dragOverCellKey === cellKeyFor(dateKey, employeeId, draggingShift);
+      return {
+        isDragOver,
+        isValidDrop: isDragOver && isValidDrop(draggingShift, dateKey, employeeId),
+      };
+    },
+    [dragOverCellKey, draggingShift, isValidDrop, cellKeyFor],
   );
+
+  // Back-compat: the date part of the hovered cell (pre-matrix API).
+  const dragOverDateKey =
+    dragOverCellKey === null ? null : dragOverCellKey.slice(dragOverCellKey.indexOf(':') + 1);
 
   return {
     draggingShiftId: draggingShift?.id ?? null,
+    isDragging: draggingShift !== null,
     dragOverDateKey,
     getDragOverState,
     handleDragStart,
@@ -676,4 +724,37 @@ export function useWeekDnD(
     handleDrop,
     handleDragEnd,
   };
+}
+
+// ─── useIsNarrowViewport ──────────────────────────────────────────────────────
+
+const readNarrow = (query: string): boolean => {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+  return window.matchMedia(query).matches;
+};
+
+/**
+ * True while the viewport is BELOW `minWidth` (a theme breakpoint such as
+ * `theme.breakpoint.md`). Drives the phone layout (default Day view + day strip
+ * list). Read synchronously on first render so the initial view is right from
+ * the start; falls back to `false` (desktop) where matchMedia is unavailable.
+ */
+export function useIsNarrowViewport(minWidth: string): boolean {
+  const query = `not all and (min-width: ${minWidth})`;
+  const [isNarrow, setIsNarrow] = useState<boolean>(() => readNarrow(query));
+
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return;
+    const mql = window.matchMedia(query);
+    const sync = (): void => {
+      setIsNarrow(mql.matches);
+    };
+    sync();
+    mql.addEventListener('change', sync);
+    return () => {
+      mql.removeEventListener('change', sync);
+    };
+  }, [query]);
+
+  return isNarrow;
 }

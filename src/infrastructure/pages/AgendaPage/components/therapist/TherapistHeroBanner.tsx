@@ -1,126 +1,68 @@
-import React from 'react';
-import { useTranslation } from 'react-i18next';
-import type { IAgendaShiftStats, IAgendaDayNotes } from '@domain/models/agenda.models';
-import { formatHorasEnSala } from '@infra/utils/agenda.utils';
+/**
+ * TherapistHeroBanner.tsx — «Mi día» header card.
+ *
+ *   TU JORNADA · DOMINGO 6 DE DICIEMBRE
+ *   Buenos días, Malee.
+ *   Hoy te acompañan 3 clientes. Tu próxima cita es a las 11:30.   [Mi día|Mi semana]
+ *
+ * The greeting follows the time of day and is gender-neutral (same rule as the
+ * Dashboard greeting, `dayPartOf`). The segmented control is passed in as
+ * `controls` so both headers share the exact same instance markup.
+ */
+
+import type { ReactElement, ReactNode } from 'react';
+import { dayPartOf } from '@infra/pages/DashboardOverviewPage/dashboardOverview.utils';
+import { useTherapistFormat } from './useTherapistFormat';
 import {
-  StyledTherHero,
-  StyledHeroText,
-  StyledHeroEyebrow,
-  StyledHeroTitle,
-  StyledHeroParagraph,
-  StyledHeroStats,
-  StyledHeroStatItem,
-  StyledHeroStatValue,
-  StyledHeroStatLabel,
-  StyledHeroLotus,
+  StyledHeaderCard,
+  StyledHeaderEyebrow,
+  StyledHeaderSummary,
+  StyledHeaderText,
+  StyledHeaderTitle,
 } from '../../views/TherapistAgendaView.styles';
 
 interface ITherapistHeroBannerProps {
-  readonly therapistName: string;
-  readonly sala: string;
-  readonly date: string;
-  readonly stats: IAgendaShiftStats;
-  readonly notes: IAgendaDayNotes | null;
-  readonly weekMasajesCount: number;
-  readonly masajeMasRealizado: string;
-}
-
-const LotusOrnamentSvg = (): React.ReactElement => (
-  <svg
-    width="220"
-    height="220"
-    viewBox="0 0 220 220"
-    fill="none"
-    xmlns="http://www.w3.org/2000/svg"
-    aria-hidden="true"
-    focusable="false"
-  >
-    <circle cx="110" cy="110" r="108" stroke="currentColor" strokeWidth="1.5" />
-    <ellipse cx="110" cy="110" rx="28" ry="70" stroke="currentColor" strokeWidth="1.5" />
-    <ellipse
-      cx="110"
-      cy="110"
-      rx="28"
-      ry="70"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      transform="rotate(45 110 110)"
-    />
-    <ellipse
-      cx="110"
-      cy="110"
-      rx="28"
-      ry="70"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      transform="rotate(90 110 110)"
-    />
-    <ellipse
-      cx="110"
-      cy="110"
-      rx="28"
-      ry="70"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      transform="rotate(135 110 110)"
-    />
-    <circle cx="110" cy="110" r="12" stroke="currentColor" strokeWidth="1.5" />
-  </svg>
-);
-
-function formatHeroDate(dateStr: string): string {
-  const d = new Date(dateStr + 'T00:00:00');
-  return d.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' });
+  readonly titleId: string;
+  readonly firstName: string;
+  readonly now: Date;
+  /** Today's bookings (cancelled excluded). */
+  readonly clientCount: number;
+  /** «HH:MM» of today's next cita, or null when none is left. */
+  readonly nextStart: string | null;
+  readonly controls: ReactNode;
 }
 
 export const TherapistHeroBanner = ({
-  therapistName,
-  sala,
-  date,
-  stats,
-  weekMasajesCount,
-  masajeMasRealizado,
-}: ITherapistHeroBannerProps): React.ReactElement => {
-  const { t } = useTranslation('agenda');
-  const firstName = therapistName.split(' ')[0] ?? therapistName;
-  const remaining = stats.citasTotal - stats.citasCompletadas;
+  titleId,
+  firstName,
+  now,
+  clientCount,
+  nextStart,
+  controls,
+}: ITherapistHeroBannerProps): ReactElement => {
+  const { t, dayLong } = useTherapistFormat();
+
+  const summary = [
+    clientCount === 0
+      ? t('therapist.header.daySummaryEmpty')
+      : t('therapist.header.daySummary', { count: clientCount }),
+    nextStart !== null ? t('therapist.header.dayNext', { time: nextStart }) : null,
+  ]
+    .filter((part): part is string => part !== null)
+    .join(' ');
 
   return (
-    <StyledTherHero aria-labelledby="therapist-hero-title">
-      <StyledHeroText>
-        <StyledHeroEyebrow>{t('therapist.heroEyebrow', { sala })}</StyledHeroEyebrow>
-        <StyledHeroTitle id="therapist-hero-title">
-          {t('therapist.greeting', { name: firstName })}
-        </StyledHeroTitle>
-        <StyledHeroParagraph>
-          {formatHeroDate(date)} · {t('therapist.heroParagraph', { count: remaining, nextIn: 30 })}
-        </StyledHeroParagraph>
-      </StyledHeroText>
-
-      <StyledHeroStats aria-label={t('therapist.shift.statsAriaLabel')}>
-        <StyledHeroStatItem>
-          <StyledHeroStatValue>
-            {stats.citasCompletadas}/{stats.citasTotal}
-          </StyledHeroStatValue>
-          <StyledHeroStatLabel>{t('therapist.stat.citas')}</StyledHeroStatLabel>
-        </StyledHeroStatItem>
-        <StyledHeroStatItem>
-          <StyledHeroStatValue>{formatHorasEnSala(stats.horasEnSala)}</StyledHeroStatValue>
-          <StyledHeroStatLabel>{t('therapist.stat.horasSala')}</StyledHeroStatLabel>
-        </StyledHeroStatItem>
-        <StyledHeroStatItem>
-          <StyledHeroStatValue>{weekMasajesCount}</StyledHeroStatValue>
-          <StyledHeroStatLabel>{t('therapist.stat.masajesSemana')}</StyledHeroStatLabel>
-        </StyledHeroStatItem>
-        <StyledHeroStatItem>
-          <StyledHeroStatValue>{masajeMasRealizado}</StyledHeroStatValue>
-          <StyledHeroStatLabel>{t('therapist.stat.masajeMasRealizado')}</StyledHeroStatLabel>
-        </StyledHeroStatItem>
-      </StyledHeroStats>
-
-      <StyledHeroLotus aria-hidden="true">
-        <LotusOrnamentSvg />
-      </StyledHeroLotus>
-    </StyledTherHero>
+    <StyledHeaderCard aria-labelledby={titleId}>
+      <StyledHeaderText>
+        <StyledHeaderEyebrow>
+          {t('therapist.header.dayEyebrow', { date: dayLong(now) })}
+        </StyledHeaderEyebrow>
+        <StyledHeaderTitle id={titleId}>
+          {t(`therapist.header.greeting.${dayPartOf(now)}`, { name: firstName })}
+        </StyledHeaderTitle>
+        <StyledHeaderSummary>{summary}</StyledHeaderSummary>
+      </StyledHeaderText>
+      {controls}
+    </StyledHeaderCard>
   );
 };

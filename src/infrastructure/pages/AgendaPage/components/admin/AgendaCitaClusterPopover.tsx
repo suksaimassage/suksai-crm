@@ -1,20 +1,17 @@
 /**
  * AgendaCitaClusterPopover — anchored list of edit-only rows for a week-view
- * "folder" (Designer §1.3, §5). Sibling of AgendaCitaDetailPopover; composes the
+ * "folder" (overlapping citas). Sibling of AgendaCitaDetailPopover; composes the
  * same `common/Popover` family (controlled `open`, `trigger="manual"`,
  * `closeOnEscape`/`ClickOutside`, focus-return-to-trigger).
  *
- * RESOLVED OQ-2 — rows are EDIT-ONLY: each row is ONE full-width `<button>` that
- * opens the edit modal directly via `onEdit(id)`. No Confirmar/estado-Select/
- * Cancelar inside rows (that rich surface stays in AgendaCitaDetailPopover for
- * single citas). Rows render from the in-memory `IAgendaAppointment` snapshots
- * already grouped by the parent — NO per-row fetch (OQ-3), so state = ready only.
+ * Rows are EDIT-ONLY: each row is ONE full-width `<button>` that opens the edit
+ * modal via `onEdit(id)`. Rows render from the in-memory `IAgendaAppointment`
+ * snapshots already grouped by the parent — no per-row fetch.
  *
- * Reuses the shared estado language (`ESTADO_GLYPH` / `estadoDotColor` /
- * `isStruckEstado`) and the therapist `colorMap` (a–f) for the per-row dot.
+ * Fase 2 look: display-font title + count badge, "Jueves 3 dic · 10:00 – 11:30"
+ * subtitle, rows with the therapist accent bar, estado pill and chevron.
  *
- * Focus on open → the first row button (Analyst §5; Popover handles focus-return
- * on close). The handoff to the edit modal is the parent's concern.
+ * Focus on open → the first row button (Popover handles focus-return on close).
  */
 
 import React, { useEffect, useRef } from 'react';
@@ -23,13 +20,19 @@ import { Popover, PopoverHeader, PopoverBody } from '@infra/components/ui/common
 import type { IAgendaAppointment, TTherapistColorMap } from '@domain/models/agenda.models';
 import type { TAgendaTherapistColor, TCitaId } from '@domain/types';
 import { ESTADO_GLYPH, isStruckEstado } from '../shared/agendaEstado';
+import { StyledEstadoPill } from './agendaGrid.shared.styles';
+import { IcoAgendaChevronRight } from './agendaGrid.icons';
 import {
+  StyledClusterHead,
+  StyledClusterTitleRow,
+  StyledClusterTitle,
+  StyledClusterCount,
+  StyledClusterSubtitle,
   StyledClusterList,
   StyledClusterRow,
-  StyledClusterRowColorDot,
+  StyledClusterRowBar,
   StyledClusterRowMain,
   StyledClusterRowTop,
-  StyledClusterRowEstado,
   StyledClusterRowEstadoGlyph,
   StyledClusterRowTime,
   StyledClusterRowClient,
@@ -44,7 +47,7 @@ interface IAgendaCitaClusterPopoverProps {
   readonly onOpenChange: (open: boolean) => void;
   /** The clustered citas, already chronologically ordered by the grouping pass. */
   readonly appointments: readonly IAgendaAppointment[];
-  /** therapistId → color slot (a–f) for the per-row leading dot. */
+  /** therapistId → color slot (a–f) for the per-row accent bar. */
   readonly colorMap: TTherapistColorMap;
   /** Cita being optimistically mutated → its row is dimmed. */
   readonly optimisticId: TCitaId | null;
@@ -52,7 +55,9 @@ interface IAgendaCitaClusterPopoverProps {
   readonly rangeStart: string;
   /** Latest end of the union span (for the list aria-label range). */
   readonly rangeEnd: string;
-  /** Opens the edit modal for the given cita (RESOLVED OQ-2). */
+  /** Localized day label for the subtitle (e.g. "jueves 3 dic"); optional. */
+  readonly dateLabel?: string;
+  /** Opens the edit modal for the given cita. */
   readonly onEdit: (id: TCitaId) => void;
   /** The folder control this popover anchors to. */
   readonly children: React.ReactElement;
@@ -66,6 +71,7 @@ export const AgendaCitaClusterPopover = ({
   optimisticId,
   rangeStart,
   rangeEnd,
+  dateLabel,
   onEdit,
   children,
 }: IAgendaCitaClusterPopoverProps): React.ReactElement => {
@@ -77,7 +83,7 @@ export const AgendaCitaClusterPopover = ({
     onOpenChange(false);
   };
 
-  // Focus the first row on open (Analyst §5). rAF + preventScroll avoids the
+  // Focus the first row on open. rAF + preventScroll avoids the
   // focus→scroll→forced-reflow chain documented in the overlay-perf bugfix.
   useEffect(() => {
     if (!open) return;
@@ -95,6 +101,7 @@ export const AgendaCitaClusterPopover = ({
     start: rangeStart,
     end: rangeEnd,
   });
+  const rangeLabel = t('grid.timeRange', { start: rangeStart, end: rangeEnd });
 
   return (
     <Popover
@@ -107,7 +114,7 @@ export const AgendaCitaClusterPopover = ({
       closeOnEscape
       closeOnClickOutside
       arrow={false}
-      width={320}
+      width={340}
       maxWidth="calc(100vw - 32px)"
       content={
         // Portal-rendered content lives outside the grid track's real DOM
@@ -115,7 +122,19 @@ export const AgendaCitaClusterPopover = ({
         // (`closest('[data-agenda-occupied]')`) recognize a click anywhere
         // inside this popover as landing on an existing cita.
         <div data-agenda-occupied="true">
-          <PopoverHeader title={t('week.cluster.title')} showCloseButton onClose={close} />
+          <PopoverHeader showCloseButton onClose={close}>
+            <StyledClusterHead>
+              <StyledClusterTitleRow>
+                <StyledClusterTitle>{t('week.cluster.title')}</StyledClusterTitle>
+                <StyledClusterCount aria-hidden="true">{count}</StyledClusterCount>
+              </StyledClusterTitleRow>
+              <StyledClusterSubtitle>
+                {dateLabel !== undefined && dateLabel !== ''
+                  ? t('week.cluster.subtitle', { date: dateLabel, range: rangeLabel })
+                  : rangeLabel}
+              </StyledClusterSubtitle>
+            </StyledClusterHead>
+          </PopoverHeader>
           <PopoverBody padding="none">
             <StyledClusterList ref={listRef} role="list" aria-label={listLabel}>
               {appointments.map((appt) => {
@@ -148,18 +167,18 @@ export const AgendaCitaClusterPopover = ({
                         onEdit(appt.id);
                       }}
                     >
-                      <StyledClusterRowColorDot $color={color} aria-hidden="true" />
+                      <StyledClusterRowBar $color={color} aria-hidden="true" />
                       <StyledClusterRowMain>
                         <StyledClusterRowTop>
-                          <StyledClusterRowEstado $estado={appt.estado}>
+                          <StyledClusterRowTime>
+                            {appt.startTime}–{appt.endTime}
+                          </StyledClusterRowTime>
+                          <StyledEstadoPill $estado={appt.estado}>
                             <StyledClusterRowEstadoGlyph aria-hidden="true">
                               {ESTADO_GLYPH[appt.estado]}
                             </StyledClusterRowEstadoGlyph>
                             {t(`estado.${appt.estado}`)}
-                          </StyledClusterRowEstado>
-                          <StyledClusterRowTime>
-                            {appt.startTime}–{appt.endTime}
-                          </StyledClusterRowTime>
+                          </StyledEstadoPill>
                         </StyledClusterRowTop>
                         <StyledClusterRowClient $struck={struck}>
                           {clientLabel}
@@ -167,7 +186,7 @@ export const AgendaCitaClusterPopover = ({
                         <StyledClusterRowMeta>{meta}</StyledClusterRowMeta>
                       </StyledClusterRowMain>
                       <StyledClusterRowChevron $optimistic={isOptimistic} aria-hidden="true">
-                        ›
+                        <IcoAgendaChevronRight />
                       </StyledClusterRowChevron>
                     </StyledClusterRow>
                   </div>

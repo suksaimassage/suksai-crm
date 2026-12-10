@@ -22,6 +22,9 @@ const horarioFijoRow: IHorariosTrabajoRow = {
   hora_fin: '17:00:00',
   centro_id: 20,
   activo: true,
+  etiqueta: null,
+  color: null,
+  notas: null,
   created_at: '2024-01-01T00:00:00Z',
   updated_at: '2024-01-01T00:00:00Z',
 };
@@ -36,6 +39,9 @@ const horarioEspecificoRow: IHorariosTrabajoRow = {
   hora_fin: '14:00:00',
   centro_id: 20,
   activo: true,
+  etiqueta: 'Turno de mañana',
+  color: 'success',
+  notas: 'Cubre la sala 2',
   created_at: '2024-01-01T00:00:00Z',
   updated_at: '2024-01-01T00:00:00Z',
 };
@@ -457,6 +463,110 @@ describe('SupabaseHorarioAdapter', () => {
 
       expect(mockChain.eq).toHaveBeenCalledWith('id', 2);
       expect(mockChain.eq).toHaveBeenCalledWith('activo', true);
+    });
+  });
+
+  // ── etiqueta / color / notas (migration 20261206040000) ─────────────────
+  describe('etiqueta / color / notas', () => {
+    const okSingle = (data: unknown) => {
+      mockChain.single.mockResolvedValue({ success: true, data, error: null, count: null });
+    };
+    const okMaybe = (data: unknown) => {
+      mockChain.maybeSingle.mockResolvedValue({ success: true, data, error: null, count: null });
+    };
+    const lastInsert = (): Record<string, unknown> =>
+      mockChain.insert.mock.calls[0]?.[0] as Record<string, unknown>;
+    const lastPatch = (): Record<string, unknown> =>
+      mockChain.update.mock.calls[0]?.[0] as Record<string, unknown>;
+
+    it('maps the stored etiqueta / color / notas onto the model', async () => {
+      okMaybe(horarioEspecificoRow);
+      const result = await adapter.findById(2);
+      expect(result?.etiqueta).toBe('Turno de mañana');
+      expect(result?.color).toBe('success');
+      expect(result?.notas).toBe('Cubre la sala 2');
+    });
+
+    it('narrows an unknown colour string to null (therapist tone)', async () => {
+      okMaybe({ ...horarioEspecificoRow, color: 'fuchsia' });
+      const result = await adapter.findById(2);
+      expect(result?.color).toBeNull();
+    });
+
+    it('maps columns missing at runtime (pre-migration DB) to null', async () => {
+      const legacy: Record<string, unknown> = { ...horarioEspecificoRow };
+      delete legacy.etiqueta;
+      delete legacy.color;
+      delete legacy.notas;
+      okMaybe(legacy);
+      const result = await adapter.findById(2);
+      expect(result?.etiqueta).toBeNull();
+      expect(result?.color).toBeNull();
+      expect(result?.notas).toBeNull();
+    });
+
+    it('selects the new columns', async () => {
+      okMaybe(horarioEspecificoRow);
+      await adapter.findById(2);
+      const columns = String(mockChain.select.mock.calls[0]?.[0]);
+      expect(columns).toContain('etiqueta');
+      expect(columns).toContain('color');
+      expect(columns).toContain('notas');
+    });
+
+    it('create trims etiqueta / notas and stores the colour', async () => {
+      okSingle(horarioEspecificoRow);
+      await adapter.create({
+        usuarioId: 5,
+        centroId: 20,
+        tipo: 'especifico',
+        fecha: new Date(2024, 5, 15),
+        horaInicio: '10:00',
+        horaFin: '14:00',
+        etiqueta: '  Turno de mañana  ',
+        color: 'warning',
+        notas: '  nota  ',
+      });
+      expect(lastInsert()).toMatchObject({
+        etiqueta: 'Turno de mañana',
+        color: 'warning',
+        notas: 'nota',
+      });
+    });
+
+    it('create without the optional fields writes NULL (blank text → NULL, no colour)', async () => {
+      okSingle(horarioFijoRow);
+      await adapter.create({
+        usuarioId: 5,
+        centroId: 20,
+        tipo: 'recurrente',
+        diaSemana: 1,
+        horaInicio: '09:00',
+        horaFin: '17:00',
+        etiqueta: '   ',
+      });
+      expect(lastInsert()).toMatchObject({ etiqueta: null, color: null, notas: null });
+    });
+
+    it('update omits the three columns when the DTO does not mention them', async () => {
+      okSingle(horarioEspecificoRow);
+      await adapter.update(2, { horaInicio: '08:00' });
+      const patch = lastPatch();
+      expect(patch).not.toHaveProperty('etiqueta');
+      expect(patch).not.toHaveProperty('color');
+      expect(patch).not.toHaveProperty('notas');
+    });
+
+    it('update with null / blank values clears the stored columns', async () => {
+      okSingle(horarioEspecificoRow);
+      await adapter.update(2, { etiqueta: '', color: null, notas: null });
+      expect(lastPatch()).toEqual({ etiqueta: null, color: null, notas: null });
+    });
+
+    it('update trims and persists new values', async () => {
+      okSingle(horarioEspecificoRow);
+      await adapter.update(2, { etiqueta: ' Tarde ', color: 'error', notas: ' x ' });
+      expect(lastPatch()).toEqual({ etiqueta: 'Tarde', color: 'error', notas: 'x' });
     });
   });
 

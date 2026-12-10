@@ -51,7 +51,7 @@ const getTokens = (variant: TNavbarVariant, theme: DefaultTheme): IVariantTokens
       mobileLinkBorder: 'oklch(1 0 0 / 0.10)',
     },
     glass: {
-      background: theme.isDark ? 'oklch(0.16 0.03 204 / 0.25)' : 'oklch(1 0 0 / 0.25)',
+      background: theme.isDark ? 'oklch(0.27 0.048 217 / 0.25)' : 'oklch(1 0 0 / 0.25)',
       border: `1px solid ` + (theme.isDark ? 'oklch(1 0 0 / 0.10)' : 'oklch(1 0 0 / 0.30)'),
       logoColor: theme.color.text.primary,
       linkColor: theme.color.text.secondary,
@@ -86,18 +86,19 @@ const getTokens = (variant: TNavbarVariant, theme: DefaultTheme): IVariantTokens
     },
     /* Warm-sand glassmorphism — concept header: rgba(250,247,242,0.82) + blur(20px) */
     suksai: {
-      background: theme.isDark ? 'oklch(0.14 0.03 204 / 0.85)' : 'oklch(0.98 0.01 67 / 0.82)',
+      background: theme.isDark ? 'oklch(0.23 0.045 217 / 0.85)' : 'oklch(0.98 0.01 67 / 0.82)',
       border:
-        `1px solid ` + (theme.isDark ? 'oklch(0.97 0.01 67 / 0.06)' : 'oklch(0.12 0.01 67 / 0.06)'),
+        `1px solid ` +
+        (theme.isDark ? 'oklch(0.97 0.008 217 / 0.06)' : 'oklch(0.12 0.01 67 / 0.06)'),
       logoColor: theme.isDark ? theme.color.text.primary : 'oklch(0.12 0.01 67)',
       linkColor: theme.isDark ? theme.color.text.muted : 'oklch(0.54 0.03 67)',
       linkHoverColor: theme.isDark ? theme.color.text.primary : 'oklch(0.12 0.01 67)',
       linkActiveBg: theme.isDark ? 'oklch(0.74 0.10 75 / 0.18)' : 'oklch(0.74 0.10 75 / 0.10)',
       linkActiveColor: theme.isDark ? theme.color.intent.primary : 'oklch(0.52 0.09 75)',
       actionColor: theme.isDark ? theme.color.text.secondary : 'oklch(0.33 0.02 67)',
-      actionHoverBg: theme.isDark ? 'oklch(0.23 0.04 204)' : 'oklch(0.95 0.02 67)',
-      mobileMenuBg: theme.isDark ? 'oklch(0.16 0.03 204)' : 'oklch(0.98 0.01 67)',
-      mobileLinkBorder: theme.isDark ? 'oklch(0.23 0.04 204)' : 'oklch(0.82 0.03 67)',
+      actionHoverBg: theme.isDark ? 'oklch(0.32 0.048 217)' : 'oklch(0.95 0.02 67)',
+      mobileMenuBg: theme.isDark ? 'oklch(0.27 0.048 217)' : 'oklch(0.98 0.01 67)',
+      mobileLinkBorder: theme.isDark ? 'oklch(0.32 0.048 217)' : 'oklch(0.82 0.03 67)',
     },
   };
   return map[variant];

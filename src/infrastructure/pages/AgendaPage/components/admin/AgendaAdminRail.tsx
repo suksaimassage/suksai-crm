@@ -1,191 +1,192 @@
-import React from 'react';
+/**
+ * AgendaAdminRail — side rail of the studio agenda (Fase 2 · bloque A).
+ *
+ * Two cards only:
+ *  (a) the month calendar (`AgendaMiniCalendar`), and
+ *  (b) «Por confirmar»: the active day's pending citas plus its unassigned
+ *      citas, each with Reasignar/Asignar and Confirmar. «Ver todas» switches
+ *      the agenda to the Lista view filtered by estado `pendiente`.
+ */
+
+import React, { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Avatar } from '@infra/components/ui/common/Avatar';
-import type {
-  IAgendaAppointment,
-  IAgendaAlert,
-  IAgendaLegendItem,
-  IAgendaTherapist,
-} from '@domain/models/agenda.models';
-import type { TCitaId } from '@domain/types';
+import { VisuallyHidden } from '@infra/components/ui/shared/VisuallyHidden';
+import type { IAgendaAppointment, IAgendaTherapist } from '@domain/models/agenda.models';
+import type { TAgendaDateMode, TCentroId, TCitaId } from '@domain/types';
+import { getTodayKey } from '@infra/utils/agenda.utils';
+import { AgendaMiniCalendar } from './AgendaMiniCalendar';
 import {
-  StyledRail,
-  StyledRailPanel,
-  StyledRailPanelTitle,
-  StyledPendingItem,
-  StyledPendingHead,
-  StyledPendingClientName,
-  StyledPendingMeta,
-  StyledPendingMetaLine,
+  StyledCardHead,
+  StyledCardTitle,
+  StyledCountBadge,
+  StyledEmpty,
   StyledPendingActions,
-  StyledPendingBtn,
-  StyledAlertItem,
-  StyledAlertDot,
-  StyledAlertGlyph,
-  StyledAlertContent,
-  StyledAlertTitle,
-  StyledAlertMessage,
-  StyledLegendItem,
-  StyledLegendDot,
-  StyledLegendLabel,
+  StyledPendingAvatar,
+  StyledPendingButton,
+  StyledPendingClient,
+  StyledPendingInfo,
+  StyledPendingItem,
+  StyledPendingList,
+  StyledPendingWhen,
+  StyledRail,
+  StyledRailCard,
+  StyledViewAll,
 } from './AgendaAdminRail.styles';
 
 interface IAgendaAdminRailProps {
+  readonly centroId: TCentroId;
+  /** Agenda active date (YYYY-MM-DD). */
+  readonly activeDate: string;
+  readonly dateMode: TAgendaDateMode;
+  /** Pending + unassigned citas of the active day, sorted by start time. */
   readonly pendingAppointments: readonly IAgendaAppointment[];
-  readonly alerts: readonly IAgendaAlert[];
-  readonly legendItems: readonly IAgendaLegendItem[];
   readonly therapists: readonly IAgendaTherapist[];
-  /** True when the user may mutate citas — hides Confirmar/Reasignar otherwise. */
+  /** True when the user may mutate citas — hides the actions otherwise. */
   readonly canManage: boolean;
   /** Cita being optimistically confirmed — dims its row. */
   readonly optimisticId: TCitaId | null;
+  readonly onDayNavigate: (dateStr: string) => void;
   readonly onConfirm: (id: TCitaId) => void;
   readonly onReassign: (id: TCitaId) => void;
+  readonly onViewAllPending: () => void;
 }
 
-/** Maps alert type → non-color glyph paired with the coloured dot. */
-const ALERT_GLYPH: Record<string, string> = {
-  double_booking: '⚠',
-  cancellation: '✕',
-  warning: 'ℹ',
-  missing_schedule: '📅',
-};
-
-const DOW_SHORT: Record<number, string> = {
-  0: 'DOM',
-  1: 'LUN',
-  2: 'MAR',
-  3: 'MIÉ',
-  4: 'JUE',
-  5: 'VIE',
-  6: 'SÁB',
-};
-
 export const AgendaAdminRail = ({
+  centroId,
+  activeDate,
+  dateMode,
   pendingAppointments,
-  alerts,
-  legendItems,
   therapists,
   canManage,
   optimisticId,
+  onDayNavigate,
   onConfirm,
   onReassign,
+  onViewAllPending,
 }: IAgendaAdminRailProps): React.ReactElement => {
-  const { t } = useTranslation('agenda');
+  const { t, i18n } = useTranslation('agenda');
+  const calendarTitleId = useId();
+  const pendingTitleId = useId();
 
   const therapistsById = new Map(therapists.map((th) => [th.id, th]));
-  const todayDow = DOW_SHORT[new Date().getDay()] ?? '';
+  const dayLabel =
+    activeDate === getTodayKey()
+      ? t('studio.pending.today')
+      : new Intl.DateTimeFormat(i18n.language, {
+          weekday: 'short',
+          day: 'numeric',
+          month: 'short',
+        }).format(new Date(activeDate + 'T00:00:00'));
+  const count = pendingAppointments.length;
 
   return (
-    <StyledRail>
-      {/* aria-live region announces count changes to screen readers */}
-      <div aria-live="polite" aria-atomic="true" className="sr-only">
-        {t('rail.pendingCount', { n: pendingAppointments.length })}
-      </div>
+    <StyledRail aria-label={t('studio.railAriaLabel')}>
+      <StyledRailCard aria-labelledby={calendarTitleId} $hideBelowMd={dateMode === 'month'}>
+        <AgendaMiniCalendar
+          centroId={centroId}
+          activeDate={activeDate}
+          dateMode={dateMode}
+          titleId={calendarTitleId}
+          onDayNavigate={onDayNavigate}
+        />
+      </StyledRailCard>
 
-      <StyledRailPanel aria-labelledby="rail-pending-title">
-        <StyledRailPanelTitle id="rail-pending-title">
-          {t('rail.pendingTitle')}
-          {pendingAppointments.length > 0 && (
-            <> · {t('rail.pendingCount', { n: pendingAppointments.length })}</>
+      <StyledRailCard aria-labelledby={pendingTitleId}>
+        <StyledCardHead>
+          <StyledCardTitle id={pendingTitleId}>{t('studio.pending.title')}</StyledCardTitle>
+          {count > 0 && (
+            <StyledCountBadge>
+              <span aria-hidden="true">{count}</span>
+              <VisuallyHidden>{t('studio.pending.countAria', { count })}</VisuallyHidden>
+            </StyledCountBadge>
           )}
-        </StyledRailPanelTitle>
+          <StyledViewAll
+            type="button"
+            aria-label={t('studio.pending.viewAllAria')}
+            onClick={onViewAllPending}
+          >
+            {t('studio.pending.viewAll')}
+          </StyledViewAll>
+        </StyledCardHead>
 
-        {pendingAppointments.length === 0 ? (
-          <StyledPendingMeta>{t('rail.noPending')}</StyledPendingMeta>
+        {/* Announces count changes to screen readers. */}
+        <VisuallyHidden>
+          <span aria-live="polite" aria-atomic="true">
+            {t('studio.pending.countAria', { count })}
+          </span>
+        </VisuallyHidden>
+
+        {count === 0 ? (
+          <StyledEmpty>{t('studio.pending.empty')}</StyledEmpty>
         ) : (
-          pendingAppointments.map((appt) => {
-            const therapist =
-              appt.therapistId !== null ? therapistsById.get(appt.therapistId) : undefined;
-            const therapistName = therapist
-              ? `${therapist.nombre}${therapist.apellidos ? ' ' + therapist.apellidos : ''}`
-              : '—';
-            const isUrgent = appt.timelineState === 'now';
-            return (
-              <StyledPendingItem key={appt.id} $optimistic={optimisticId === appt.id}>
-                <StyledPendingHead>
-                  <Avatar name={appt.clientName ?? t('rail.sinCliente')} size="sm" />
-                  <StyledPendingClientName>
-                    {appt.clientName ?? t('rail.sinCliente')}
-                  </StyledPendingClientName>
-                </StyledPendingHead>
-                <StyledPendingMeta>
-                  {appt.serviceName} · {appt.durationMin} min
-                </StyledPendingMeta>
-                <StyledPendingMetaLine $urgent={isUrgent}>
-                  {isUrgent
-                    ? t('rail.metaUrgent', {
-                        day: todayDow,
-                        time: appt.startTime,
-                        therapist: therapistName,
-                      })
-                    : t('rail.meta', {
-                        day: todayDow,
-                        time: appt.startTime,
-                        therapist: therapistName,
-                      })}
-                </StyledPendingMetaLine>
-                {canManage && (
-                  <StyledPendingActions>
-                    <StyledPendingBtn
-                      $primary
-                      onClick={() => {
-                        onConfirm(appt.id);
-                      }}
-                      aria-label={`${t('rail.confirm')} ${appt.clientName ?? t('rail.sinCliente')}`}
-                    >
-                      {t('rail.confirm')}
-                    </StyledPendingBtn>
-                    <StyledPendingBtn
-                      onClick={() => {
-                        onReassign(appt.id);
-                      }}
-                      aria-label={`${t('rail.reassign')} ${appt.clientName ?? t('rail.sinCliente')}`}
-                    >
-                      {t('rail.reassign')}
-                    </StyledPendingBtn>
-                  </StyledPendingActions>
-                )}
-              </StyledPendingItem>
-            );
-          })
+          <StyledPendingList>
+            {pendingAppointments.map((appt) => {
+              const cliente = appt.clientName ?? t('rail.sinCliente');
+              const therapist =
+                appt.therapistId !== null ? therapistsById.get(appt.therapistId) : undefined;
+              const hasTherapist = appt.therapistId !== null;
+              const therapistName =
+                therapist !== undefined
+                  ? `${therapist.nombre}${therapist.apellidos ? ' ' + therapist.apellidos : ''}`
+                  : '—';
+              const when = hasTherapist
+                ? t('studio.pending.withTherapist', {
+                    day: dayLabel,
+                    time: appt.startTime,
+                    therapist: therapistName,
+                  })
+                : t('studio.pending.noTherapist', { day: dayLabel, time: appt.startTime });
+              const busy = optimisticId === appt.id;
+              return (
+                <StyledPendingItem key={appt.id} $optimistic={busy}>
+                  <StyledPendingAvatar aria-hidden="true">
+                    <Avatar name={cliente} size="md" />
+                  </StyledPendingAvatar>
+                  <StyledPendingInfo>
+                    <StyledPendingClient>{cliente}</StyledPendingClient>
+                    <StyledPendingWhen $alert={!hasTherapist}>{when}</StyledPendingWhen>
+                  </StyledPendingInfo>
+                  {canManage && (
+                    <StyledPendingActions>
+                      <StyledPendingButton
+                        type="button"
+                        $variant="outline"
+                        disabled={busy}
+                        aria-label={t(
+                          hasTherapist
+                            ? 'studio.pending.reassignAria'
+                            : 'studio.pending.assignAria',
+                          { cliente },
+                        )}
+                        onClick={() => {
+                          onReassign(appt.id);
+                        }}
+                      >
+                        {hasTherapist ? t('studio.pending.reassign') : t('studio.pending.assign')}
+                      </StyledPendingButton>
+                      {appt.estado === 'pendiente' && (
+                        <StyledPendingButton
+                          type="button"
+                          $variant="dark"
+                          disabled={busy}
+                          aria-busy={busy}
+                          aria-label={t('studio.pending.confirmAria', { cliente })}
+                          onClick={() => {
+                            onConfirm(appt.id);
+                          }}
+                        >
+                          {t('studio.pending.confirm')}
+                        </StyledPendingButton>
+                      )}
+                    </StyledPendingActions>
+                  )}
+                </StyledPendingItem>
+              );
+            })}
+          </StyledPendingList>
         )}
-      </StyledRailPanel>
-
-      {alerts.length > 0 && (
-        <StyledRailPanel aria-labelledby="rail-alerts-title">
-          <StyledRailPanelTitle id="rail-alerts-title">
-            {t('rail.alertsTitle')}
-          </StyledRailPanelTitle>
-          {alerts.map((alert) => (
-            <StyledAlertItem key={alert.id} $type={alert.type} role="alert">
-              {/* dot + glyph communicate type without relying on color alone (WCAG 1.4.1) */}
-              <StyledAlertDot
-                $type={alert.type}
-                role="img"
-                aria-label={t(`rail.alertType.${alert.type}`)}
-              />
-              <StyledAlertGlyph aria-hidden="true">
-                {ALERT_GLYPH[alert.type] ?? 'ℹ'}
-              </StyledAlertGlyph>
-              <StyledAlertContent>
-                <StyledAlertTitle>{alert.title}</StyledAlertTitle>
-                <StyledAlertMessage>{alert.message}</StyledAlertMessage>
-              </StyledAlertContent>
-            </StyledAlertItem>
-          ))}
-        </StyledRailPanel>
-      )}
-
-      <StyledRailPanel aria-labelledby="rail-legend-title">
-        <StyledRailPanelTitle id="rail-legend-title">{t('rail.legendTitle')}</StyledRailPanelTitle>
-        {legendItems.map((item) => (
-          <StyledLegendItem key={item.variant}>
-            <StyledLegendDot $variant={item.variant} aria-hidden="true" />
-            <StyledLegendLabel>{item.label}</StyledLegendLabel>
-          </StyledLegendItem>
-        ))}
-      </StyledRailPanel>
+      </StyledRailCard>
     </StyledRail>
   );
 };

@@ -1,123 +1,21 @@
 /**
- * RitualesIcons — all inline SVG icons used exclusively within RitualesPage.
- *
- * KPI icons (IcoKpi*) are fixed-size 22px decorative glyphs.
- * Category icons (IcoCat*) receive a size prop so they can render at 16px
- * (rail) or 32px (card glyph) without duplication.
- *
- * The icon mapping helper (getServiceIcon) lives in rituales.utils.ts to avoid
- * react-refresh warnings about non-component exports in component files.
+ * RitualesIcons — category glyphs of the RitualesPage (card header / list row).
+ * They take a `size` prop; all are decorative (`aria-hidden`), the category
+ * name is always rendered next to them. The mapping helper (getServiceIcon)
+ * lives in rituales.utils.tsx (react-refresh: no non-component exports here).
  */
-
-// ── IIconSizeProps ─────────────────────────────────────────────────────────────
 
 export interface IIconSizeProps {
   readonly size: number;
 }
 
-// ── KPI icons ──────────────────────────────────────────────────────────────────
-
-export const IcoKpiLotus = () => (
-  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-    <path
-      d="M12 19.5c0 0-5-3.5-5-9a5 5 0 0 1 10 0c0 5.5-5 9-5 9z"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinejoin="round"
-    />
-    <path
-      d="M12 19.5c-2.5-2.5-7.5-3-8.5-8C3 8.8 5 6.5 7.5 7c1.5.4 3 2 3 4"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-    <path
-      d="M12 19.5c2.5-2.5 7.5-3 8.5-8C21 8.8 19 6.5 16.5 7c-1.5.4-3 2-3 4"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-    <path d="M12 19.5v2" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-  </svg>
-);
-
-export const IcoKpiBamboo = () => (
-  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-    <path d="M9 20V5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-    <path d="M15 20V8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-    <path d="M7 10h4" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
-    <path d="M7 15.5h4" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
-    <path d="M13 12.5h4" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
-    <path d="M13 17.5h4" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
-    <path d="M9 5c-1-.5-2-1.5-2-3" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
-    <path d="M15 8c1-.5 2-1.5 2-3" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
-  </svg>
-);
-
-export const IcoKpiPetals = () => (
-  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-    <path
-      d="M8 10.5C8 10.5 6.5 7 8 4c1.5 3 0 6.5 0 6.5z"
-      stroke="currentColor"
-      strokeWidth="1.3"
-      strokeLinejoin="round"
-    />
-    <path d="M8 10.5v1.5" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
-    <path
-      d="M16 10.5C16 10.5 14.5 7 16 4c1.5 3 0 6.5 0 6.5z"
-      stroke="currentColor"
-      strokeWidth="1.3"
-      strokeLinejoin="round"
-    />
-    <path d="M16 10.5v1.5" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
-    <path
-      d="M8 20C8 20 6.5 16.5 8 13.5c1.5 3 0 6.5 0 6.5z"
-      stroke="currentColor"
-      strokeWidth="1.3"
-      strokeLinejoin="round"
-    />
-    <path d="M8 20v1.5" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
-    <path
-      d="M16 20C16 20 14.5 16.5 16 13.5c1.5 3 0 6.5 0 6.5z"
-      stroke="currentColor"
-      strokeWidth="1.3"
-      strokeLinejoin="round"
-    />
-    <path d="M16 20v1.5" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
-  </svg>
-);
-
-export const IcoKpiCalendar = () => (
-  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-    <rect x="3" y="5" width="18" height="16" rx="2.5" stroke="currentColor" strokeWidth="1.5" />
-    <path d="M3 10.5h18" stroke="currentColor" strokeWidth="1.5" />
-    <path d="M8 3v4M16 3v4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-    <path
-      d="M12 18.5c0 0 2.5-1.5 2.5-4.5-2 .5-2.5 4.5-2.5 4.5z"
-      stroke="currentColor"
-      strokeWidth="1.3"
-      strokeLinejoin="round"
-    />
-    <path
-      d="M12 18.5c0 0-2.5-1.5-2.5-4.5 2 .5 2.5 4.5 2.5 4.5z"
-      stroke="currentColor"
-      strokeWidth="1.3"
-      strokeLinejoin="round"
-    />
-  </svg>
-);
-
-// ── Category icons ─────────────────────────────────────────────────────────────
-
-export const IcoCatAll = ({ size }: IIconSizeProps) => (
+export const IcoCatSparkle = ({ size }: IIconSizeProps) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
     <path
-      d="M4 6h16M4 12h16M4 18h10"
+      d="M12 4.5 13.6 10.4 19.5 12 13.6 13.6 12 19.5 10.4 13.6 4.5 12 10.4 10.4Z"
       stroke="currentColor"
-      strokeWidth="1.7"
-      strokeLinecap="round"
+      strokeWidth="1.6"
+      strokeLinejoin="round"
     />
   </svg>
 );

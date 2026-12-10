@@ -81,7 +81,7 @@ export const SMoreButton = styled.button`
   }
 
   &:focus-visible {
-    outline: 2px solid ${({ theme }) => theme.color.secondary[500]};
+    outline: 2px solid ${({ theme }) => theme.color.accent[500]};
     outline-offset: 2px;
   }
 `;
@@ -138,7 +138,7 @@ export const SViewButton = styled.button<ISViewButtonProps>`
         `}
 
   &:focus-visible {
-    outline: 2px solid ${({ theme }) => theme.color.secondary[500]};
+    outline: 2px solid ${({ theme }) => theme.color.accent[500]};
     outline-offset: 2px;
   }
 `;
@@ -163,12 +163,12 @@ export const SNavButton = styled.button`
 
   &:hover,
   &:focus-visible {
-    border-color: ${({ theme }) => theme.color.secondary[400]};
+    border-color: ${({ theme }) => theme.color.accent[400]};
     color: ${({ theme }) => theme.color.text.primary};
   }
 
   &:focus-visible {
-    outline: 2px solid ${({ theme }) => theme.color.secondary[500]};
+    outline: 2px solid ${({ theme }) => theme.color.accent[500]};
     outline-offset: 2px;
   }
 `;
@@ -205,11 +205,11 @@ export const SDateButton = styled.button`
 
   &:hover,
   &:focus-visible {
-    border-color: ${({ theme }) => theme.color.secondary[400]};
+    border-color: ${({ theme }) => theme.color.accent[400]};
   }
 
   &:focus-visible {
-    outline: 2px solid ${({ theme }) => theme.color.secondary[500]};
+    outline: 2px solid ${({ theme }) => theme.color.accent[500]};
     outline-offset: 2px;
   }
 
@@ -317,7 +317,7 @@ export const SDayHeaderToday = styled(SDayHeader)`
     width: 4px;
     height: 4px;
     border-radius: ${({ theme }) => theme.border.radius.full};
-    background: ${({ theme }) => theme.color.secondary[500]};
+    background: ${({ theme }) => theme.color.accent[500]};
     margin: 2px auto 0;
 
     @media (min-width: ${({ theme }) => theme.breakpoint.sm}) {
@@ -395,7 +395,7 @@ export const SCell = styled.div<ISCellProps>`
   ${({ $selected, theme }) =>
     $selected &&
     css`
-      box-shadow: 0 0 0 2px ${theme.color.secondary[500]};
+      box-shadow: 0 0 0 2px ${theme.color.accent[500]};
       z-index: ${theme.zIndex.base + 1};
     `}
 
@@ -412,7 +412,7 @@ export const SCell = styled.div<ISCellProps>`
   }
 
   &:focus-visible {
-    box-shadow: 0 0 0 2px ${({ theme }) => theme.color.secondary[500]};
+    box-shadow: 0 0 0 2px ${({ theme }) => theme.color.accent[500]};
     z-index: ${({ theme }) => theme.zIndex.base + 1};
   }
 `;

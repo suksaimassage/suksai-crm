@@ -1,124 +1,96 @@
+/**
+ * SalaCard — «Cuadrícula» card of one sala: code tile «01», serif name,
+ * subtitle (description or type · plazas), ⋮ menu (managers only), «HOY x / N
+ * franjas», the slot bar (libre / ocupada / bloqueada), status pill and the
+ * «SA · 01» code. Also exports the pieces reused by the list / schedule views:
+ * `SalaMenu`, `SalaSlotBar` and `AddSalaCard`.
+ */
+
+import type { ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Tag } from '@infra/components/ui/common/Tag';
 import { DropdownMenu } from '@infra/components/ui/common/DropdownMenu';
 import type { DropdownEntry } from '@infra/components/ui/common/Dropdown/Dropdown.types';
 import type { ISala } from '@domain/models';
+import type { ISalaDaySlots } from '@domain/services/centroOccupancy';
+import { CENTRO_SLOTS_PER_DAY } from '@domain/services/centroOccupancy';
+import { IcoDotsVertical, IcoPencil, IcoPlus, IcoPower, IcoTrash } from './centros.icons';
+import type { TSalaStatus } from './centros.types';
 import {
-  IcoPencilEdit,
-  IcoPower,
-  IcoTrash,
-  IcoDotsThree,
-  IcoPlusCircle,
-  IcoGrid,
-  IcoList,
-} from './centros.icons';
-import { STATUS_KEY, TOTAL_SLOTS, BOTANIC_ORNAMENTS } from './centros.types';
-import type { TSalaStatus, TColorVariant, TSalaViewMode } from './centros.types';
-import {
-  StyledSalaCard,
-  StyledSalaHeroArea,
-  StyledSalaStatusPill,
-  StyledSalaMenuAnchor,
-  StyledSalaMoreBtn,
-  StyledSalaCardBody,
-  StyledSalaCode,
-  StyledSalaCardNameRow,
-  StyledSalaName,
-  StyledSalaNameAccent,
-  StyledSalaEquipmentTags,
-  StyledSalaSlotSummary,
-  StyledSalaSlotLabel,
-  StyledSalaSlotCount,
+  StyledSlot,
   StyledSlotBar,
-  StyledSlotSegment,
+  StyledStatusPill,
+  salaStatusTone,
+} from './centros.shared.styles';
+import { useSalaLabels } from './useSalaLabels';
+import {
   StyledAddSalaCard,
+  StyledAddSalaHint,
+  StyledAddSalaIcon,
+  StyledAddSalaLabel,
+  StyledMenuButton,
+  StyledSalaCard,
+  StyledSalaCode,
+  StyledSalaCodeTile,
+  StyledSalaFooter,
+  StyledSalaHead,
+  StyledSalaName,
+  StyledSalaSubtitle,
+  StyledSalaText,
+  StyledSalaToday,
+  StyledSalaTodayLabel,
+  StyledSalaTodayValue,
 } from './SalaCard.styles';
 
-// ── SalaViewToggle ────────────────────────────────────────────────────────────
-// Kept here because it uses the same styled sheet (SalaCard.styles.ts).
-// It's re-exported for DetailPanel consumption.
+// ── Slot bar ─────────────────────────────────────────────────────────────────
 
-import { StyledViewToggle, StyledViewToggleButton } from './SalaViewToggle.styles';
-
-interface ISalaViewToggleProps {
-  readonly value: TSalaViewMode;
-  readonly onChange: (mode: TSalaViewMode) => void;
+interface ISalaSlotBarProps {
+  readonly slots: ISalaDaySlots | undefined;
+  readonly label: string;
+  readonly tall?: boolean;
 }
 
-export const SalaViewToggle = ({ value, onChange }: ISalaViewToggleProps) => {
-  const { t } = useTranslation(['dashboard']);
-
+export const SalaSlotBar = ({ slots, label, tall = false }: ISalaSlotBarProps): ReactElement => {
+  const states =
+    slots?.slots ?? Array.from({ length: CENTRO_SLOTS_PER_DAY }, () => 'libre' as const);
   return (
-    <StyledViewToggle role="group" aria-label={t('dashboard:centros.sala.viewToggle.ariaLabel')}>
-      <StyledViewToggleButton
-        type="button"
-        $active={value === 'grid'}
-        $disabled={false}
-        onClick={() => {
-          onChange('grid');
-        }}
-        aria-pressed={value === 'grid'}
-      >
-        <IcoGrid />
-        {t('dashboard:centros.sala.viewToggle.grid')}
-      </StyledViewToggleButton>
-      <StyledViewToggleButton
-        type="button"
-        $active={value === 'list'}
-        $disabled={false}
-        onClick={() => {
-          onChange('list');
-        }}
-        aria-pressed={value === 'list'}
-      >
-        <IcoList />
-        {t('dashboard:centros.sala.viewToggle.list')}
-      </StyledViewToggleButton>
-    </StyledViewToggle>
+    <StyledSlotBar role="img" aria-label={label} $gap={tall ? 'xs' : 'sm'}>
+      {states.map((state, i) => (
+        <StyledSlot key={i} $state={state} $tall={tall} />
+      ))}
+    </StyledSlotBar>
   );
 };
 
-// ── SalaCard ──────────────────────────────────────────────────────────────────
+// ── ⋮ menu ───────────────────────────────────────────────────────────────────
 
-interface ISalaCardProps {
-  readonly sala: ISala;
-  readonly status: TSalaStatus;
-  readonly slotsUsed: number;
-  readonly colorVariant: TColorVariant;
-  readonly index: number;
-  readonly canManage: boolean;
-  readonly onClick?: () => void;
+export interface ISalaActions {
   readonly onEditSala: (sala: ISala) => void;
   readonly onToggleSala: (sala: ISala) => void;
   readonly onDeleteSala: (sala: ISala) => void;
 }
 
-export const SalaCard = ({
+interface ISalaMenuProps extends ISalaActions {
+  readonly sala: ISala;
+}
+
+export const SalaMenu = ({
   sala,
-  status,
-  slotsUsed,
-  colorVariant,
-  index,
-  canManage,
-  onClick,
   onEditSala,
   onToggleSala,
   onDeleteSala,
-}: ISalaCardProps) => {
+}: ISalaMenuProps): ReactElement => {
   const { t } = useTranslation(['dashboard']);
-  const statusKey = STATUS_KEY[status];
 
-  const menuEntries: DropdownEntry[] = [
+  const entries: DropdownEntry[] = [
     {
       type: 'item',
       id: 'editar',
       label: t('dashboard:centros.sala.menu.editar'),
-      icon: <IcoPencilEdit />,
+      icon: <IcoPencil />,
       onClick: () => {
         onEditSala(sala);
       },
     },
-    { type: 'separator', id: 'sep-1' },
     {
       type: 'item',
       id: 'toggle',
@@ -130,7 +102,7 @@ export const SalaCard = ({
         onToggleSala(sala);
       },
     },
-    { type: 'separator', id: 'sep-2' },
+    { type: 'separator', id: 'sep-1' },
     {
       type: 'item',
       id: 'eliminar',
@@ -143,129 +115,86 @@ export const SalaCard = ({
     },
   ];
 
-  const BotanicOrnament = BOTANIC_ORNAMENTS[colorVariant % BOTANIC_ORNAMENTS.length];
-  const codeNum = String(index + 1).padStart(2, '0');
-  const code = `${sala.nombre.substring(0, 2).toUpperCase()} · ${codeNum}`;
+  return (
+    <DropdownMenu
+      align="right"
+      entries={entries}
+      trigger={
+        <StyledMenuButton
+          type="button"
+          aria-label={t('dashboard:centros.sala.menu.ariaLabel', { nombre: sala.nombre })}
+        >
+          <IcoDotsVertical />
+        </StyledMenuButton>
+      }
+    />
+  );
+};
 
-  // Split name: first word normal, rest italic
-  const nameParts = sala.nombre.split(' ');
-  const nameFirst = nameParts[0] ?? sala.nombre;
-  const nameRest = nameParts.length > 1 ? ' ' + nameParts.slice(1).join(' ') : '';
+// ── Grid card ────────────────────────────────────────────────────────────────
+
+interface ISalaCardProps extends ISalaActions {
+  readonly sala: ISala;
+  readonly code: string;
+  readonly status: TSalaStatus;
+  readonly slots: ISalaDaySlots | undefined;
+  readonly canManage: boolean;
+}
+
+export const SalaCard = ({
+  sala,
+  code,
+  status,
+  slots,
+  canManage,
+  ...actions
+}: ISalaCardProps): ReactElement => {
+  const { t } = useTranslation(['dashboard']);
+  const labels = useSalaLabels();
+  const subtitle = labels.subtitle(sala);
 
   return (
-    <StyledSalaCard
-      $status={status}
-      aria-label={sala.nombre}
-      onClick={onClick}
-      role={onClick !== undefined ? 'button' : undefined}
-      tabIndex={onClick !== undefined ? 0 : undefined}
-      onKeyDown={
-        onClick !== undefined
-          ? (e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                onClick();
-              }
-            }
-          : undefined
-      }
-    >
-      <StyledSalaHeroArea $colorVariant={colorVariant}>
-        <span style={{ opacity: 0.4 }} aria-hidden="true">
-          <BotanicOrnament />
-        </span>
-        <StyledSalaStatusPill $status={status} aria-hidden="true">
-          • {t(`dashboard:centros.sala.status.${statusKey}`)}
-        </StyledSalaStatusPill>
-        {canManage && (
-          <StyledSalaMenuAnchor
-            onClick={(e) => {
-              e.stopPropagation();
-            }}
-            onKeyDown={(e) => {
-              e.stopPropagation();
-            }}
-          >
-            <DropdownMenu
-              align="right"
-              entries={menuEntries}
-              trigger={
-                <StyledSalaMoreBtn
-                  type="button"
-                  aria-label={t('dashboard:centros.sala.menu.ariaLabel', { nombre: sala.nombre })}
-                >
-                  <IcoDotsThree />
-                </StyledSalaMoreBtn>
-              }
-            />
-          </StyledSalaMenuAnchor>
-        )}
-      </StyledSalaHeroArea>
+    <StyledSalaCard aria-label={sala.nombre} $inactive={!sala.activa}>
+      <StyledSalaHead>
+        <StyledSalaCodeTile aria-hidden="true">{code}</StyledSalaCodeTile>
+        <StyledSalaText>
+          <StyledSalaName>{sala.nombre}</StyledSalaName>
+          <StyledSalaSubtitle title={subtitle}>{subtitle}</StyledSalaSubtitle>
+        </StyledSalaText>
+        {canManage && <SalaMenu sala={sala} {...actions} />}
+      </StyledSalaHead>
 
-      <StyledSalaCardBody>
-        <StyledSalaCode>{code}</StyledSalaCode>
-        <StyledSalaCardNameRow>
-          <StyledSalaName>
-            {nameFirst}
-            {nameRest.length > 0 && <StyledSalaNameAccent>{nameRest}</StyledSalaNameAccent>}
-          </StyledSalaName>
-        </StyledSalaCardNameRow>
+      <StyledSalaToday>
+        <StyledSalaTodayLabel>{t('dashboard:centros.sala.todayLabel')}</StyledSalaTodayLabel>
+        <StyledSalaTodayValue>{labels.fraction(slots)}</StyledSalaTodayValue>
+      </StyledSalaToday>
+      <SalaSlotBar slots={slots} label={labels.barLabel(slots)} />
 
-        {sala.descripcion !== null && sala.descripcion.trim().length > 0 && (
-          <StyledSalaEquipmentTags>
-            {sala.descripcion
-              .split(',')
-              .slice(0, 3)
-              .map((tag) => (
-                <Tag key={tag.trim()} color="secondary">
-                  {tag.trim()}
-                </Tag>
-              ))}
-          </StyledSalaEquipmentTags>
-        )}
-
-        <StyledSalaSlotSummary>
-          <StyledSalaSlotLabel>{t('dashboard:centros.sala.todayLabel')}</StyledSalaSlotLabel>
-          <StyledSalaSlotCount>
-            {t('dashboard:centros.sala.slotFraction', { used: slotsUsed, total: TOTAL_SLOTS })}
-          </StyledSalaSlotCount>
-        </StyledSalaSlotSummary>
-        <StyledSlotBar
-          aria-label={t('dashboard:centros.sala.slotBarAriaLabel', {
-            used: slotsUsed,
-            total: TOTAL_SLOTS,
-          })}
-        >
-          {Array.from({ length: TOTAL_SLOTS }, (_, i) => (
-            <StyledSlotSegment
-              key={i}
-              $status={i < slotsUsed ? 'used' : 'free'}
-              aria-hidden="true"
-            />
-          ))}
-        </StyledSlotBar>
-      </StyledSalaCardBody>
+      <StyledSalaFooter>
+        <StyledStatusPill $tone={salaStatusTone[status]}>{labels.status(status)}</StyledStatusPill>
+        <StyledSalaCode>{labels.code(code)}</StyledSalaCode>
+      </StyledSalaFooter>
     </StyledSalaCard>
   );
 };
 
-// ── AddSalaCard ───────────────────────────────────────────────────────────────
+// ── Add card / row ───────────────────────────────────────────────────────────
 
 interface IAddSalaCardProps {
   readonly onClick: () => void;
 }
 
-export const AddSalaCard = ({ onClick }: IAddSalaCardProps) => {
+/** Grid tile «+ Añadir sala · Nueva sala en este estudio». */
+export const AddSalaCard = ({ onClick }: IAddSalaCardProps): ReactElement => {
   const { t } = useTranslation(['dashboard']);
 
   return (
-    <StyledAddSalaCard
-      onClick={onClick}
-      aria-label={t('dashboard:centros.sala.addAriaLabel')}
-      type="button"
-    >
-      <IcoPlusCircle />
-      <span>{t('dashboard:centros.sala.addLabel')}</span>
+    <StyledAddSalaCard type="button" onClick={onClick}>
+      <StyledAddSalaIcon aria-hidden="true">
+        <IcoPlus />
+      </StyledAddSalaIcon>
+      <StyledAddSalaLabel>{t('dashboard:centros.sala.addLabel')}</StyledAddSalaLabel>
+      <StyledAddSalaHint>{t('dashboard:centros.sala.addHint')}</StyledAddSalaHint>
     </StyledAddSalaCard>
   );
 };

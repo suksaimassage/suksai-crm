@@ -39,7 +39,7 @@ import type { IAgendaAppointment } from '@domain/models/agenda.models';
 import type { TCitaId, TUserId } from '@domain/types';
 import { timeToTopOffset, durationToHeight, topOffsetToTime } from '@infra/utils/agenda.utils';
 import {
-  AGENDA_SLOT_HEIGHT_PX,
+  AGENDA_GRID_SLOT_PX,
   AGENDA_DAY_START_HOUR,
   AGENDA_DAY_END_HOUR,
 } from '../../agenda.constants';
@@ -254,15 +254,15 @@ export function useDayCitaDnD({
       const startTime = topOffsetToTime(
         relYTop,
         AGENDA_DAY_START_HOUR,
-        AGENDA_SLOT_HEIGHT_PX,
+        AGENDA_GRID_SLOT_PX,
         DND_SNAP_MIN,
         AGENDA_DAY_END_HOUR,
         durationMin,
       );
       const startMin = timeToMin(startTime);
       const endMin = startMin + durationMin;
-      const topPx = timeToTopOffset(startTime, AGENDA_DAY_START_HOUR, AGENDA_SLOT_HEIGHT_PX);
-      const heightPx = durationToHeight(durationMin, AGENDA_SLOT_HEIGHT_PX);
+      const topPx = timeToTopOffset(startTime, AGENDA_DAY_START_HOUR, AGENDA_GRID_SLOT_PX);
+      const heightPx = durationToHeight(durationMin, AGENDA_GRID_SLOT_PX);
 
       // Derive endTime "HH:MM" from minutes for the snapshot + chip.
       const endH = Math.floor(endMin / 60);

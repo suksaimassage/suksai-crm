@@ -1,29 +1,26 @@
 import { useQuery } from '@tanstack/react-query';
+import type { UseQueryResult } from '@tanstack/react-query';
 import { SupabaseServicioAdapter } from '@infra/adapters/SupabaseServicioAdapter';
-import { SupabaseCentroAdapter } from '@infra/adapters/SupabaseCentroAdapter';
+import { RITUALES_QUERY_KEYS } from '@infra/hooks/rituales.queryKeys';
 import type { TServicioId, TCentroId } from '@domain/types';
 
 const servicioAdapter = new SupabaseServicioAdapter();
-const centroAdapter = new SupabaseCentroAdapter();
 
 /**
- * Returns the list of centroIds that a given servicio is currently assigned to.
- * Enabled only when servicioId is defined.
+ * Returns the centroIds a servicio is currently assigned to (one read on
+ * `servicios_centro`, deduplicated). Enabled only when servicioId is defined.
  */
-export function useServicioCentros(servicioId: TServicioId | undefined) {
+export function useServicioCentros(
+  servicioId: TServicioId | undefined,
+): UseQueryResult<readonly TCentroId[]> {
   return useQuery({
-    queryKey: ['servicios-centros', servicioId],
+    queryKey:
+      servicioId !== undefined
+        ? RITUALES_QUERY_KEYS.servicioCentros(servicioId)
+        : RITUALES_QUERY_KEYS.servicioCentrosAll,
     queryFn: async (): Promise<readonly TCentroId[]> => {
       if (servicioId === undefined) return [];
-      const centros = await centroAdapter.findActivos();
-      const results = await Promise.all(
-        centros.map((centro) =>
-          servicioAdapter
-            .findServicioCentro(servicioId, centro.id)
-            .then((sc) => (sc !== null ? centro.id : null)),
-        ),
-      );
-      return results.filter((id): id is TCentroId => id !== null);
+      return servicioAdapter.findCentroIds(servicioId);
     },
     enabled: servicioId !== undefined,
     staleTime: 1000 * 60 * 2,

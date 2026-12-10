@@ -32,23 +32,113 @@
     "frecuencia": "Frecuencia de visitas"
   },
   "toolbar": {
+    "label": "Filtros de la lista de clientes",
     "buscar": "Búsqueda de clientes",
-    "buscarPlaceholder": "Buscar por nombre, email o teléfono…"
+    "buscarPlaceholder": "Buscar por nombre, email o teléfono…",
+    "buscarCorto": "Buscar cliente…",
+    "orden": "Ordenar por",
+    "countAria_one": "{{count}} cliente",
+    "countAria_other": "{{count}} clientes"
+  },
+  "header": {
+    "title": "Clientes.",
+    "summaryClientes_one": "{{count}} cliente",
+    "summaryClientes_other": "{{count}} clientes",
+    "summaryNuevos_one": "{{count}} nuevo en los últimos 30 días",
+    "summaryNuevos_other": "{{count}} nuevos en los últimos 30 días",
+    "export": "Exportar",
+    "exportAria": "Exportar la lista actual en CSV",
+    "exportEmpty": "No hay clientes que exportar"
+  },
+  "kpiCard": {
+    "groupLabel": "Indicadores de clientes",
+    "nuevos_one": "{{count}} nuevo",
+    "nuevos_other": "{{count}} nuevos",
+    "inactivos_one": "{{count}} inactivo",
+    "inactivos_other": "{{count}} inactivos",
+    "nuevosSub": "{{pct}} del total",
+    "recurrenciaSub": "vuelven a reservar",
+    "gastoSub": "media por cliente",
+    "gastoSubShort": "por cliente"
+  },
+  "sort": {
+    "ultimaVisita": "Última visita",
+    "nombre": "Nombre",
+    "proximaCita": "Próxima cita",
+    "gastoAnual": "Gasto anual",
+    "frecuencia": "Frecuencia"
+  },
+  "view": {
+    "label": "Modo de vista",
+    "lista": "Vista de lista",
+    "cuadricula": "Vista de cuadrícula"
+  },
+  "list": {
+    "label": "Clientes"
+  },
+  "pagination": {
+    "label": "Paginación de clientes",
+    "mostrando_one": "Mostrando {{from}}–{{to}} de {{total}} cliente",
+    "mostrando_other": "Mostrando {{from}}–{{to}} de {{total}} clientes",
+    "rango": "{{from}}–{{to}} de {{total}}",
+    "porPagina": "{{count}} / pág.",
+    "porPaginaLabel": "Clientes por página",
+    "anterior": "Página anterior",
+    "siguiente": "Página siguiente",
+    "pagina": "Página {{page}}"
+  },
+  "relative": {
+    "hoy": "hoy",
+    "ayer": "ayer",
+    "dias_one": "hace {{count}} día",
+    "dias_other": "hace {{count}} días",
+    "meses_one": "hace {{count}} mes",
+    "meses_other": "hace {{count}} meses",
+    "anios_one": "hace {{count}} año",
+    "anios_other": "hace {{count}} años",
+    "sinVisitas": "Sin visitas"
+  },
+  "nextCita": {
+    "hoy": "Hoy {{time}}",
+    "manana": "mañana {{time}}"
+  },
+  "csv": {
+    "filename": "clientes",
+    "headers": {
+      "nombre": "Nombre",
+      "email": "Email",
+      "telefono": "Teléfono",
+      "estado": "Estado",
+      "frecuencia": "Frecuencia (visitas/mes)",
+      "ultimaVisita": "Última visita",
+      "proximaCita": "Próxima cita",
+      "servicioFavorito": "Servicio más solicitado",
+      "visitasAnio": "Visitas (año)",
+      "gastoAnio": "Gasto año (€)"
+    }
   },
   "table": {
+    "caption": "Listado de clientes",
     "cliente": "Cliente",
     "estado": "Estado",
     "frecuencia": "Frecuencia",
     "ultimaVisita": "Última visita",
+    "proximaCita": "Próxima cita",
     "servicioTop": "Servicio más solicitado",
+    "accionesHeader": "Acciones",
+    "ordenarPor": "Ordenar por {{column}}",
     "sinVisita": "Sin visitas registradas",
     "sinServicio": "Sin servicio registrado",
+    "sinProximaCita": "Sin próxima cita",
     "mostrando": "{{count}} de {{total}} clientes",
     "verDetalle": "Ver detalle de",
+    "verDetalleDe": "Ver detalle de {{name}}",
     "acciones": {
       "editar": "Editar",
       "agendar": "Agendar",
+      "agendarDe": "Agendar cita para {{name}}",
       "email": "Enviar email a",
+      "emailA": "Enviar email a {{email}}",
       "mas": "Más opciones para"
     }
   },
@@ -68,7 +158,36 @@
     "puntos": "Puntos",
     "autorDesconocido": "Autor desconocido",
     "error": "No se pudo cargar el detalle del cliente.",
-    "miembroDesde": "Miembro desde {{date}}"
+    "miembroDesde": "Miembro desde {{date}}",
+    "acciones": "Acciones del cliente",
+    "llamar": "Llamar al {{telefono}}",
+    "sinTelefono": "Sin teléfono registrado",
+    "proximaCita": "Próxima cita",
+    "sinProximaCita": "Sin citas programadas",
+    "historialReciente": "Historial reciente",
+    "verTodo": "Ver todo",
+    "verTodoAria": "Ver todo el historial de citas",
+    "hoy": "Hoy",
+    "manana": "Mañana",
+    "conTerapeuta": "con {{terapeuta}} · {{sala}}",
+    "sinNota": "Sin notas para este cliente.",
+    "editarNota": "Editar nota",
+    "editarNotaAria": "Editar la nota de {{name}}",
+    "tabs": {
+      "label": "Secciones del detalle del cliente",
+      "resumen": "Resumen",
+      "historial": "Historial",
+      "notas": "Notas"
+    },
+    "estado": {
+      "sin_asignar": "Sin asignar",
+      "pendiente": "Por confirmar",
+      "confirmada": "Confirmada",
+      "en_curso": "En curso",
+      "completada": "Hecha",
+      "cancelada": "Cancelada",
+      "no_presentado": "No presentado"
+    }
   },
   "actions": {
     "add": "Nuevo cliente",
@@ -89,10 +208,29 @@
     "confirmBtnWarning": "Confirmar eliminación",
     "countError": "No se pudo verificar las citas pendientes. Inténtalo de nuevo."
   },
+  "delete": {
+    "title": "Eliminar cliente",
+    "question": "¿Seguro que quieres eliminar a {{name}}?",
+    "questionFallback": "¿Seguro que quieres eliminar a este cliente?",
+    "citasWarning_one": "Este cliente tiene {{count}} cita futura que será cancelada automáticamente.",
+    "citasWarning_other": "Este cliente tiene {{count}} citas futuras que serán canceladas automáticamente.",
+    "nextCita": "{{day}} {{time}} · {{servicio}}",
+    "today": "Hoy",
+    "tomorrow": "Mañana",
+    "reactivateHint": "Podrás reactivarlo desde el filtro «Inactivos».",
+    "loading": "Comprobando citas futuras…",
+    "countError": "No se pudo verificar las citas pendientes. Inténtalo de nuevo.",
+    "cancel": "Cancelar",
+    "confirm": "Confirmar eliminación",
+    "confirming": "Eliminando…"
+  },
   "empty": {
     "title": "Sin clientes",
     "description": "No hay clientes que coincidan con los filtros seleccionados.",
-    "action": "Limpiar filtros"
+    "action": "Limpiar filtros",
+    "filteredTitle": "Sin resultados",
+    "absoluteTitle": "Aún no hay clientes",
+    "absoluteDescription": "Crea el primer cliente para empezar a gestionar su historial."
   },
   "error": {
     "title": "Error al cargar",
@@ -111,6 +249,32 @@
       "edit": "Guardar cambios"
     },
     "cancel": "Cancelar",
+    "eyebrow": {
+      "create": "Alta de cliente",
+      "edit": "Cliente desde la ficha"
+    },
+    "close": "Cerrar",
+    "optional": "opcional",
+    "required": "obligatorio",
+    "requiredNote": "Campos obligatorios",
+    "telefonoHint": "Solo cifras (prefijo + opcional)",
+    "loading": "Cargando cliente…",
+    "loadError": "No se pudo cargar el cliente. Cierra e inténtalo de nuevo.",
+    "genericError": "No se pudo guardar el cliente. Inténtalo de nuevo.",
+    "validation": {
+      "nombreRequired": "El nombre es obligatorio",
+      "apellidosRequired": "Los apellidos son obligatorios",
+      "emailInvalid": "Introduce un correo válido",
+      "telefonoFormat": "Solo cifras (prefijo + opcional)",
+      "telefonoLength": "Introduce entre 6 y 14 cifras",
+      "observacionesMax": "Máximo 1000 caracteres"
+    },
+    "discard": {
+      "title": "Cambios sin guardar",
+      "message": "Si cierras ahora perderás los datos introducidos en el formulario.",
+      "keep": "Seguir editando",
+      "confirm": "Descartar cambios"
+    },
     "delete": {
       "label": "Eliminar cliente",
       "entityLabel": "este cliente"
@@ -131,7 +295,7 @@
     },
     "telefono": {
       "label": "Teléfono",
-      "placeholder": "600 000 000"
+      "placeholder": "600000000"
     },
     "observaciones": {
       "label": "Observaciones",

@@ -15,7 +15,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import { ThemeProvider as StyledThemeProvider } from 'styled-components';
 import { I18nextProvider, initReactI18next } from 'react-i18next';
 import i18n from 'i18next';
@@ -25,10 +25,13 @@ import { lightTheme } from '@infra/styles/themes/light.theme';
 import { ToastProvider } from '@infra/components/ui/common/Toast';
 import esAgenda from '@infra/i18n/locales/es/agenda.json';
 import type { TNombreRol } from '@domain/types';
+import { getTodayKey } from '@infra/utils/agenda.utils';
+import { MOCK_KPIS } from '../../../fixtures/agenda.fixtures';
 import type {
   IAgendaWeekDay,
   IAgendaAppointment,
   IAgendaMonthCell,
+  IAgendaTherapist,
 } from '@domain/models/agenda.models';
 
 // ── Mocks ────────────────────────────────────────────────────────────────────────
@@ -81,9 +84,11 @@ const emptyAdmin = {
 // arguments AdminAgendaView passed on each render — the ground truth for
 // "did switching view modes silently rewrite activeDate" without reaching into
 // component internals.
-const mockUseAdminAgendaDataFn = vi.fn((..._args: unknown[]) => emptyAdmin);
+// Mutable per test (reset in beforeEach) — feeds therapists / citas / KPIs.
+let mockAdminData: Record<string, unknown> = emptyAdmin;
+const mockUseAdminAgendaDataFn = vi.fn((..._args: unknown[]) => mockAdminData);
 vi.mock('@infra/hooks/useAdminAgendaData', () => ({
-  useAdminAgendaData: (...a: unknown[]): typeof emptyAdmin => mockUseAdminAgendaDataFn(...a),
+  useAdminAgendaData: (...a: unknown[]): unknown => mockUseAdminAgendaDataFn(...a),
 }));
 let mockWeekDaysReturn: unknown[] = [];
 const mockUseAdminWeekDataFn = vi.fn((..._args: unknown[]) => ({
@@ -166,6 +171,7 @@ beforeEach(() => {
   mockServicios = [];
   mockWeekDaysReturn = [];
   mockCellsReturn = [];
+  mockAdminData = emptyAdmin;
   vi.clearAllMocks();
 });
 
@@ -313,6 +319,16 @@ function lastActiveDate(): string | undefined {
   return calls.at(-1)?.[1] as string | undefined;
 }
 
+/**
+ * Dates requested from useAdminAgendaData since call index `from`. Since Fase 2
+ * the view calls the hook TWICE per render: once for the active date (grid /
+ * rail) and once for TODAY (header chips). So `calls.at(-1)` is the chips query,
+ * not the active date — callers look for the expected date among the calls.
+ */
+function agendaDatesSince(from: number): string[] {
+  return mockUseAdminAgendaDataFn.mock.calls.slice(from).map((c) => c[1] as string);
+}
+
 /** Reads the `centroId` (1st arg) of the most recent useAdminAgendaData call. */
 function lastCentroId(): number | null | undefined {
   const calls = mockUseAdminAgendaDataFn.mock.calls;
@@ -379,17 +395,12 @@ describe('AdminAgendaView — date preservation across view switches (bug fix)',
     const initial = lastActiveDate();
     expect(initial).toBeDefined();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Semana' }));
-    expect(lastActiveDate()).toBe(initial);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Mes' }));
-    expect(lastActiveDate()).toBe(initial);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Lista' }));
-    expect(lastActiveDate()).toBe(initial);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Día' }));
-    expect(lastActiveDate()).toBe(initial);
+    // Every call (active-date query AND today's chips query) must keep using the
+    // initial date: a Monday-snap would show up as a different date in the list.
+    for (const mode of ['Semana', 'Mes', 'Lista', 'Día']) {
+      fireEvent.click(screen.getByRole('button', { name: mode }));
+      expect(new Set(agendaDatesSince(0))).toEqual(new Set([initial]));
+    }
   });
 
   it('clicking "Hoy" while in week mode does not snap activeDate to a different value than while in day mode', () => {
@@ -448,12 +459,13 @@ describe('AdminAgendaView — cross-view day navigation', () => {
     render(<AdminAgendaView />, { wrapper: Wrapper });
     fireEvent.click(screen.getByRole('button', { name: 'Semana' }));
 
+    const before = mockUseAdminAgendaDataFn.mock.calls.length;
     fireEvent.click(screen.getByRole('button', { name: 'Ver el día VIE 22' }));
 
     // Switched back to the Day grid…
     expect(screen.getByLabelText('Calendario de agenda')).toBeInTheDocument();
-    // …at the clicked date.
-    expect(lastActiveDate()).toBe('2026-05-22');
+    // …at the clicked date (the other call per render is today's chips query).
+    expect(agendaDatesSince(before)).toContain('2026-05-22');
   });
 
   it('clicking a Month cell switches to Day view for that date', () => {
@@ -464,9 +476,270 @@ describe('AdminAgendaView — cross-view day navigation', () => {
     render(<AdminAgendaView />, { wrapper: Wrapper });
     fireEvent.click(screen.getByRole('button', { name: 'Mes' }));
 
+    const before = mockUseAdminAgendaDataFn.mock.calls.length;
     fireEvent.click(screen.getByLabelText('14 · 0 citas'));
 
     expect(screen.getByLabelText('Calendario de agenda')).toBeInTheDocument();
-    expect(lastActiveDate()).toBe('2026-05-14');
+    expect(agendaDatesSince(before)).toContain('2026-05-14');
+  });
+});
+
+// ── Fase 2 — header chips (today, revenue by role) ──────────────────────────────
+
+describe('AdminAgendaView — cabecera con chips de HOY', () => {
+  it('superadmin sees the «€ previstos» chip', () => {
+    mockAdminData = { ...emptyAdmin, kpis: MOCK_KPIS };
+    render(<AdminAgendaView />, { wrapper: Wrapper });
+    const chips = screen.getByRole('list', { name: 'Resumen de hoy' });
+    expect(within(chips).getByText('previstos')).toBeInTheDocument();
+  });
+
+  it('recepcionista does NOT see the «€ previstos» chip', () => {
+    mockRoles = ['recepcionista'];
+    mockAdminData = { ...emptyAdmin, kpis: MOCK_KPIS };
+    render(<AdminAgendaView />, { wrapper: Wrapper });
+    const chips = screen.getByRole('list', { name: 'Resumen de hoy' });
+    expect(within(chips).queryByText('previstos')).not.toBeInTheDocument();
+    expect(within(chips).getByText('por confirmar')).toBeInTheDocument();
+  });
+
+  it('the chips keep querying TODAY after navigating to another day', () => {
+    render(<AdminAgendaView />, { wrapper: Wrapper });
+    const before = mockUseAdminAgendaDataFn.mock.calls.length;
+    fireEvent.click(screen.getByRole('button', { name: 'Día siguiente' }));
+    const dates = agendaDatesSince(before);
+    expect(dates).toContain(getTodayKey());
+    expect(dates.some((d) => d !== getTodayKey())).toBe(true);
+  });
+
+  it('no longer renders the role toggle, «Lista de espera» or the legend', () => {
+    mockAdminData = { ...emptyAdmin, kpis: MOCK_KPIS };
+    render(<AdminAgendaView />, { wrapper: Wrapper });
+    expect(screen.queryByText('Administración')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Lista de espera/i)).not.toBeInTheDocument();
+    expect(screen.queryByText('Leyenda de rituales')).not.toBeInTheDocument();
+  });
+});
+
+// ── Fase 2 — search «Buscar cliente o cita» (integration) ───────────────────────
+
+const SEARCH_THERAPISTS: IAgendaTherapist[] = [
+  {
+    id: 1,
+    nombre: 'Naree',
+    apellidos: 'Anongphan',
+    initials: 'NA',
+    sala: 'Sala Loto',
+    appointmentCount: 1,
+    isActive: true,
+    isAvailableOnDate: true,
+  },
+  {
+    id: 2,
+    nombre: 'Som',
+    apellidos: 'Ongkham',
+    initials: 'SO',
+    sala: 'Sala Bambú',
+    appointmentCount: 1,
+    isActive: true,
+    isAvailableOnDate: true,
+  },
+];
+
+const LUCIA = makeAppt({
+  id: 501,
+  therapistId: 1,
+  startTime: '10:00',
+  endTime: '11:00',
+  clientName: 'Lucía Reyes',
+  serviceName: 'Reflexología',
+  sala: 'Sala Loto',
+  estado: 'confirmada',
+});
+const DANIEL = makeAppt({
+  id: 502,
+  therapistId: 2,
+  startTime: '12:00',
+  endTime: '13:00',
+  clientName: 'Daniel Roig',
+  serviceName: 'Masaje Tailandés',
+  sala: 'Sala Bambú',
+  estado: 'pendiente',
+});
+
+const searchBox = (): HTMLElement => screen.getByLabelText('Buscar cliente o cita');
+const calendar = (): HTMLElement => screen.getByLabelText('Calendario de agenda');
+const typeSearch = (value: string): void => {
+  fireEvent.change(searchBox(), { target: { value } });
+};
+
+describe('AdminAgendaView — buscador (Día)', () => {
+  beforeEach(() => {
+    mockAdminData = {
+      ...emptyAdmin,
+      therapists: SEARCH_THERAPISTS,
+      appointments: [LUCIA, DANIEL],
+      workingWindowsByTherapist: new Map(),
+    };
+  });
+
+  it('shows every cita of the day with an empty search', () => {
+    render(<AdminAgendaView />, { wrapper: Wrapper });
+    expect(within(calendar()).getByRole('button', { name: /^Lucía Reyes · / })).toBeInTheDocument();
+    expect(within(calendar()).getByRole('button', { name: /^Daniel Roig · / })).toBeInTheDocument();
+  });
+
+  it('filters the day grid by client, ignoring accents and case', () => {
+    render(<AdminAgendaView />, { wrapper: Wrapper });
+    typeSearch('LUCIA');
+    expect(within(calendar()).getByRole('button', { name: /^Lucía Reyes · / })).toBeInTheDocument();
+    expect(
+      within(calendar()).queryByRole('button', { name: /^Daniel Roig · / }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('filters the day grid by therapist name', () => {
+    render(<AdminAgendaView />, { wrapper: Wrapper });
+    typeSearch('ongkham');
+    expect(within(calendar()).getByRole('button', { name: /^Daniel Roig · / })).toBeInTheDocument();
+    expect(
+      within(calendar()).queryByRole('button', { name: /^Lucía Reyes · / }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('filters the day grid by room (sala)', () => {
+    render(<AdminAgendaView />, { wrapper: Wrapper });
+    typeSearch('bambu');
+    expect(within(calendar()).getByRole('button', { name: /^Daniel Roig · / })).toBeInTheDocument();
+    expect(
+      within(calendar()).queryByRole('button', { name: /^Lucía Reyes · / }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('does NOT hide work from the «Por confirmar» rail card', () => {
+    render(<AdminAgendaView />, { wrapper: Wrapper });
+    typeSearch('lucia');
+    const pending = screen.getByRole('region', { name: 'Por confirmar' });
+    expect(within(pending).getByText('Daniel Roig')).toBeInTheDocument();
+    expect(
+      within(pending).getByRole('button', { name: 'Confirmar la cita de Daniel Roig' }),
+    ).toBeInTheDocument();
+  });
+
+  it('counts as an active filter («Filtros · 1»)', () => {
+    render(<AdminAgendaView />, { wrapper: Wrapper });
+    typeSearch('lucia');
+    expect(screen.getByText('Filtros · 1')).toBeInTheDocument();
+  });
+});
+
+describe('AdminAgendaView — buscador (Lista y Mes)', () => {
+  it('filters the Lista view rows', () => {
+    mockWeekDaysReturn = [
+      makeWeekDay({
+        dateStr: '2026-05-18',
+        citaCount: 2,
+        appointments: [LUCIA, DANIEL],
+      }),
+    ];
+    render(<AdminAgendaView />, { wrapper: Wrapper });
+    fireEvent.click(screen.getByRole('button', { name: 'Lista' }));
+    expect(screen.getAllByText('Daniel Roig').length).toBeGreaterThan(0);
+    typeSearch('reyes');
+    const list = screen.getByRole('region', { name: 'Lista de citas' });
+    expect(within(list).getByText('Lucía Reyes')).toBeInTheDocument();
+    expect(within(list).queryByText('Daniel Roig')).not.toBeInTheDocument();
+  });
+
+  it('does NOT filter the Mes view', () => {
+    mockCellsReturn = [
+      makeMonthCell({
+        dateStr: '2026-05-14',
+        dateNumber: 14,
+        citaCount: 1,
+        chips: [
+          {
+            id: 502,
+            startTime: '12:00',
+            endTime: '13:00',
+            durationMin: 60,
+            serviceName: 'Masaje Tailandés',
+            estado: 'pendiente',
+            clientName: 'Daniel Roig',
+            therapistId: 2,
+          },
+        ],
+      }),
+    ];
+    render(<AdminAgendaView />, { wrapper: Wrapper });
+    fireEvent.click(screen.getByRole('button', { name: 'Mes' }));
+    typeSearch('lucia');
+    expect(screen.getByRole('button', { name: 'Daniel Roig · 12:00' })).toBeInTheDocument();
+  });
+});
+
+// ── Fase 2 — «Ver todas» (rail) → Lista filtered by pendiente ───────────────────
+
+describe('AdminAgendaView — «Ver todas» por confirmar', () => {
+  it('switches to the Lista view with estado «Por confirmar»', () => {
+    render(<AdminAgendaView />, { wrapper: Wrapper });
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Ver todas las citas por confirmar en la lista' }),
+    );
+    expect(screen.getByRole('button', { name: 'Lista' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Estado · Por confirmar' })).toBeInTheDocument();
+  });
+});
+
+// ── Fase 2 — rail write controls gated by role ──────────────────────────────────
+
+describe('AdminAgendaView — rail «Por confirmar» por rol', () => {
+  beforeEach(() => {
+    mockAdminData = {
+      ...emptyAdmin,
+      therapists: SEARCH_THERAPISTS,
+      appointments: [DANIEL],
+      workingWindowsByTherapist: new Map(),
+    };
+  });
+
+  it('recepcionista gets Reasignar + Confirmar', () => {
+    mockRoles = ['recepcionista'];
+    render(<AdminAgendaView />, { wrapper: Wrapper });
+    expect(
+      screen.getByRole('button', { name: 'Confirmar la cita de Daniel Roig' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Reasignar la cita de Daniel Roig' }),
+    ).toBeInTheDocument();
+  });
+
+  it('masajista (read-only) gets no rail actions', () => {
+    mockRoles = ['masajista'];
+    render(<AdminAgendaView />, { wrapper: Wrapper });
+    expect(
+      screen.queryByRole('button', { name: 'Confirmar la cita de Daniel Roig' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('includes unassigned citas of the day with «Asignar»', () => {
+    mockAdminData = {
+      ...emptyAdmin,
+      therapists: SEARCH_THERAPISTS,
+      appointments: [],
+      unassignedAppointments: [
+        makeAppt({
+          id: 600,
+          therapistId: null,
+          clientName: 'Sin Terapeuta',
+          estado: 'sin_asignar',
+        }),
+      ],
+      workingWindowsByTherapist: new Map(),
+    };
+    render(<AdminAgendaView />, { wrapper: Wrapper });
+    expect(
+      screen.getByRole('button', { name: 'Asignar terapeuta a la cita de Sin Terapeuta' }),
+    ).toBeInTheDocument();
   });
 });

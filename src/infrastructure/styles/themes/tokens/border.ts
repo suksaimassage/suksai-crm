@@ -35,12 +35,12 @@ export const borderColorLight = {
     divider: 'oklch(0.95 0.02 67)', // primary.100
   },
   secondary: {
-    subtle: 'oklch(0.95 0.04 79)', // secondary.100
-    light: 'oklch(0.90 0.07 79)', // secondary.200
-    medium: 'oklch(0.84 0.11 79)', // secondary.300
-    strong: 'oklch(0.76 0.14 79)', // secondary.500
-    dark: 'oklch(0.54 0.11 79)', // secondary.700
-    divider: 'oklch(0.95 0.04 79)', // secondary.100
+    subtle: 'oklch(0.93 0.022 217)', // secondary.100
+    light: 'oklch(0.86 0.035 217)', // secondary.200
+    medium: 'oklch(0.76 0.05 217)', // secondary.300
+    strong: 'oklch(0.52 0.065 217)', // secondary.500
+    dark: 'oklch(0.27 0.048 217)', // secondary.800 = #002C36
+    divider: 'oklch(0.93 0.022 217)', // secondary.100
   },
   tertiary: {
     subtle: 'oklch(0.93 0.06 332)', // tertiary.100
@@ -114,13 +114,13 @@ export const borderColorLight = {
 // ── Color — dark mode neutral override ──────────────────────────────────────
 
 export const borderColorNeutralDark = {
-  inverse: 'oklch(0.89 0.02 67)', // neutralWarm.200
-  subtle: 'oklch(0.23 0.04 204)', // neutralDark.700
-  light: 'oklch(0.32 0.05 204)', // neutralDark.600
-  medium: 'oklch(0.43 0.05 204)', // neutralDark.500
-  strong: 'oklch(0.56 0.05 204)', // neutralDark.400
-  dark: 'oklch(0.70 0.04 204)', // neutralDark.300
-  divider: 'oklch(0.23 0.04 204)', // neutralDark.700
+  inverse: 'oklch(0.89 0.016 217)', // text.secondary (dark)
+  subtle: 'oklch(0.32 0.048 217)', // neutralDark.700
+  light: 'oklch(0.37 0.048 217)', // neutralDark.600
+  medium: 'oklch(0.46 0.045 217)', // neutralDark.500
+  strong: 'oklch(0.56 0.04 217)', // neutralDark.400
+  dark: 'oklch(0.68 0.032 217)', // neutralDark.300
+  divider: 'oklch(0.32 0.048 217)', // neutralDark.700
 } as const;
 
 // ── Style ────────────────────────────────────────────────────────────────────

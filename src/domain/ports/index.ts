@@ -34,6 +34,7 @@ import type {
   ICreateServicioDTO,
   IUpdateServicioDTO,
   IServicioCentro,
+  IServicioCatalogo,
   IUsuarioCentro,
   IHorarioTrabajo,
   ICreateHorarioDTO,
@@ -69,6 +70,7 @@ import type {
   TTipoAusencia,
   TEstadoPago,
   TNombreRol,
+  TEstadoServicio,
   IPaginationParams,
   IPaginatedResult,
   IDateRangeFilter,
@@ -131,6 +133,15 @@ export interface IServicioRepositoryPort {
   create(data: ICreateServicioDTO): Promise<IServicio>;
   update(id: TServicioId, data: IUpdateServicioDTO): Promise<IServicio>;
   deactivate(id: TServicioId): Promise<void>;
+  /**
+   * Full catalogue: every service in every estado, each with the centros it is
+   * assigned to. Two paged reads (servicios + servicios_centro), no N+1.
+   */
+  findCatalogo(): Promise<readonly IServicioCatalogo[]>;
+  /** Centro ids a service is currently assigned to (deduplicated, ascending). */
+  findCentroIds(servicioId: TServicioId): Promise<readonly TCentroId[]>;
+  /** Sets `estado` (activo / inactivo / archivado). Throws when no row was updated. */
+  setEstado(id: TServicioId, estado: TEstadoServicio): Promise<IServicio>;
   assignToCentro(data: IServicioCentro): Promise<IServicioCentro>;
   removeFromCentro(servicioId: TServicioId, centroId: TCentroId): Promise<void>;
   findServicioCentro(servicioId: TServicioId, centroId: TCentroId): Promise<IServicioCentro | null>;
@@ -219,6 +230,8 @@ export interface ICitaRepositoryPort {
   cancel(id: TCitaId, motivo?: string): Promise<void>;
   countActiveCitasByUsuario(usuarioId: TUserId, from: Date, to: Date): Promise<number>;
   countActiveCitasBySala(salaId: TSalaId, from: Date, to: Date): Promise<number>;
+  /** Active (pendiente / confirmada / en_curso) citas of a centro starting in [from, to]. */
+  countActiveCitasByCentro(centroId: TCentroId, from: Date, to: Date): Promise<number>;
   countFutureCitas(clienteId: TClienteId, from: Date): Promise<number>;
 }
 

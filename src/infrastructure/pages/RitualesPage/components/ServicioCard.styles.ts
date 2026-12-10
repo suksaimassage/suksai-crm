@@ -1,302 +1,187 @@
-import styled from 'styled-components';
-import type { DefaultTheme } from 'styled-components';
-import type { TTone } from '../RitualesPage.styles';
+/**
+ * ServicioCard.styles.ts — grid card of a service: tinted category header,
+ * serif name, meta chips, location line and price / actions footer.
+ * No `overflow: hidden` on the card: the «…» menu floats over neighbours.
+ */
 
-// ── Tone helpers (re-exported from root styles) ────────────────────────────────
-// These functions are defined in RitualesPage.styles.ts and imported here so
-// ServicioCard.styles.ts does not duplicate the logic.
+import styled, { css } from 'styled-components';
+import type { TCategoriaTone } from './rituales.utils';
+import { cardSurface, softBorder, toneAccent, toneText, toneTint } from './rituales.shared.styles';
 
-export { getHeroBg, getHeroIconColor } from '../RitualesPage.styles';
-export type { TTone } from '../RitualesPage.styles';
+export const StyledCard = styled.article<{ readonly $tone: TCategoriaTone }>`
+  ${cardSurface}
+  ${({ theme, $tone }) => css`
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    transition: border-color ${theme.transition.duration.fast} ${theme.transition.timing.easeOut};
 
-// ── Service grid ───────────────────────────────────────────────────────────────
-
-export const StyledServiceGrid = styled.div`
-  display: grid;
-  /* Mobile: columna única */
-  grid-template-columns: 1fr;
-  gap: ${({ theme }) => theme.spacing.md};
-
-  @media (min-width: ${({ theme }) => theme.breakpoint.sm}) {
-    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  }
-
-  @media (min-width: ${({ theme }) => theme.breakpoint.md}) {
-    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  }
-`;
-
-// ── Service card ───────────────────────────────────────────────────────────────
-
-export const StyledServicioCard = styled.article<{ $tone: TTone }>`
-  background: ${({ theme }) => theme.color.background.card};
-  border: ${({ theme }) => theme.border.width.xs} ${({ theme }) => theme.border.style.solid}
-    ${({ theme }) =>
-      theme.isDark ? theme.border.color.neutral.light : theme.border.color.neutral.subtle};
-  border-radius: ${({ theme }) => theme.border.radius.lg};
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  cursor: pointer;
-  transition:
-    box-shadow ${({ theme }) => theme.transition.duration.base}
-      ${({ theme }) => theme.transition.timing.ease},
-    transform ${({ theme }) => theme.transition.duration.base}
-      ${({ theme }) => theme.transition.timing.ease};
-
-  @media (hover: hover) {
-    &:hover {
-      transform: translateY(-2px);
-      box-shadow: ${({ theme }) => theme.effect.elevation.raised};
+    &:hover,
+    &:focus-within {
+      border-color: ${toneAccent(theme, $tone)};
     }
-  }
 
-  &:focus-visible {
-    outline: 2px solid ${({ theme }) => theme.color.intent.focusRing};
-    outline-offset: 2px;
-  }
-`;
-
-export const StyledCardHero = styled.div<{ $tone: TTone }>`
-  height: 96px;
-  position: relative;
-  display: grid;
-  place-items: center;
-  background: ${({ theme, $tone }: { theme: DefaultTheme; $tone: TTone }) => {
-    // inline import avoided — getHeroBg is imported by the component layer
-    // This styled component receives the resolved bg as a prop is not feasible
-    // without a helper. Use the same switch inline to keep styles self-contained.
-    switch ($tone) {
-      case 'bamboo':
-        return theme.color.background.neutral;
-      case 'gold':
-        return theme.color.overlay.primary;
-      case 'lotus':
-        return `color-mix(in oklch, ${theme.color.intent.tertiary} 8%, transparent)`;
-      case 'ink':
-        return theme.color.background.dark;
-      case 'clay':
-        return `color-mix(in oklch, ${theme.color.text.warning} 10%, transparent)`;
-      default:
-        return theme.color.background.card;
+    /* Raise the card whose menu is open above its neighbours. */
+    &:has([aria-expanded='true']) {
+      z-index: ${theme.zIndex.dropdown};
     }
-  }};
-`;
 
-export const StyledCardGlyph = styled.div<{ $tone: TTone }>`
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  color: ${({ theme, $tone }: { theme: DefaultTheme; $tone: TTone }) => {
-    switch ($tone) {
-      case 'bamboo':
-        return theme.color.text.tertiary;
-      case 'gold':
-        return theme.color.intent.primary;
-      case 'lotus':
-        return theme.color.intent.tertiary;
-      case 'ink':
-        return theme.color.text.inverse;
-      case 'clay':
-        return theme.color.text.warning;
-      default:
-        return theme.color.text.secondary;
+    @media (prefers-reduced-motion: reduce) {
+      transition: none;
     }
-  }};
+  `}
 `;
 
-export const StyledStatusPill = styled.div`
-  position: absolute;
-  top: 10px;
-  left: 10px;
+export const StyledCardHeader = styled.div<{ readonly $tone: TCategoriaTone }>`
+  ${({ theme, $tone }) => css`
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: start;
+    gap: ${theme.spacing.sm};
+    padding: ${theme.spacing.md};
+    border-radius: ${theme.border.radius['2xl'] ?? theme.border.radius.lg}
+      ${theme.border.radius['2xl'] ?? theme.border.radius.lg} 0 0;
+    background: ${toneTint(theme, $tone)};
+  `}
 `;
 
-export const StyledPricePill = styled.div`
-  position: absolute;
-  bottom: 10px;
-  right: 10px;
-  background: ${({ theme }) => theme.color.background.overlay};
-  color: ${({ theme }) => theme.color.text.inverse};
-  font-family: ${({ theme }) => theme.typography.font.display};
-  font-style: italic;
-  font-size: 16px;
-  border-radius: ${({ theme }) => theme.border.radius.full};
-  padding: 5px 10px;
-  line-height: 1;
+export const StyledCardGlyph = styled.span<{ readonly $tone: TCategoriaTone }>`
+  ${({ theme, $tone }) => css`
+    display: inline-grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border-radius: ${theme.border.radius.full};
+    background: ${theme.isDark ? theme.color.background.elevated : theme.color.background.card};
+    color: ${toneText(theme, $tone)};
+  `}
+`;
+
+export const StyledCardHeading = styled.div`
+  ${({ theme }) => css`
+    display: flex;
+    flex-direction: column;
+    gap: ${theme.spacing.xxs};
+    min-width: 0;
+    padding-top: ${theme.spacing.xxs};
+  `}
+`;
+
+export const StyledCardCode = styled.span<{ readonly $tone: TCategoriaTone }>`
+  ${({ theme, $tone }) => css`
+    font-family: ${theme.typography.font.body};
+    font-size: ${theme.typography.size['2xs'] ?? theme.typography.size.xs};
+    font-weight: ${theme.typography.weight.bold};
+    letter-spacing: 0.14em;
+    color: ${toneText(theme, $tone)};
+    white-space: nowrap;
+  `}
+`;
+
+export const StyledCardCategoria = styled.span<{ readonly $tone: TCategoriaTone }>`
+  ${({ theme, $tone }) => css`
+    font-family: ${theme.typography.font.body};
+    font-size: ${theme.typography.size.sm};
+    font-weight: ${theme.typography.weight.medium};
+    color: ${toneText(theme, $tone)};
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  `}
 `;
 
 export const StyledCardBody = styled.div`
-  padding: 14px 16px;
-  display: flex;
-  flex-direction: column;
-  gap: ${({ theme }) => theme.spacing.sm};
-  flex: 1;
+  ${({ theme }) => css`
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: ${theme.spacing.sm};
+    min-width: 0;
+    padding: ${theme.spacing.md};
+  `}
 `;
 
 export const StyledCardName = styled.h3`
-  font-family: ${({ theme }) => theme.typography.font.display};
-  font-size: 18px;
-  font-weight: 500;
-  color: ${({ theme }) => theme.color.text.primary};
-  margin: 0;
-  line-height: 1.2;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-`;
-
-export const StyledCardCode = styled.span`
-  font-family: ${({ theme }) => theme.typography.font.body};
-  font-size: 10px;
-  letter-spacing: 0.22em;
-  text-transform: uppercase;
-  color: ${({ theme }) => theme.color.text.secondary};
+  ${({ theme }) => css`
+    margin: 0;
+    font-family: ${theme.typography.font.display};
+    font-size: ${theme.typography.size.xl ?? theme.typography.size.lg};
+    font-weight: ${theme.typography.weight.medium};
+    line-height: 1.2;
+    color: ${theme.color.text.primary};
+    overflow-wrap: anywhere;
+  `}
 `;
 
 export const StyledCardDesc = styled.p`
-  font-family: ${({ theme }) => theme.typography.font.body};
-  font-size: 12.5px;
-  line-height: 1.55;
-  color: ${({ theme }) => theme.color.text.secondary};
-  margin: 0;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
+  ${({ theme }) => css`
+    margin: 0;
+    font-family: ${theme.typography.font.body};
+    font-size: ${theme.typography.size.sm};
+    color: ${theme.color.text.secondary};
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  `}
+`;
+
+export const StyledCardMeta = styled.div`
+  ${({ theme }) => css`
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    justify-content: flex-start;
+    gap: ${theme.spacing.sm};
+    padding-top: ${theme.spacing.xs};
+  `}
+`;
+
+export const StyledCardTags = styled.div`
+  ${({ theme }) => css`
+    display: flex;
+    flex-wrap: wrap;
+    gap: ${theme.spacing.xs};
+  `}
+`;
+
+export const StyledCardLocation = styled.p`
+  ${({ theme }) => css`
+    display: flex;
+    align-items: center;
+    gap: ${theme.spacing.xs};
+    margin: 0;
+    font-family: ${theme.typography.font.body};
+    font-size: ${theme.typography.size.xs};
+    color: ${theme.color.text.secondary};
+
+    svg {
+      width: 14px;
+      height: 14px;
+      flex-shrink: 0;
+    }
+  `}
 `;
 
 export const StyledCardFooter = styled.div`
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: ${({ theme }) => theme.spacing.xs};
-  margin-top: auto;
+  ${({ theme }) => css`
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: ${theme.spacing.sm};
+    margin-top: ${theme.spacing.xs};
+    padding-top: ${theme.spacing.sm};
+    border-top: ${theme.border.width.xs} solid ${softBorder(theme)};
+  `}
 `;
 
-export const StyledDurationPill = styled.span`
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 10px;
-  background: ${({ theme }) => theme.color.background.neutral};
-  border: ${({ theme }) => theme.border.width.xs} ${({ theme }) => theme.border.style.solid}
-    ${({ theme }) => theme.border.color.neutral.subtle};
-  border-radius: ${({ theme }) => theme.border.radius.full};
-  font-family: ${({ theme }) => theme.typography.font.display};
-  font-style: italic;
-  font-size: 13px;
-  color: ${({ theme }) => theme.color.text.secondary};
-`;
-
-// ── Add-new card ───────────────────────────────────────────────────────────────
-
-export const StyledAddCard = styled.button`
-  border-radius: ${({ theme }) => theme.border.radius.lg};
-  border: 2px dashed ${({ theme }) => theme.border.color.neutral.subtle};
-  background: transparent;
-  display: grid;
-  place-items: center;
-  min-height: 280px;
-  cursor: pointer;
-  width: 100%;
-  transition: border-color ${({ theme }) => theme.transition.duration.fast}
-    ${({ theme }) => theme.transition.timing.ease};
-  color: ${({ theme }) => theme.color.text.tertiary};
-
-  @media (hover: hover) {
-    &:hover {
-      border-color: ${({ theme }) => theme.color.intent.primary};
-      color: ${({ theme }) => theme.color.intent.primary};
-    }
-  }
-
-  &:focus-visible {
-    outline: 2px solid ${({ theme }) => theme.color.intent.focusRing};
-    outline-offset: 2px;
-  }
-`;
-
-export const StyledAddCardInner = styled.div`
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: ${({ theme }) => theme.spacing.sm};
-  padding: ${({ theme }) => theme.spacing.xl};
-  text-align: center;
-`;
-
-export const StyledAddCardIcon = styled.i`
-  font-size: 32px;
-`;
-
-// ── Grid empty states ──────────────────────────────────────────────────────────
-
-export const StyledGridEmpty = styled.div`
-  grid-column: 1 / -1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: ${({ theme }) => theme.spacing.sm};
-  padding: ${({ theme }) => theme.spacing['2xl']};
-  color: ${({ theme }) => theme.color.text.tertiary};
-  text-align: center;
-`;
-
-export const StyledGridEmptyIcon = styled.i`
-  font-size: 32px;
-  color: ${({ theme }) => theme.color.text.tertiary};
-`;
-
-export const StyledGridEmptyTitle = styled.p`
-  font-family: ${({ theme }) => theme.typography.font.body};
-  font-size: ${({ theme }) => theme.typography.size.sm};
-  font-weight: 600;
-  color: ${({ theme }) => theme.color.text.secondary};
-  margin: 0;
-`;
-
-export const StyledGridEmptyDesc = styled.p`
-  font-family: ${({ theme }) => theme.typography.font.body};
-  font-size: ${({ theme }) => theme.typography.size.xs};
-  color: ${({ theme }) => theme.color.text.tertiary};
-  margin: 0;
-`;
-
-// ── Skeleton ───────────────────────────────────────────────────────────────────
-
-export const StyledSkeletonCard = styled.div`
-  background: ${({ theme }) => theme.color.background.card};
-  border: ${({ theme }) => theme.border.width.xs} ${({ theme }) => theme.border.style.solid}
-    ${({ theme }) => theme.border.color.neutral.subtle};
-  border-radius: ${({ theme }) => theme.border.radius.lg};
-  overflow: hidden;
-`;
-
-export const StyledSkeletonHero = styled.div`
-  height: 96px;
-  background: ${({ theme }) =>
-    `linear-gradient(90deg, ${theme.color.background.neutral} 25%, ${theme.color.background.card} 50%, ${theme.color.background.neutral} 75%)`};
-  background-size: 800px 100%;
-  animation: shimmer 1.4s ease-in-out infinite;
-  border-radius: 0;
-
-  @keyframes shimmer {
-    0% {
-      background-position: -400px 0;
-    }
-    100% {
-      background-position: 400px 0;
-    }
-  }
-`;
-
-export const StyledSkeletonBody = styled.div`
-  padding: 14px 16px;
-  display: flex;
-  flex-direction: column;
-  gap: ${({ theme }) => theme.spacing.sm};
+export const StyledCardActions = styled.div`
+  ${({ theme }) => css`
+    display: flex;
+    align-items: center;
+    gap: ${theme.spacing.sm};
+    margin-left: auto;
+  `}
 `;

@@ -1,23 +1,25 @@
 /**
- * AgendaCancelDialog — cancel-with-motivo confirmation (Designer §1.7, §3.3).
+ * AgendaCancelDialog — cancel-with-motivo confirmation (redesign Fase 2,
+ * `modal-movil-dialogos.png`: "Cancelar cita" + "No se puede cancelar").
  *
- * Thin wrapper over the `Dialog` confirm primitive. Two modes:
- *  - destructive (type="warning"): message + optional motivo Textarea + a
- *    "Sí, cancelar" confirm whose colour resolves to error.
- *  - blocked-completed (type="info"): no destructive button — a single
- *    "Entendido", shown when the cita is already completada/cancelada (terminal
- *    safety net even though the detail popover hides "Cancelar" for those).
+ * Composes the shared `ActionDialog` (Modal-based: focus trap + return, named by
+ * its title). Two modes:
+ *  - destructive: message + optional motivo Textarea + "Volver" / "Sí, cancelar".
+ *  - blocked (cita already completada/cancelada): explanation + a single
+ *    "Entendido" — a terminal safety net even though the detail popover hides
+ *    "Cancelar" for those.
  *
- * Cancellation is NOT a delete, so `Dialog` (not DeleteGuardDialog) is correct.
+ * Cancellation is NOT a delete, so this is not a DeleteGuardDialog. Public API
+ * unchanged.
  */
 
 import React, { useId } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Dialog } from '@infra/components/ui/common/Dialog';
 import { Textarea } from '@infra/components/ui/common/Textarea';
+import { ActionDialog } from '@infra/components/ui/shared/ActionDialog';
 import {
-  StyledCancelBody,
-  StyledCancelMessage,
+  StyledCancelField,
+  StyledCancelLabelRow,
   StyledCancelLabel,
   StyledCancelOptional,
   StyledDialogError,
@@ -40,6 +42,21 @@ interface IAgendaCancelDialogProps {
   readonly onClose: () => void;
 }
 
+const IconAlert = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+    <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+    <line x1="12" y1="9" x2="12" y2="13" />
+    <line x1="12" y1="17" x2="12.01" y2="17" />
+  </svg>
+);
+
+const IconX = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+    <line x1="18" y1="6" x2="6" y2="18" />
+    <line x1="6" y1="6" x2="18" y2="18" />
+  </svg>
+);
+
 export const AgendaCancelDialog = ({
   open,
   clienteName,
@@ -58,62 +75,63 @@ export const AgendaCancelDialog = ({
 
   if (blockedReason !== null) {
     return (
-      <Dialog
+      <ActionDialog
         open={open}
         onClose={onClose}
-        type="info"
+        tone="neutral"
+        icon={<IconX />}
         title={t('cancel.blockedTitle')}
-        message={
-          <StyledCancelBody>
-            <StyledCancelMessage>
-              {blockedReason === 'completed'
-                ? t('cancel.blockedCompleted')
-                : t('cancel.blockedCancelled')}
-            </StyledCancelMessage>
-          </StyledCancelBody>
+        description={
+          blockedReason === 'completed'
+            ? t('cancel.blockedCompleted')
+            : t('cancel.blockedCancelled')
         }
-        showCancel={false}
-        confirmText={t('cancel.blockedAck')}
-        onConfirm={onClose}
-      />
+      >
+        <ActionDialog.Actions>
+          <ActionDialog.Button tone="primary" onClick={onClose}>
+            {t('cancel.blockedAck')}
+          </ActionDialog.Button>
+        </ActionDialog.Actions>
+      </ActionDialog>
     );
   }
 
   return (
-    <Dialog
+    <ActionDialog
       open={open}
       onClose={onClose}
-      type="warning"
+      tone="danger"
+      icon={<IconAlert />}
       title={t('cancel.title')}
-      loading={submitting}
-      confirmText={t('cancel.confirm')}
-      cancelText={t('cancel.cancel')}
-      onConfirm={onConfirm}
-      onCancel={onClose}
-      message={
-        <StyledCancelBody>
-          <StyledCancelMessage>
-            {t('cancel.message', { cliente: clienteName, fecha, hora })}
-          </StyledCancelMessage>
-          <StyledCancelLabel htmlFor={motivoId}>
-            {t('cancel.motivoLabel')}
-            <StyledCancelOptional>{t('cancel.motivoOptional')}</StyledCancelOptional>
-            <Textarea
-              id={motivoId}
-              value={motivo}
-              onChange={(e) => {
-                onMotivoChange(e.target.value);
-              }}
-              placeholder={t('cancel.motivoPlaceholder')}
-              disabled={submitting}
-              rows={3}
-            />
-          </StyledCancelLabel>
-          {errorMessage !== undefined && (
-            <StyledDialogError role="alert">{errorMessage}</StyledDialogError>
-          )}
-        </StyledCancelBody>
-      }
-    />
+      description={t('cancel.message', { cliente: clienteName, fecha, hora })}
+    >
+      <StyledCancelField>
+        <StyledCancelLabelRow>
+          <StyledCancelLabel htmlFor={motivoId}>{t('cancel.motivoLabel')}</StyledCancelLabel>
+          <StyledCancelOptional>{t('cancel.motivoOptionalShort')}</StyledCancelOptional>
+        </StyledCancelLabelRow>
+        <Textarea
+          id={motivoId}
+          value={motivo}
+          onChange={(e) => {
+            onMotivoChange(e.target.value);
+          }}
+          placeholder={t('cancel.motivoPlaceholder')}
+          disabled={submitting}
+          rows={3}
+        />
+      </StyledCancelField>
+      {errorMessage !== undefined && (
+        <StyledDialogError role="alert">{errorMessage}</StyledDialogError>
+      )}
+      <ActionDialog.Actions>
+        <ActionDialog.Button tone="secondary" onClick={onClose} disabled={submitting}>
+          {t('cancel.cancel')}
+        </ActionDialog.Button>
+        <ActionDialog.Button tone="danger" onClick={onConfirm} loading={submitting}>
+          {t('cancel.confirm')}
+        </ActionDialog.Button>
+      </ActionDialog.Actions>
+    </ActionDialog>
   );
 };

@@ -10,7 +10,9 @@
  */
 
 import { supabase } from './supabase.client';
-import type { TCentroId } from '@domain/types';
+import { fetchAllRows } from './pagination.helper';
+import type { ICentroDayCita } from '@domain/services/centroOccupancy';
+import type { TCentroId, TEstadoCita, TUserId } from '@domain/types';
 
 // ── Local join types (PostgREST embedded join result shapes) ──────────────────
 
@@ -40,11 +42,15 @@ export interface ICitaConPrecio {
   readonly servicios: { readonly precio: number | null } | null;
 }
 
-export interface INetworkCita {
+/** Raw row of `fetchNetworkTodayCitas` before it is mapped to `ICentroDayCita`. */
+interface INetworkCitaRow {
   readonly centro_id: number | null;
   readonly sala_id: number | null;
+  readonly fecha_inicio: string;
+  readonly fecha_fin: string;
   readonly estado: string | null;
-  readonly servicios: { readonly precio: number | null } | null;
+  /** `precio` is numeric(10,2) in EUROS: PostgREST may serialize it as a string. */
+  readonly servicios: { readonly precio: number | string | null } | null;
 }
 
 export interface IStaffByCentro {
@@ -52,11 +58,23 @@ export interface IStaffByCentro {
   readonly usuario_id: number;
 }
 
+interface IStaffByCentroRow extends IStaffByCentro {
+  readonly usuarios: { readonly is_active: boolean } | null;
+}
+
 export interface ISalaRaw {
   readonly id: number;
   readonly centro_id: number | null;
   readonly nombre: string;
   readonly activa: boolean;
+  /** smallint — max simultaneous clients (≥ 2 = suite de pareja). */
+  readonly capacidad: number;
+}
+
+/** Narrows a PostgREST numeric (may arrive as a string) to a finite number or null. */
+function toNumberOrNull(raw: unknown): number | null {
+  const value = typeof raw === 'string' ? Number(raw) : raw;
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
 export interface ICitaConClientePrecio {
@@ -79,9 +97,63 @@ export interface ILastAppointmentRaw {
   readonly salas: { readonly nombre: string } | null;
 }
 
+/** Cita row with every join the redesigned Dashboard renders (Fase 1). */
+export interface IDashboardCitaRow {
+  readonly id: number;
+  readonly usuario_id: number | null;
+  readonly cliente_id: number | null;
+  readonly fecha_inicio: string;
+  readonly fecha_fin: string;
+  readonly estado: string | null;
+  readonly clientes: { readonly nombre: string; readonly apellidos: string | null } | null;
+  readonly usuarios: { readonly nombre: string; readonly apellidos: string | null } | null;
+  readonly salas: { readonly nombre: string } | null;
+  /** `precio` is numeric(10,2): PostgREST may serialize it as a string. */
+  readonly servicios: { readonly nombre: string; readonly precio: number | string | null } | null;
+}
+
+/** Whose citas the Dashboard reads: a whole centre, or one therapist (masajista). */
+export type TDashboardScope =
+  | { readonly kind: 'centro'; readonly centroId: TCentroId }
+  | { readonly kind: 'terapeuta'; readonly usuarioId: TUserId };
+
 // ── Adapter class ─────────────────────────────────────────────────────────────
 
 export class SupabaseDashboardAdapter {
+  /**
+   * Every cita of a scope whose start falls in [from, to), with the joins the
+   * Dashboard needs. All estados are returned: each block applies its own rule
+   * in the domain (`dashboardMetrics`).
+   */
+  async fetchDashboardCitas(
+    scope: TDashboardScope,
+    from: Date,
+    to: Date,
+  ): Promise<IDashboardCitaRow[]> {
+    let query = supabase
+      .from('citas')
+      .select(
+        `id, usuario_id, cliente_id, fecha_inicio, fecha_fin, estado,
+         clientes(nombre, apellidos),
+         usuarios(nombre, apellidos),
+         salas(nombre),
+         servicios(nombre, precio)`,
+      )
+      .gte('fecha_inicio', from.toISOString())
+      .lt('fecha_inicio', to.toISOString())
+      .order('fecha_inicio', { ascending: true });
+
+    query =
+      scope.kind === 'centro'
+        ? query.eq('centro_id', scope.centroId)
+        : query.eq('usuario_id', scope.usuarioId);
+
+    const result = await query;
+    if (!result.success) throw new Error(result.error.message);
+    // The reassigned builder loses the select shape; the row type is declared above.
+    return result.data;
+  }
+
   /**
    * Fetch today's appointments for a centro with all joined relations.
    * Used by AppointmentPanel (non-terapeuta path).
@@ -189,36 +261,68 @@ export class SupabaseDashboardAdapter {
   }
 
   /**
-   * Fetch the next scheduled appointment for each given client.
-   * Used by useDashboardTopClientes to show upcoming appointment date.
+   * Every cita of the whole network whose start falls on the LOCAL day of
+   * `date` (all estados — the domain applies its own rules), with the times the
+   * slot occupancy needs and the service price in euros. Paged with
+   * `fetchAllRows`, so a busy day is never truncated by PostgREST `max-rows`.
+   * Used by the Centros page (network KPIs, centre cards and detail).
    */
-  async fetchNetworkTodayCitas(date: Date): Promise<INetworkCita[]> {
-    const startOfDay = new Date(date);
-    startOfDay.setHours(0, 0, 0, 0);
-    const endOfDay = new Date(date);
-    endOfDay.setHours(23, 59, 59, 999);
+  async fetchNetworkTodayCitas(date: Date): Promise<ICentroDayCita[]> {
+    // Local midnights (the ISO strings below are only the UTC wire format of
+    // those instants; the day itself comes from local date parts).
+    const startOfDay = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+    const startOfNextDay = new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1);
 
-    const result = await supabase
-      .from('citas')
-      .select('centro_id, sala_id, estado, servicios(precio)')
-      .gte('fecha_inicio', startOfDay.toISOString())
-      .lte('fecha_inicio', endOfDay.toISOString());
+    const rows = await fetchAllRows((from, to) =>
+      supabase
+        .from('citas')
+        .select('id, centro_id, sala_id, fecha_inicio, fecha_fin, estado, servicios(precio)')
+        .gte('fecha_inicio', startOfDay.toISOString())
+        .lt('fecha_inicio', startOfNextDay.toISOString())
+        .order('id', { ascending: true })
+        .range(from, to),
+    );
 
-    if (!result.success) throw new Error(result.error.message);
-    return result.data;
+    // JOIN result — Relationships: [] in IDatabase, cast required (accepted pattern)
+    return (rows as readonly INetworkCitaRow[]).map((row) => ({
+      centroId: row.centro_id,
+      salaId: row.sala_id,
+      inicio: new Date(row.fecha_inicio),
+      fin: new Date(row.fecha_fin),
+      estado: (row.estado ?? 'sin_asignar') as TEstadoCita,
+      precio: toNumberOrNull(row.servicios?.precio ?? null),
+    }));
   }
 
+  /**
+   * Staff per centre: ACTIVE `usuarios_centro` assignments (soft-delete flag
+   * `activo`) of ACTIVE users, deduplicated per (centro, usuario).
+   */
   async fetchStaffByCentros(): Promise<IStaffByCentro[]> {
-    const result = await supabase.from('usuarios_centro').select('centro_id, usuario_id');
+    const result = await supabase
+      .from('usuarios_centro')
+      .select('centro_id, usuario_id, usuarios!inner(is_active)')
+      .eq('activo', true);
 
     if (!result.success) throw new Error(result.error.message);
-    return result.data;
+
+    // JOIN result — Relationships: [] in IDatabase, cast required (accepted pattern)
+    const rows = result.data as unknown as readonly IStaffByCentroRow[];
+    const seen = new Set<string>();
+    const staff: IStaffByCentro[] = [];
+    for (const row of rows) {
+      const key = `${String(row.centro_id)}:${String(row.usuario_id)}`;
+      if (row.usuarios?.is_active !== true || seen.has(key)) continue;
+      seen.add(key);
+      staff.push({ centro_id: row.centro_id, usuario_id: row.usuario_id });
+    }
+    return staff;
   }
 
   async fetchAllSalas(): Promise<ISalaRaw[]> {
     const result = await supabase
       .from('salas')
-      .select('id, centro_id, nombre, activa')
+      .select('id, centro_id, nombre, activa, capacidad')
       .order('nombre', { ascending: true });
 
     if (!result.success) throw new Error(result.error.message);

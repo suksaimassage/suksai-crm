@@ -41,7 +41,7 @@ export const StyledLegalTocLink = styled.a`
 
   &:hover {
     color: ${({ theme }) => theme.color.text.primary};
-    background: ${({ theme }) => (theme.isDark ? 'oklch(0.23 0.04 204)' : 'oklch(0.95 0.02 67)')};
+    background: ${({ theme }) => (theme.isDark ? 'oklch(0.32 0.048 217)' : 'oklch(0.95 0.02 67)')};
   }
 
   &:focus-visible {

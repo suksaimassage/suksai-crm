@@ -27,7 +27,7 @@ const tipoRow2: ITipoServiciosRow = {
 };
 
 // ── Helpers ────────────────────────────────────────────────────────────────
-function resetMocks() {
+function resetMocks(): void {
   vi.clearAllMocks();
   const methods = [
     'select',
@@ -61,9 +61,10 @@ describe('SupabaseTipoServicioAdapter', () => {
   });
 
   // ── findAll ────────────────────────────────────────────────────────────
+  // findAll() = select(...).order('id') → `order` is the awaited terminal call.
   describe('findAll', () => {
     it('returns all tipos de servicio', async () => {
-      mockChain.select.mockResolvedValue({
+      mockChain.order.mockResolvedValue({
         success: true,
         data: [tipoRow1, tipoRow2],
         error: null,
@@ -73,12 +74,12 @@ describe('SupabaseTipoServicioAdapter', () => {
       const result = await adapter.findAll();
 
       expect(result).toHaveLength(2);
-      expect(result[0].id).toBe(1);
-      expect(result[0].nombre).toBe('Masaje Relajante');
+      expect(result[0]?.id).toBe(1);
+      expect(result[0]?.nombre).toBe('Masaje Relajante');
     });
 
-    it('maps descripcion to null (no descripcion column in DB)', async () => {
-      mockChain.select.mockResolvedValue({
+    it('maps the categoria column onto the model (no descripcion field)', async () => {
+      mockChain.order.mockResolvedValue({
         success: true,
         data: [tipoRow1],
         error: null,
@@ -86,25 +87,40 @@ describe('SupabaseTipoServicioAdapter', () => {
       });
 
       const result = await adapter.findAll();
-      expect(result[0].descripcion).toBeNull();
+      expect(result[0]).toEqual({ id: 1, nombre: 'Masaje Relajante', categoria: 'masajes' });
+    });
+
+    it('selects categoria and orders the catalogue by id', async () => {
+      mockChain.order.mockResolvedValue({ success: true, data: [], error: null, count: null });
+
+      await adapter.findAll();
+
+      expect(mockSupabase.from).toHaveBeenCalledWith('tipo_servicios');
+      expect(mockChain.select).toHaveBeenCalledWith(expect.stringContaining('categoria'));
+      expect(mockChain.order).toHaveBeenCalledWith('id');
+    });
+
+    it('falls back to an empty categoria when the payload omits it', async () => {
+      mockChain.order.mockResolvedValue({
+        success: true,
+        data: [{ ...tipoRow1, categoria: null }],
+        error: null,
+        count: null,
+      });
+
+      const result = await adapter.findAll();
+      expect(result[0]?.categoria).toBe('');
     });
 
     it('returns empty array when no tipos exist', async () => {
-      mockChain.select.mockResolvedValue({ success: true, data: [], error: null, count: null });
-
-      const result = await adapter.findAll();
-      expect(result).toHaveLength(0);
-    });
-
-    it('returns empty array when data is null', async () => {
-      mockChain.select.mockResolvedValue({ success: true, data: [], error: null, count: null });
+      mockChain.order.mockResolvedValue({ success: true, data: [], error: null, count: null });
 
       const result = await adapter.findAll();
       expect(result).toHaveLength(0);
     });
 
     it('throws Error on DB error', async () => {
-      mockChain.select.mockResolvedValue({
+      mockChain.order.mockResolvedValue({
         success: false,
         data: null,
         error: { message: 'select error' },
@@ -127,10 +143,8 @@ describe('SupabaseTipoServicioAdapter', () => {
 
       const result = await adapter.findById(1);
 
-      expect(result).not.toBeNull();
-      expect(result!.id).toBe(1);
-      expect(result!.nombre).toBe('Masaje Relajante');
-      expect(result!.descripcion).toBeNull();
+      expect(result).toEqual({ id: 1, nombre: 'Masaje Relajante', categoria: 'masajes' });
+      expect(mockChain.eq).toHaveBeenCalledWith('id', 1);
     });
 
     it('returns null when not found', async () => {

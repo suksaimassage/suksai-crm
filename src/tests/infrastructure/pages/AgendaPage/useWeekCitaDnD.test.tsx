@@ -16,11 +16,11 @@
  * dependency. `requestAnimationFrame` is stubbed to run synchronously so the
  * RAF-throttled preview is observable immediately within `act`.
  *
- * Geometry mirrors the agenda constants (slotHeight 60, dayStart 10):
+ * Geometry mirrors the agenda constants (slotHeight AGENDA_GRID_SLOT_PX=32, dayStart 10):
  *   - origin track "2026-05-18" occupies x ∈ [0,100]
  *   - other  track "2026-05-19" occupies x ∈ [100,200]
  *   - both tracks have top = 0
- *   - the block (12:00, 60 min) sits at top = timeToTopOffset('12:00',10,60) = 240
+ *   - the block (12:00, 60 min) sits at top = timeToTopOffset('12:00',10,32) = 128
  *   - the press grabs the block at its top (pointerOffsetY = 0), so during the
  *     gesture relYTop === clientY and topOffsetToTime(clientY) gives the slot.
  */
@@ -62,12 +62,12 @@ const makeAppt = (overrides: Partial<IAgendaAppointment> = {}): IAgendaAppointme
 
 /** Fixed rects per dateStr — assigned to each track node after render. */
 const TRACK_RECTS: Record<string, DOMRect> = {
-  [ORIGIN_DATE]: new DOMRect(0, 0, 100, 840),
-  [OTHER_DATE]: new DOMRect(100, 0, 100, 840),
+  [ORIGIN_DATE]: new DOMRect(0, 0, 100, 448),
+  [OTHER_DATE]: new DOMRect(100, 0, 100, 448),
 };
-// The block's own rect (read once in beginDrag for the grab offset). top 240 =
-// the 12:00 slot; height 120 = 60 min.
-const BLOCK_RECT = new DOMRect(4, 240, 92, 120);
+// The block's own rect (read once in beginDrag for the grab offset). top 128 =
+// the 12:00 slot; height 64 = 60 min.
+const BLOCK_RECT = new DOMRect(4, 128, 92, 64);
 
 interface IHarnessProps {
   readonly appts: readonly IAgendaAppointment[];
@@ -171,7 +171,7 @@ afterEach(() => {
 });
 
 /** Press the block at its top-left grab point (pointerOffsetY = 0). */
-const press = (id: number, clientX = 50, clientY = 240): void => {
+const press = (id: number, clientX = 50, clientY = 128): void => {
   act(() => {
     fireEvent.pointerDown(screen.getByTestId(`block-${id}`), { button: 0, clientX, clientY });
   });
@@ -198,22 +198,22 @@ describe('useWeekCitaDnD — activation threshold (5px)', () => {
   it('does NOT begin a drag for a sub-threshold move (treated as a click)', () => {
     const onDrop = vi.fn();
     render(<Harness appts={[makeAppt()]} onDrop={onDrop} />);
-    press(1, 50, 240);
+    press(1, 50, 128);
     // Move 3px — below the 5px threshold.
-    move(52, 242);
+    move(52, 130);
     expect(screen.getByTestId('block-1')).toHaveAttribute('data-dragging', 'false');
     // Release in a different slot would normally be a change, but since the drag
     // never armed, no reschedule is emitted (it falls through to onClick).
-    up(50, 360);
+    up(50, 192);
     expect(onDrop).not.toHaveBeenCalled();
   });
 
   it('arms the drag once movement crosses the 5px threshold', () => {
     const onDrop = vi.fn();
     render(<Harness appts={[makeAppt()]} onDrop={onDrop} />);
-    press(1, 50, 240);
+    press(1, 50, 128);
     // Move 10px → past threshold → dragging.
-    move(50, 250);
+    move(50, 138);
     expect(screen.getByTestId('block-1')).toHaveAttribute('data-dragging', 'true');
   });
 
@@ -224,11 +224,11 @@ describe('useWeekCitaDnD — activation threshold (5px)', () => {
       fireEvent.pointerDown(screen.getByTestId('block-1'), {
         button: 2,
         clientX: 50,
-        clientY: 240,
+        clientY: 128,
       });
     });
-    move(50, 360);
-    up(50, 360);
+    move(50, 192);
+    up(50, 192);
     expect(onDrop).not.toHaveBeenCalled();
     expect(screen.getByTestId('block-1')).toHaveAttribute('data-dragging', 'false');
   });
@@ -241,25 +241,25 @@ describe('useWeekCitaDnD — activation threshold (5px)', () => {
 describe('useWeekCitaDnD — preview snapping', () => {
   it('snaps the preview start to the 30-min grid', () => {
     render(<Harness appts={[makeAppt()]} onDrop={vi.fn()} />);
-    press(1, 50, 240);
-    // clientY 375 → relYTop 375 → 187.5 min → snaps to 180 min → 13:00.
-    move(50, 375);
+    press(1, 50, 128);
+    // clientY 200 → relYTop 200 → 187.5 min → snaps to 180 min → 13:00.
+    move(50, 200);
     expect(screen.getByTestId('preview-startTime')).toHaveTextContent('13:00');
   });
 
   it('reports the preview in the ORIGIN column when the pointer stays in it', () => {
     render(<Harness appts={[makeAppt()]} onDrop={vi.fn()} />);
-    press(1, 50, 240);
-    move(50, 360);
+    press(1, 50, 128);
+    move(50, 192);
     expect(screen.getByTestId('preview-dateStr')).toHaveTextContent(ORIGIN_DATE);
     expect(screen.getByTestId(`track-${ORIGIN_DATE}`)).toHaveAttribute('data-drop-target', 'true');
   });
 
   it('hit-tests the OTHER day column when the pointer moves into it', () => {
     render(<Harness appts={[makeAppt()]} onDrop={vi.fn()} />);
-    press(1, 50, 240);
+    press(1, 50, 128);
     // clientX 150 → inside the other track's [100,200] range.
-    move(150, 240);
+    move(150, 128);
     expect(screen.getByTestId('preview-dateStr')).toHaveTextContent(OTHER_DATE);
     expect(screen.getByTestId(`track-${OTHER_DATE}`)).toHaveAttribute('data-drop-target', 'true');
   });
@@ -268,24 +268,18 @@ describe('useWeekCitaDnD — preview snapping', () => {
 // ════════════════════════════════════════════════════════════════════════════
 // Drop semantics — net change fires onDrop, same slot does not
 //
-// ⚠️ BUG-01 (PRODUCTION, reported to Developer/QA): these "net change ⇒ onDrop"
-// cases currently FAIL. In useWeekCitaDnD.ts `finish()` (line ~272) sets
-// `intentRef.current = null` BEFORE calling `computePreview(ue)` (line ~275), and
-// `computePreview` early-returns null when `intentRef.current === null`. So the
-// drop path never computes a destination → `onDrop` is never invoked → the
-// confirmation Dialog never opens and a cita can never be rescheduled by drag.
-// These assertions encode the CORRECT contract and will pass once the Developer
-// fixes the ordering (compute the result BEFORE nulling the ref). The
-// preview-during-drag and same-slot/no-op cases are unaffected and pass today.
+// Regression guard for the former BUG-01: `finish()` used to null the intent
+// ref BEFORE computing the drop destination, so `onDrop` never fired. These
+// "net change ⇒ onDrop" cases encode the correct contract (they pass today).
 // ════════════════════════════════════════════════════════════════════════════
 
 describe('useWeekCitaDnD — drop fires onDrop only on a net change', () => {
   it('a time change in the same column emits the snapped destination', () => {
     const onDrop = vi.fn();
     render(<Harness appts={[makeAppt()]} onDrop={onDrop} />);
-    press(1, 50, 240);
-    move(50, 360); // arm + preview
-    up(50, 360); // drop at 13:00 in the origin column
+    press(1, 50, 128);
+    move(50, 192); // arm + preview
+    up(50, 192); // drop at 13:00 in the origin column
     expect(onDrop).toHaveBeenCalledTimes(1);
     const drop = onDrop.mock.calls[0][0] as IWeekRescheduleDrop;
     expect(drop.citaId).toBe(1);
@@ -302,10 +296,10 @@ describe('useWeekCitaDnD — drop fires onDrop only on a net change', () => {
         onDrop={onDrop}
       />,
     );
-    press(1, 50, 240);
-    // clientY 480 → relYTop 480 → 240 min → 14:00.
-    move(50, 480);
-    up(50, 480);
+    press(1, 50, 128);
+    // clientY 256 → relYTop 256 → 240 min → 14:00.
+    move(50, 256);
+    up(50, 256);
     const drop = onDrop.mock.calls[0][0] as IWeekRescheduleDrop;
     expect(drop.proposed.startTime).toBe('14:00');
     expect(drop.proposed.endTime).toBe('15:30');
@@ -315,9 +309,9 @@ describe('useWeekCitaDnD — drop fires onDrop only on a net change', () => {
   it('a day change (same time) emits the new dateStr', () => {
     const onDrop = vi.fn();
     render(<Harness appts={[makeAppt()]} onDrop={onDrop} />);
-    press(1, 50, 240);
-    move(150, 240); // into the other column, same vertical slot
-    up(150, 240);
+    press(1, 50, 128);
+    move(150, 128); // into the other column, same vertical slot
+    up(150, 128);
     expect(onDrop).toHaveBeenCalledTimes(1);
     const drop = onDrop.mock.calls[0][0] as IWeekRescheduleDrop;
     expect(drop.proposed.dateStr).toBe(OTHER_DATE);
@@ -327,10 +321,10 @@ describe('useWeekCitaDnD — drop fires onDrop only on a net change', () => {
   it('a drop in the SAME slot (no net change) does NOT fire onDrop', () => {
     const onDrop = vi.fn();
     render(<Harness appts={[makeAppt()]} onDrop={onDrop} />);
-    press(1, 50, 240);
+    press(1, 50, 128);
     // Move enough to arm the drag, then return to the original slot before release.
-    move(50, 360);
-    up(50, 240); // back at 12:00 in the origin column → proposed === origin
+    move(50, 192);
+    up(50, 128); // back at 12:00 in the origin column → proposed === origin
     expect(onDrop).not.toHaveBeenCalled();
   });
 
@@ -342,9 +336,9 @@ describe('useWeekCitaDnD — drop fires onDrop only on a net change', () => {
         onDrop={onDrop}
       />,
     );
-    press(1, 50, 240);
-    move(50, 360);
-    up(50, 360);
+    press(1, 50, 128);
+    move(50, 192);
+    up(50, 192);
     const drop = onDrop.mock.calls[0][0] as IWeekRescheduleDrop;
     expect(drop.clientName).toBe('Lucía');
     expect(drop.serviceName).toBe('Aromaterapia');
@@ -359,8 +353,8 @@ describe('useWeekCitaDnD — Escape cancels', () => {
   it('Escape during a drag cancels it with no onDrop, and the later pointerup is inert', () => {
     const onDrop = vi.fn();
     render(<Harness appts={[makeAppt()]} onDrop={onDrop} />);
-    press(1, 50, 240);
-    move(50, 360); // armed + would be a change
+    press(1, 50, 128);
+    move(50, 192); // armed + would be a change
     act(() => {
       fireEvent.keyDown(document, { key: 'Escape' });
     });
@@ -368,15 +362,15 @@ describe('useWeekCitaDnD — Escape cancels', () => {
     // Dragging state cleared.
     expect(screen.getByTestId('block-1')).toHaveAttribute('data-dragging', 'false');
     // A pointerup after cancel must do nothing (the intent was torn down).
-    up(50, 360);
+    up(50, 192);
     expect(onDrop).not.toHaveBeenCalled();
   });
 
   it('a non-Escape key does NOT cancel the gesture', () => {
     const onDrop = vi.fn();
     render(<Harness appts={[makeAppt()]} onDrop={onDrop} />);
-    press(1, 50, 240);
-    move(50, 360);
+    press(1, 50, 128);
+    move(50, 192);
     act(() => {
       fireEvent.keyDown(document, { key: 'a' });
     });
@@ -397,20 +391,20 @@ describe('useWeekCitaDnD — advisory overlap detection', () => {
     // A second block occupies 13:00–14:00 in the SAME column.
     const other = makeAppt({ id: 2, startTime: '13:00', endTime: '14:00', durationMin: 60 });
     render(<Harness appts={[dragged, other]} onDrop={vi.fn()} />);
-    press(1, 50, 240);
-    // Move the dragged block onto 13:00 (clientY 360) → overlaps block #2.
-    move(50, 360);
+    press(1, 50, 128);
+    // Move the dragged block onto 13:00 (clientY 192) → overlaps block #2.
+    move(50, 192);
     expect(screen.getByTestId('preview-overlap')).toHaveTextContent('true');
   });
 
   it('excludes the dragged cita itself from the overlap test (no self-overlap)', () => {
     const dragged = makeAppt({ id: 1, startTime: '12:00', endTime: '13:00', durationMin: 60 });
     render(<Harness appts={[dragged]} onDrop={vi.fn()} />);
-    press(1, 50, 240);
+    press(1, 50, 128);
     // Arm the drag (past 5px), then settle back onto the block's own 12:00 slot.
     // The only block in-column is the dragged cita itself → overlap must be false.
-    move(50, 360);
-    move(50, 240);
+    move(50, 192);
+    move(50, 128);
     expect(screen.getByTestId('preview-startTime')).toHaveTextContent('12:00');
     expect(screen.getByTestId('preview-overlap')).toHaveTextContent('false');
   });
@@ -430,11 +424,11 @@ describe('useWeekCitaDnD — registerTrack / column fallback', () => {
     // path in resolveTargetColumn is also exercised when no column matches X).
     const onDrop = vi.fn();
     render(<Harness appts={[makeAppt()]} onDrop={onDrop} />);
-    press(1, 50, 240);
-    move(50, 360);
+    press(1, 50, 128);
+    move(50, 192);
     // Drop far to the LEFT of every column (clientX -50): no column contains it,
     // so resolveTargetColumn falls back to the origin column.
-    up(-50, 360);
+    up(-50, 192);
     expect(onDrop).toHaveBeenCalledTimes(1);
     const drop = onDrop.mock.calls[0][0] as IWeekRescheduleDrop;
     expect(drop.proposed.dateStr).toBe(ORIGIN_DATE);

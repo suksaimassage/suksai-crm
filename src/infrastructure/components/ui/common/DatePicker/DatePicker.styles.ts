@@ -72,7 +72,8 @@ const dpVars = css`
   --dp-bg-default: ${({ theme }) => theme.color.background.light};
   --dp-bg-popup: ${({ theme }) => theme.color.background.light};
   --dp-text: ${({ theme }) => theme.color.neutral[900]};
-  --dp-text-muted: ${({ theme }) => theme.color.neutral[400]};
+  /* text.placeholder: ≥3:1 for the icons, ≥4.5:1 for placeholder text (neutral[400] was 2.35:1). */
+  --dp-text-muted: ${({ theme }) => theme.color.text.placeholder};
   --dp-text-label: ${({ theme }) => theme.color.neutral[700]};
   --dp-day-hover: ${({ theme }) => theme.color.neutral[100]};
   --dp-day-inrange: ${({ theme }) => theme.color.primary[50]};
@@ -98,7 +99,7 @@ const dpVars = css`
       --dp-text-label: ${theme.color.text.secondary};
       --dp-day-hover: ${theme.color.background.neutral};
       --dp-day-inrange: ${theme.color.brand.gold.bg};
-      --dp-shadow: 0 8px 32px oklch(0.08 0.02 204 / 0.4), 0 2px 8px oklch(0.08 0.02 204 / 0.24);
+      --dp-shadow: 0 8px 32px oklch(0.1 0.03 217 / 0.4), 0 2px 8px oklch(0.1 0.03 217 / 0.24);
       --dp-disabled-bg: ${theme.color.background.light};
       --dp-disabled-fg: ${theme.color.text.muted};
     `}

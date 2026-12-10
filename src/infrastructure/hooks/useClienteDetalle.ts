@@ -20,6 +20,9 @@ import type { TClienteId } from '@domain/types';
 const clienteAdapter = new SupabaseClienteAdapter();
 const citaAdapter = new SupabaseCitaAdapter();
 
+/** Past citas shown in the panel's «Historial» tab (the «Resumen» shows the first 2). */
+const HISTORIAL_LIMIT = 30;
+
 // ── Hook result ───────────────────────────────────────────────────────────────
 
 export interface IUseClienteDetalleResult {
@@ -44,11 +47,13 @@ export function useClienteDetalle(clienteId: TClienteId | null): IUseClienteDeta
       const now = new Date();
       const startOfYear = new Date(now.getFullYear(), 0, 1).toISOString();
 
-      // Fetch all data in parallel — gastoAnio from citas service prices (no pagos table yet)
+      // Fetch all data in parallel — gastoAnio from citas service prices (no pagos
+      // table yet), in EUROS. visitCount/gastoAnio use the single visit criterion
+      // shared with the client list: completed past citas since 1 January.
       const [cliente, proximaCitaArr, citasRecientes, visitCount, gastoAnio] = await Promise.all([
         clienteAdapter.findById(clienteId),
         citaAdapter.findEnrichedByCliente(clienteId, { limit: 1, onlyFuture: true }),
-        citaAdapter.findEnrichedByCliente(clienteId, { limit: 5, onlyPast: true }),
+        citaAdapter.findEnrichedByCliente(clienteId, { limit: HISTORIAL_LIMIT, onlyPast: true }),
         citaAdapter.countYTDByCliente(clienteId, startOfYear),
         citaAdapter.sumYTDGastoByCliente(clienteId, startOfYear),
       ]);

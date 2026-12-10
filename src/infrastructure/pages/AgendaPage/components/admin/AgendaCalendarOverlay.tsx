@@ -1,10 +1,20 @@
 /**
- * AgendaCalendarOverlay — the Calendar overlay for creating / editing a cita.
+ * AgendaCalendarOverlay — the Calendar overlay for creating / editing a cita
+ * (redesign Fase 2, `overlay-nueva-cita-1440.png` + `modal-movil-dialogos.png`).
  *
  * A dedicated modal surface (scrim + card, own a11y contract: role="dialog",
- * aria-modal, aria-labelledby, focus-trap, focus return, close via ✕ / Escape /
- * backdrop) hosting a 2×2 grid: the week strip spans the full top row, the day
- * kanban sits bottom-left and the embedded inline `CitaModal` bottom-right.
+ * aria-modal, aria-labelledby, focus-trap, focus return). Layout (Penpot
+ * "Overlay Nueva/Editar cita" · Escritorio / Tablet / Móvil): header (eyebrow
+ * centro · semana, title, week nav, ✕), the week band, then the body — month
+ * calendar | day kanban | embedded inline `CitaModal` — and a footer that hosts
+ * the form's own actions (portalled in through `actionsTarget`) next to the
+ * "* Campos obligatorios" note. Below xl (tablet) the week band goes away and the
+ * body is ONE scroll: calendar + kanban on top, the form full width below.
+ * Below md it is a bottom sheet: calendar, stacked kanban, single-column form,
+ * no week nav, footer actions pinned and full width.
+ *
+ * Repo convention for CRUD modals: Escape and backdrop clicks do NOT close it —
+ * only ✕ or the form's "Cancelar", both behind the unsaved-changes guard.
  *
  * The active date is decoupled (`overlayDate` local state) — switching days never
  * mutates the background agenda's `filters.activeDate`; on close it is simply
@@ -18,27 +28,25 @@
  * strip + kanban, and the day fusion is `useMemo`d.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
 
 import { CitaModal } from '@infra/components/ui/domain/modals';
 import type { ICitaModalPrefill } from '@infra/components/ui/domain/modals';
-import { Dialog } from '@infra/components/ui/common/Dialog';
+import { ActionDialog } from '@infra/components/ui/shared/ActionDialog';
 import { useAdminAgendaData } from '@infra/hooks/useAdminAgendaData';
 import { useAdminWeekData } from '@infra/hooks/useAdminWeekData';
 import { useCitaById } from '@infra/hooks/useCitaById';
-import {
-  useEscapeKey,
-  useFocusTrap,
-  useLockScroll,
-} from '@infra/components/ui/common/Modal/Modal.hooks';
+import { useFocusTrap, useLockScroll } from '@infra/components/ui/common/Modal/Modal.hooks';
 import { getTodayKey, getWeekStart, stepPeriod, toLocalDateKey } from '@infra/utils/agenda.utils';
 import type { TCentroId, TCitaId } from '@domain/types';
 
 import { CalendarWeekStrip } from './CalendarWeekStrip';
 import { CalendarDayKanban } from './CalendarDayKanban';
+import { AgendaMiniCalendar } from './AgendaMiniCalendar';
+import { useAgendaIsMobile } from './useAgendaIsMobile';
 import { mergeDayCitas } from './calendarOverlay.utils';
 import * as S from './AgendaCalendarOverlay.styles';
 
@@ -112,6 +120,11 @@ const IconChevronRight = () => (
     <polyline points="9 18 15 12 9 6" />
   </svg>
 );
+const IconPencil = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+    <path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
+  </svg>
+);
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
@@ -131,12 +144,19 @@ export const AgendaCalendarOverlay = ({
   const { t, i18n } = useTranslation('agenda');
   const queryClient = useQueryClient();
   const cardRef = useRef<HTMLDivElement>(null);
+  // Phones swap the week band for the month calendar. JS-gated (not CSS) so
+  // desktop never fetches the month or duplicates day buttons in the a11y tree.
+  const isMobile = useAgendaIsMobile();
+  const calendarTitleId = useId();
 
   const [overlayDate, setOverlayDate] = useState(initialDate);
   const [activeForm, setActiveForm] = useState<IActiveForm>(() =>
     mode === 'edit' ? { mode: 'edit', citaId } : { mode: 'create' },
   );
   const [liveMessage, setLiveMessage] = useState('');
+  // Footer slot the inline CitaModal portals its actions into (callback ref →
+  // state so the form re-renders once the node exists).
+  const [footerActionsEl, setFooterActionsEl] = useState<HTMLDivElement | null>(null);
 
   // ── Unsaved-input guard ──────────────────────────────────────────────────────
   // The embedded CitaModal is keyed by activeForm (line ~310) — picking a
@@ -157,9 +177,9 @@ export const AgendaCalendarOverlay = ({
     formDirtyRef.current = true;
   }, []);
 
-  // Any close attempt (✕ / Escape / backdrop / the form's own Cancel button —
-  // all wired to this) is deferred behind a confirmation when the form is
-  // dirty, instead of silently discarding it.
+  // Any close attempt (✕ / the form's own Cancel button — both wired to this)
+  // is deferred behind a confirmation when the form is dirty, instead of
+  // silently discarding it.
   const guardedClose = useCallback(() => {
     if (formDirtyRef.current) {
       setPendingExit({ kind: 'close' });
@@ -169,10 +189,8 @@ export const AgendaCalendarOverlay = ({
   }, [onClose]);
 
   // ── Modal a11y (reuse the Modal hooks) ──────────────────────────────────────
+  // No Escape / backdrop close: CRUD-modal convention (close via ✕ / Cancelar).
   useLockScroll(open);
-  // Disabled while the discard-confirmation Dialog is up — that Dialog owns
-  // Escape itself (bound to onCancelDiscard) so the two don't double-handle it.
-  useEscapeKey(open && pendingExit === null, guardedClose, true);
   useFocusTrap(open, cardRef);
 
   // ── Data ─────────────────────────────────────────────────────────────────────
@@ -271,13 +289,6 @@ export const AgendaCalendarOverlay = ({
     void queryClient.invalidateQueries({ queryKey: ['agenda'] });
   }, [queryClient]);
 
-  const onScrimClick = useCallback(
-    (event: React.MouseEvent) => {
-      if (event.target === event.currentTarget) guardedClose();
-    },
-    [guardedClose],
-  );
-
   // Create-mode prefill for the embedded CitaModal. Memoised by [prefill,
   // overlayDate] so its identity only changes when the selected day or the
   // incoming prefill actually change — never on an unrelated overlay re-render
@@ -306,66 +317,87 @@ export const AgendaCalendarOverlay = ({
   const dateLabel = formatLongDate(overlayDate, i18n.language);
 
   return createPortal(
-    <S.StyledOverlayScrim onClick={onScrimClick} role="presentation">
+    <S.StyledOverlayScrim role="presentation">
       <S.StyledOverlayCard
         ref={mergeRefs(cardRef, ref)}
         role="dialog"
         aria-modal="true"
         aria-labelledby={OVERLAY_TITLE_ID}
       >
-        <S.StyledOverlayClose
-          type="button"
-          onClick={guardedClose}
-          aria-label={t('calendarOverlay.close')}
-        >
-          <IconClose />
-        </S.StyledOverlayClose>
+        <S.StyledOverlayGrabber aria-hidden="true" />
 
         <S.StyledOverlayHeader>
           <S.StyledOverlayHeaderMain>
+            <S.StyledOverlayEyebrow>{subtitle}</S.StyledOverlayEyebrow>
             <S.StyledOverlayTitle id={OVERLAY_TITLE_ID}>{title}</S.StyledOverlayTitle>
-            <S.StyledOverlaySubtitle>{subtitle}</S.StyledOverlaySubtitle>
           </S.StyledOverlayHeaderMain>
 
-          <S.StyledOverlayNav>
-            <S.StyledOverlayNavButton
+          <S.StyledOverlayHeaderActions>
+            <S.StyledOverlayRoundButton
               type="button"
-              onClick={onPrevWeek}
-              aria-label={t('calendarOverlay.weekNav.prev')}
+              onClick={guardedClose}
+              aria-label={t('calendarOverlay.close')}
             >
-              <IconChevronLeft />
-            </S.StyledOverlayNavButton>
-            <S.StyledOverlayTodayChip type="button" onClick={onToday}>
-              {t('calendarOverlay.weekNav.today')}
-            </S.StyledOverlayTodayChip>
-            <S.StyledOverlayNavButton
-              type="button"
-              onClick={onNextWeek}
-              aria-label={t('calendarOverlay.weekNav.next')}
-            >
-              <IconChevronRight />
-            </S.StyledOverlayNavButton>
-          </S.StyledOverlayNav>
+              <IconClose />
+            </S.StyledOverlayRoundButton>
+          </S.StyledOverlayHeaderActions>
         </S.StyledOverlayHeader>
 
-        <S.StyledOverlayGrid>
+        <S.StyledWeekBand>
           <CalendarWeekStrip
             weekDays={weekData.weekDays}
             selectedDate={overlayDate}
             onSelectDay={onSelectDay}
-          />
-
-          <CalendarDayKanban
-            dayCitas={dayCitas}
-            therapists={dayData.therapists}
             colorMap={weekData.colorMap}
-            centroName={centroName}
-            dateLabel={dateLabel}
-            isLoading={dayData.isLoading}
-            isError={dayData.isError}
-            onRetry={onRetry}
-            onCardEdit={onCardEdit}
           />
+        </S.StyledWeekBand>
+
+        <S.StyledOverlayBody>
+          <S.StyledCalendarColumn>
+            <S.StyledOverlayNav>
+              <S.StyledOverlayRoundButton
+                type="button"
+                onClick={onPrevWeek}
+                aria-label={t('calendarOverlay.weekNav.prev')}
+              >
+                <IconChevronLeft />
+              </S.StyledOverlayRoundButton>
+              <S.StyledOverlayTodayChip type="button" onClick={onToday}>
+                {t('calendarOverlay.weekNav.today')}
+              </S.StyledOverlayTodayChip>
+              <S.StyledOverlayRoundButton
+                type="button"
+                onClick={onNextWeek}
+                aria-label={t('calendarOverlay.weekNav.next')}
+              >
+                <IconChevronRight />
+              </S.StyledOverlayRoundButton>
+            </S.StyledOverlayNav>
+            <S.StyledCalendarArea aria-labelledby={calendarTitleId}>
+              <AgendaMiniCalendar
+                centroId={centroId}
+                activeDate={overlayDate}
+                dateMode="day"
+                titleId={calendarTitleId}
+                onDayNavigate={onSelectDay}
+              />
+            </S.StyledCalendarArea>
+          </S.StyledCalendarColumn>
+
+          <S.StyledKanbanArea>
+            <CalendarDayKanban
+              dayCitas={dayCitas}
+              therapists={dayData.therapists}
+              colorMap={weekData.colorMap}
+              centroName={centroName}
+              dateLabel={dateLabel}
+              isLoading={dayData.isLoading}
+              isError={dayData.isError}
+              onRetry={onRetry}
+              onCardEdit={onCardEdit}
+              activeCitaId={editCitaId}
+            />
+          </S.StyledKanbanArea>
 
           <S.StyledFormArea aria-label={t('calendarOverlay.formSectionLabel')}>
             <CitaModal
@@ -379,9 +411,21 @@ export const AgendaCalendarOverlay = ({
               onClose={guardedClose}
               onSuccess={handleFormSuccess}
               onDirty={onFormDirty}
+              actionsTarget={footerActionsEl}
             />
           </S.StyledFormArea>
-        </S.StyledOverlayGrid>
+
+          {isMobile && (
+            <S.StyledMobileRequiredNote>
+              {t('calendarOverlay.requiredNote')}
+            </S.StyledMobileRequiredNote>
+          )}
+        </S.StyledOverlayBody>
+
+        <S.StyledOverlayFooter>
+          <S.StyledRequiredNote>{t('calendarOverlay.requiredNote')}</S.StyledRequiredNote>
+          <S.StyledFooterActions ref={setFooterActionsEl} />
+        </S.StyledOverlayFooter>
 
         <S.StyledLiveRegion role="status" aria-live="polite">
           {liveMessage}
@@ -389,21 +433,27 @@ export const AgendaCalendarOverlay = ({
       </S.StyledOverlayCard>
 
       {pendingExit !== null && (
-        <Dialog
+        <ActionDialog
           open
-          type="warning"
-          title={t('calendarOverlay.discardDialog.title')}
-          message={
-            pendingExit.kind === 'close'
-              ? t('calendarOverlay.discardDialog.messageClose')
-              : t('calendarOverlay.discardDialog.messageSwitch')
-          }
-          confirmText={t('calendarOverlay.discardDialog.confirm')}
-          cancelText={t('calendarOverlay.discardDialog.cancel')}
-          onConfirm={onConfirmDiscard}
-          onCancel={onCancelDiscard}
           onClose={onCancelDiscard}
-        />
+          tone="edit"
+          icon={<IconPencil />}
+          title={t('calendarOverlay.discardDialog.title')}
+          description={
+            pendingExit.kind === 'switch'
+              ? t('calendarOverlay.discardDialog.messageSwitch')
+              : t('calendarOverlay.discardDialog.messageClose')
+          }
+        >
+          <ActionDialog.Actions>
+            <ActionDialog.Button tone="secondary" onClick={onCancelDiscard}>
+              {t('calendarOverlay.discardDialog.cancel')}
+            </ActionDialog.Button>
+            <ActionDialog.Button tone="danger" onClick={onConfirmDiscard}>
+              {t('calendarOverlay.discardDialog.confirm')}
+            </ActionDialog.Button>
+          </ActionDialog.Actions>
+        </ActionDialog>
       )}
     </S.StyledOverlayScrim>,
     document.body,

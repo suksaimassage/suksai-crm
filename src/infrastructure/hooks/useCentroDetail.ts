@@ -1,19 +1,40 @@
+/**
+ * useCentroDetail — salas of one centre and today's slot occupancy / totals.
+ *
+ * Citas come from the network day query shared with `useCentrosPage` (same
+ * key, one fetch) and are filtered by centre here, so there is no `.limit()`
+ * truncation. Rules (see `centroOccupancy`):
+ *   - Sesiones hoy = citas of today that are neither `cancelada` nor
+ *     `no_presentado` (the Dashboard's billable rule).
+ *   - Ingreso hoy = euros of today's `completada` citas (`servicios.precio` is
+ *     stored in euros — no /100).
+ */
+
 import { useQuery } from '@tanstack/react-query';
 import { SupabaseSalaAdapter } from '@infra/adapters/SupabaseSalaAdapter';
 import { SupabaseDashboardAdapter } from '@infra/adapters/SupabaseDashboardAdapter';
 import type { ISala } from '@domain/models';
 import type { TCentroId, TSalaId } from '@domain/types';
+import { localDayKey } from '@domain/services/dashboardMetrics';
+import {
+  buildSalaDaySlots,
+  countSesiones,
+  sumIngresoCompletadas,
+  summarizeOccupancy,
+} from '@domain/services/centroOccupancy';
+import type { IOccupancySummary, ISalaDaySlots } from '@domain/services/centroOccupancy';
+import {
+  CENTROS_CATALOG_STALE_MS,
+  CENTROS_CITAS_STALE_MS,
+  CENTROS_QUERY_KEYS,
+} from './centros.queryKeys';
 
 const salaAdapter = new SupabaseSalaAdapter();
 const dashboardAdapter = new SupabaseDashboardAdapter();
 
-interface ISalaOccupancy {
-  readonly slotsUsed: number;
-  readonly hasActiveCita: boolean;
-}
-
-interface IDetailKPIs {
+export interface IDetailKPIs {
   readonly salaCount: number;
+  readonly ocupacion: IOccupancySummary;
   readonly ocupacionPct: number;
   readonly sesionesHoy: number;
   readonly ingresoHoyEuros: number;
@@ -21,72 +42,61 @@ interface IDetailKPIs {
 
 export interface IUseCentroDetailResult {
   readonly salas: readonly ISala[];
-  readonly salaOccupancy: ReadonlyMap<TSalaId, ISalaOccupancy>;
+  readonly salaSlots: ReadonlyMap<TSalaId, ISalaDaySlots>;
   readonly detailKPIs: IDetailKPIs;
   readonly isLoading: boolean;
   readonly isError: boolean;
 }
 
-const QUERY_KEYS = {
-  salas: (centroId: TCentroId) => ['centro-detail', centroId, 'salas'] as const,
-  citas: (centroId: TCentroId, dateStr: string) =>
-    ['centro-detail', centroId, 'citas', dateStr] as const,
-};
+export interface IUseCentroDetailOptions {
+  /** Inactive centre → every slot is blocked. Defaults to true. */
+  readonly centroActivo?: boolean;
+  readonly now?: Date;
+}
 
-const TOTAL_SLOTS = 10;
-
-export function useCentroDetail(centroId: TCentroId | null): IUseCentroDetailResult {
-  const today = new Date();
-  const todayStr = today.toDateString();
+export function useCentroDetail(
+  centroId: TCentroId | null,
+  { centroActivo = true, now = new Date() }: IUseCentroDetailOptions = {},
+): IUseCentroDetailResult {
+  const dayKey = localDayKey(now);
 
   const salasQuery = useQuery({
-    queryKey: QUERY_KEYS.salas(centroId ?? 0),
+    queryKey: CENTROS_QUERY_KEYS.centroSalas(centroId ?? 0),
+    // `enabled` guarantees centroId is non-null when the queryFn runs.
     queryFn: () => salaAdapter.findByCentro(centroId!), // eslint-disable-line @typescript-eslint/no-non-null-assertion
     enabled: centroId !== null,
-    staleTime: 1000 * 60 * 5,
+    staleTime: CENTROS_CATALOG_STALE_MS,
   });
 
   const citasQuery = useQuery({
-    queryKey: QUERY_KEYS.citas(centroId ?? 0, todayStr),
-    queryFn: () => dashboardAdapter.fetchTodayAppointments(centroId!, today), // eslint-disable-line @typescript-eslint/no-non-null-assertion
+    queryKey: CENTROS_QUERY_KEYS.networkCitas(dayKey),
+    queryFn: () => dashboardAdapter.fetchNetworkTodayCitas(now),
     enabled: centroId !== null,
-    staleTime: 1000 * 60 * 2,
+    staleTime: CENTROS_CITAS_STALE_MS,
   });
 
   const isLoading = salasQuery.isLoading || citasQuery.isLoading;
   const isError = salasQuery.isError || citasQuery.isError;
 
   const salas = salasQuery.data ?? [];
-  const citas = citasQuery.data ?? [];
+  const citas = (citasQuery.data ?? []).filter((c) => c.centroId === centroId);
 
-  const occupancyMap = new Map<TSalaId, ISalaOccupancy>();
+  const salaSlots = new Map<TSalaId, ISalaDaySlots>();
   for (const sala of salas) {
-    const activeCitas = citas.filter((c) => c.sala_id === sala.id && c.estado === 'en_curso');
-    occupancyMap.set(sala.id, {
-      slotsUsed: Math.min(activeCitas.length, TOTAL_SLOTS),
-      hasActiveCita: activeCitas.length > 0,
-    });
+    salaSlots.set(sala.id, buildSalaDaySlots(sala, citas, { day: now, now, centroActivo }));
   }
-
-  const salaCount = salas.length;
-  const sesionesHoy = citas.filter(
-    (c) => c.estado === 'en_curso' || c.estado === 'completada',
-  ).length;
-  const activeCitaCount = citas.filter((c) => c.estado === 'en_curso').length;
-  const ocupacionPct = salaCount > 0 ? Math.round((activeCitaCount / salaCount) * 100) : 0;
-  const ingresoHoyEuros =
-    citas
-      .filter((c) => c.estado === 'completada')
-      .reduce((sum, c) => {
-        const precio =
-          (c as unknown as { servicios: { precio: number | null } | null }).servicios?.precio ?? 0;
-        return sum + precio;
-      }, 0) / 100;
+  const ocupacion = summarizeOccupancy([...salaSlots.values()]);
 
   return {
     salas,
-    salaOccupancy: occupancyMap,
-    detailKPIs: { salaCount, ocupacionPct, sesionesHoy, ingresoHoyEuros },
+    salaSlots,
+    detailKPIs: {
+      salaCount: salas.length,
+      ocupacion,
+      ocupacionPct: ocupacion.pct,
+      sesionesHoy: countSesiones(citas),
+      ingresoHoyEuros: sumIngresoCompletadas(citas),
+    },
     isLoading,
     isError,
   };

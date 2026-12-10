@@ -1,4 +1,4 @@
-import { vi, describe, it, expect, beforeEach } from 'vitest';
+import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { buildSupabaseMock } from './supabase.mock';
 import type { ICitasRow } from '@infra/adapters/database.types';
 
@@ -432,6 +432,98 @@ describe('SupabaseCitaAdapter', () => {
       });
 
       await expect(adapter.cancel(1)).rejects.toThrow('cancel error');
+    });
+  });
+
+  // ── Year-to-date client stats (useClienteDetalle) ──────────────────────
+  // ── countReservasMes (Masajes KPI «Reservas / mes») ────────────────────
+  describe('countReservasMes', () => {
+    it('filters by centro when a centroId is given', async () => {
+      mockChain.setResolution({ success: true, data: null, error: null, count: 12 });
+
+      await expect(adapter.countReservasMes(10, 2026, 3)).resolves.toBe(12);
+      expect(mockChain.eq).toHaveBeenCalledWith('centro_id', 10);
+      expect(mockChain.not).toHaveBeenCalledWith('estado', 'in', '("cancelada","no_presentado")');
+    });
+
+    it('null centro → counts across every centro (no centro_id filter)', async () => {
+      mockChain.setResolution({ success: true, data: null, error: null, count: 30 });
+
+      await expect(adapter.countReservasMes(null, 2026, 3)).resolves.toBe(30);
+      expect(mockChain.eq).not.toHaveBeenCalledWith('centro_id', expect.anything());
+    });
+
+    it('bounds the query to the local calendar month', async () => {
+      mockChain.setResolution({ success: true, data: null, error: null, count: 0 });
+
+      await adapter.countReservasMes(null, 2026, 2);
+
+      expect(mockChain.gte).toHaveBeenCalledWith(
+        'fecha_inicio',
+        new Date(2026, 1, 1, 0, 0, 0, 0).toISOString(),
+      );
+      expect(mockChain.lte).toHaveBeenCalledWith(
+        'fecha_inicio',
+        new Date(2026, 1, 28, 23, 59, 59, 999).toISOString(),
+      );
+    });
+
+    it('null count → 0', async () => {
+      mockChain.setResolution({ success: true, data: null, error: null, count: null });
+
+      await expect(adapter.countReservasMes(null, 2026, 3)).resolves.toBe(0);
+    });
+
+    it('throws on DB error', async () => {
+      mockChain.setResolution({ success: false, data: null, error: { message: 'count error' } });
+
+      await expect(adapter.countReservasMes(null, 2026, 3)).rejects.toThrow('count error');
+    });
+  });
+
+  describe('countYTDByCliente / sumYTDGastoByCliente', () => {
+    const NOW = new Date('2026-06-15T10:00:00.000Z');
+    const START = '2026-01-01T00:00:00.000Z';
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(NOW);
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('countYTDByCliente bounds completed citas to [startOfYear, now]', async () => {
+      mockChain.setResolution({ success: true, data: null, error: null, count: 4 });
+
+      await expect(adapter.countYTDByCliente(7, START)).resolves.toBe(4);
+      expect(mockChain.eq).toHaveBeenCalledWith('estado', 'completada');
+      expect(mockChain.gte).toHaveBeenCalledWith('fecha_inicio', START);
+      expect(mockChain.lte).toHaveBeenCalledWith('fecha_inicio', NOW.toISOString());
+    });
+
+    it('sumYTDGastoByCliente sums EUROS (numeric strings parsed), rounded to 2 decimals', async () => {
+      mockChain.setResolution({
+        success: true,
+        data: [
+          { servicios: { precio: '45.10' } },
+          { servicios: { precio: 60.2 } },
+          { servicios: null },
+          { servicios: { precio: null } },
+          { servicios: { precio: 'n/a' } },
+        ],
+        error: null,
+      });
+
+      await expect(adapter.sumYTDGastoByCliente(7, START)).resolves.toBe(105.3);
+      expect(mockChain.lte).toHaveBeenCalledWith('fecha_inicio', NOW.toISOString());
+    });
+
+    it('sumYTDGastoByCliente returns 0 on error (non-fatal)', async () => {
+      mockChain.setResolution({ success: false, data: null, error: { message: 'boom' } });
+
+      await expect(adapter.sumYTDGastoByCliente(7, START)).resolves.toBe(0);
     });
   });
 });

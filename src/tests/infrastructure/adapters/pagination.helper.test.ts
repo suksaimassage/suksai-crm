@@ -1,5 +1,87 @@
-import { describe, it, expect } from 'vitest';
-import { buildPaginatedResult } from '@infra/adapters/pagination.helper';
+import { describe, it, expect, vi } from 'vitest';
+import {
+  buildPaginatedResult,
+  fetchAllRows,
+  POSTGREST_MAX_ROWS,
+} from '@infra/adapters/pagination.helper';
+
+describe('fetchAllRows', () => {
+  /** Serves `total` sequential rows in [from, to] windows, like PostgREST .range(). */
+  const serve = (total: number) =>
+    vi.fn((from: number, to: number) =>
+      Promise.resolve({
+        data: Array.from(
+          { length: Math.max(0, Math.min(to, total - 1) - from + 1) },
+          (_, i) => from + i,
+        ),
+        error: null,
+      }),
+    );
+
+  it('defaults the window size to the PostgREST cap (1000)', async () => {
+    expect(POSTGREST_MAX_ROWS).toBe(1000);
+    const buildPage = serve(3);
+
+    await fetchAllRows(buildPage);
+
+    expect(buildPage).toHaveBeenCalledWith(0, 999);
+  });
+
+  it('a short first page ends the loop after one request', async () => {
+    const buildPage = serve(3);
+
+    await expect(fetchAllRows(buildPage, 10)).resolves.toEqual([0, 1, 2]);
+    expect(buildPage).toHaveBeenCalledTimes(1);
+  });
+
+  it('loops over consecutive windows and concatenates every page in order', async () => {
+    const buildPage = serve(25);
+
+    const rows = await fetchAllRows(buildPage, 10);
+
+    expect(rows).toEqual(Array.from({ length: 25 }, (_, i) => i));
+    expect(buildPage.mock.calls).toEqual([
+      [0, 9],
+      [10, 19],
+      [20, 29],
+    ]);
+  });
+
+  it('an exact multiple of the page size needs one extra (empty) request', async () => {
+    const buildPage = serve(20);
+
+    await expect(fetchAllRows(buildPage, 10)).resolves.toHaveLength(20);
+    expect(buildPage).toHaveBeenCalledTimes(3);
+  });
+
+  it('treats data: null as an empty page', async () => {
+    const buildPage = vi.fn(() => Promise.resolve({ data: null, error: null }));
+
+    await expect(fetchAllRows(buildPage, 10)).resolves.toEqual([]);
+  });
+
+  it('throws with the PostgREST message when a later page fails (no partial result)', async () => {
+    const buildPage = vi.fn((from: number) =>
+      Promise.resolve(
+        from === 0
+          ? { data: Array.from({ length: 10 }, (_, i) => i), error: null }
+          : { data: null, error: { message: 'canceling statement due to timeout' } },
+      ),
+    );
+
+    await expect(fetchAllRows(buildPage, 10)).rejects.toThrow('canceling statement due to timeout');
+  });
+
+  it.each([[0], [-5], [2.5]])(
+    'rejects a non-positive / non-integer page size (%j) without querying',
+    async (pageSize) => {
+      const buildPage = serve(3);
+
+      await expect(fetchAllRows(buildPage, pageSize)).rejects.toThrow(RangeError);
+      expect(buildPage).not.toHaveBeenCalled();
+    },
+  );
+});
 
 describe('buildPaginatedResult', () => {
   it('returns correct structure with explicit params', () => {

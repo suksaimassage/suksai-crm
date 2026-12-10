@@ -146,12 +146,13 @@ describe('SupabaseCitaAdapter.findEnrichedByCliente', () => {
 
   // ── Filter flags ──────────────────────────────────────────────────────────
 
-  it('onlyFuture: true → applies in(estado, [pendiente, confirmada]) and gt(fecha_inicio)', async () => {
+  it('onlyFuture: true → applies in(estado, [sin_asignar, pendiente, confirmada]) and gt(fecha_inicio)', async () => {
     const citasChain = setupQuery(okQuery([]));
 
     await adapter.findEnrichedByCliente(1, { limit: 1, onlyFuture: true });
 
     expect(citasChain.in as ReturnType<typeof vi.fn>).toHaveBeenCalledWith('estado', [
+      'sin_asignar',
       'pendiente',
       'confirmada',
     ]);

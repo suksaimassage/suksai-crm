@@ -1,135 +1,84 @@
 /**
  * TherapistWeekBanner.test.tsx
  *
- * Component tests for TherapistWeekBanner.
- * Mock strategy:
- *   - Purely prop-driven; no external hooks.
- *   - i18n: agenda namespace required (therapist.week.* keys).
+ * «Mi semana» header card (redesign Fase 2): eyebrow with the week range, `h1`
+ * «Tu semana, {nombre}.», summary with citas / time in sala and the days off.
  */
 
 import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
-import { ThemeProvider as StyledThemeProvider } from 'styled-components';
-import { I18nextProvider } from 'react-i18next';
-import i18n from 'i18next';
-import { initReactI18next } from 'react-i18next';
-import type { ReactNode } from 'react';
-
-import { lightTheme } from '@infra/styles/themes/light.theme';
+import type { ComponentProps } from 'react';
 import { TherapistWeekBanner } from '@infra/pages/AgendaPage/components/therapist/TherapistWeekBanner';
-import esAgenda from '@infra/i18n/locales/es/agenda.json';
-import type { IAgendaWeekBalance } from '@domain/models/agenda.models';
+import { makeTherapistWrapper } from '../../../fixtures/therapistAgenda.fixtures';
 
-// ── i18n setup ────────────────────────────────────────────────────────────────
+const wrapper = makeTherapistWrapper();
 
-const testI18n = i18n.createInstance();
-void testI18n.use(initReactI18next).init({
-  lng: 'es',
-  fallbackLng: 'es',
-  ns: ['agenda'],
-  defaultNS: 'agenda',
-  resources: { es: { agenda: esAgenda } },
-  interpolation: { escapeValue: false },
-});
+type TProps = ComponentProps<typeof TherapistWeekBanner>;
 
-const Wrapper = ({ children }: { children: ReactNode }) => (
-  <I18nextProvider i18n={testI18n}>
-    <StyledThemeProvider theme={lightTheme}>{children}</StyledThemeProvider>
-  </I18nextProvider>
-);
+function renderBanner(overrides: Partial<TProps> = {}) {
+  const props: TProps = {
+    titleId: 'week-title',
+    firstName: 'Malee',
+    weekStart: new Date(2026, 10, 30),
+    weekEnd: new Date(2026, 11, 6),
+    citas: 11,
+    minutesInRoom: 588,
+    daysOff: [new Date(2026, 11, 2)],
+    controls: <button type="button">Mi semana</button>,
+    ...overrides,
+  };
+  return render(<TherapistWeekBanner {...props} />, { wrapper });
+}
 
-// ── Fixtures ──────────────────────────────────────────────────────────────────
-
-const BASE_BALANCE: IAgendaWeekBalance = {
-  citasTotal: 12,
-  citasCompletadas: 8,
-  horasEnSala: 6.5,
-  propinas: 0,
-  valoracionMedia: 4.8,
-  weekLabel: '18 may – 24 may',
-};
-
-const ZERO_BALANCE: IAgendaWeekBalance = {
-  citasTotal: 0,
-  citasCompletadas: 0,
-  horasEnSala: 0,
-  propinas: 0,
-  valoracionMedia: 0,
-  weekLabel: '18 may – 24 may',
-};
-
-// ── Banner title ──────────────────────────────────────────────────────────────
-
-describe('TherapistWeekBanner — banner title', () => {
-  it('shows banner title with therapist name interpolated', () => {
-    render(<TherapistWeekBanner therapistName="Som" balance={BASE_BALANCE} />, {
-      wrapper: Wrapper,
-    });
-    expect(screen.getByText('Tu semana, Som.')).toBeInTheDocument();
+describe('TherapistWeekBanner — heading', () => {
+  it('renders «Tu semana, {nombre}.» as the level-1 heading', () => {
+    renderBanner();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Tu semana, Malee.');
   });
 
-  it('shows weekLabel as subtitle', () => {
-    render(<TherapistWeekBanner therapistName="Som" balance={BASE_BALANCE} />, {
-      wrapper: Wrapper,
-    });
-    expect(screen.getByText('18 may – 24 may')).toBeInTheDocument();
+  it('labels the header card with the heading', () => {
+    renderBanner();
+    expect(screen.getByRole('region', { name: 'Tu semana, Malee.' })).toBeInTheDocument();
   });
 });
 
-// ── Stat values ───────────────────────────────────────────────────────────────
-
-describe('TherapistWeekBanner — stat values', () => {
-  it('shows citasTotal as a number', () => {
-    render(<TherapistWeekBanner therapistName="Naree" balance={BASE_BALANCE} />, {
-      wrapper: Wrapper,
-    });
-    expect(screen.getByText('12')).toBeInTheDocument();
-  });
-
-  it('formats horasEnSala 6.5 as "6h 30m"', () => {
-    render(<TherapistWeekBanner therapistName="Naree" balance={BASE_BALANCE} />, {
-      wrapper: Wrapper,
-    });
-    expect(screen.getByText('6h 30m')).toBeInTheDocument();
-  });
-
-  it('shows valoracionMedia.toFixed(1) when valoracionMedia > 0', () => {
-    render(<TherapistWeekBanner therapistName="Naree" balance={BASE_BALANCE} />, {
-      wrapper: Wrapper,
-    });
-    expect(screen.getByText('4.8')).toBeInTheDocument();
-  });
-
-  it('does not render valoracion stat when valoracionMedia === 0', () => {
-    render(<TherapistWeekBanner therapistName="Naree" balance={ZERO_BALANCE} />, {
-      wrapper: Wrapper,
-    });
-    expect(screen.queryByText('Valoración')).not.toBeInTheDocument();
+describe('TherapistWeekBanner — eyebrow', () => {
+  it('shows «Tu semana · <range>»', () => {
+    renderBanner();
+    expect(screen.getByText('Tu semana · 30 nov – 6 dic')).toBeInTheDocument();
   });
 });
 
-// ── Zero state ────────────────────────────────────────────────────────────────
-
-describe('TherapistWeekBanner — zero balance', () => {
-  it('renders without error when all balance values are 0', () => {
-    const { container } = render(
-      <TherapistWeekBanner therapistName="Naree" balance={ZERO_BALANCE} />,
-      { wrapper: Wrapper },
-    );
-    expect(container.firstChild).toBeInTheDocument();
+describe('TherapistWeekBanner — summary', () => {
+  it('reads citas, time in sala and the day off', () => {
+    renderBanner();
+    expect(screen.getByText('11 citas y 9h 48m en sala. Libras el miércoles.')).toBeInTheDocument();
   });
 
-  it('shows "0" for citasTotal in zero balance', () => {
-    render(<TherapistWeekBanner therapistName="Naree" balance={ZERO_BALANCE} />, {
-      wrapper: Wrapper,
-    });
-    expect(screen.getByText('0')).toBeInTheDocument();
+  it('uses the singular for one cita', () => {
+    renderBanner({ citas: 1, minutesInRoom: 60, daysOff: [] });
+    expect(screen.getByText('1 cita y 1h en sala.')).toBeInTheDocument();
   });
 
-  it('shows "0h" for zero horasEnSala', () => {
-    render(<TherapistWeekBanner therapistName="Naree" balance={ZERO_BALANCE} />, {
-      wrapper: Wrapper,
-    });
-    expect(screen.getByText('0h')).toBeInTheDocument();
+  it('joins several days off with «y»', () => {
+    renderBanner({ daysOff: [new Date(2026, 11, 2), new Date(2026, 11, 6)] });
+    expect(screen.getByText(/Libras el miércoles y domingo\.$/)).toBeInTheDocument();
+  });
+
+  it('omits the days-off sentence when there is none', () => {
+    renderBanner({ daysOff: [] });
+    expect(screen.queryByText(/Libras/)).not.toBeInTheDocument();
+  });
+
+  it('reads 0 citas and 0m for an empty week', () => {
+    renderBanner({ citas: 0, minutesInRoom: 0, daysOff: [] });
+    expect(screen.getByText('0 citas y 0m en sala.')).toBeInTheDocument();
+  });
+});
+
+describe('TherapistWeekBanner — controls', () => {
+  it('renders the controls passed in', () => {
+    renderBanner();
+    expect(screen.getByRole('button', { name: 'Mi semana' })).toBeInTheDocument();
   });
 });

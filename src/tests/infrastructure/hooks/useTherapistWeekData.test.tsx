@@ -147,6 +147,50 @@ describe('useTherapistWeekData — successful fetch', () => {
     expect(result.current.balance.weekLabel.length).toBeGreaterThan(0);
   });
 
+  it('passes the therapist id and the local-midnight week start to the adapter', async () => {
+    renderHook(() => useTherapistWeekData(10, WEEK_START), { wrapper: createWrapper() });
+    await waitFor(() => {
+      expect(mockFetchTherapistWeekCitas).toHaveBeenCalled();
+    });
+    const [id, weekStart] = mockFetchTherapistWeekCitas.mock.calls[0] as [number, Date];
+    expect(id).toBe(10);
+    expect([
+      weekStart.getFullYear(),
+      weekStart.getMonth(),
+      weekStart.getDate(),
+      weekStart.getHours(),
+    ]).toEqual([2026, 4, 18, 0]);
+  });
+
+  it('weekDays are keyed by local dates starting at the week start', async () => {
+    const { result } = renderHook(() => useTherapistWeekData(10, WEEK_START), {
+      wrapper: createWrapper(),
+    });
+    await waitFor(() => {
+      expect(result.current.weekDays).toHaveLength(7);
+    });
+    expect(result.current.weekDays.map((d) => d.dateStr)).toEqual([
+      '2026-05-18',
+      '2026-05-19',
+      '2026-05-20',
+      '2026-05-21',
+      '2026-05-22',
+      '2026-05-23',
+      '2026-05-24',
+    ]);
+  });
+
+  it('places each cita on its day', async () => {
+    const { result } = renderHook(() => useTherapistWeekData(10, WEEK_START), {
+      wrapper: createWrapper(),
+    });
+    await waitFor(() => {
+      expect(result.current.weekDays).toHaveLength(7);
+    });
+    expect(result.current.weekDays[0]?.appointments.map((a) => a.id)).toEqual([1]);
+    expect(result.current.weekDays[2]?.appointments.map((a) => a.id)).toEqual([2]);
+  });
+
   it('isLoading becomes false after data resolves', async () => {
     const { result } = renderHook(() => useTherapistWeekData(10, WEEK_START), {
       wrapper: createWrapper(),

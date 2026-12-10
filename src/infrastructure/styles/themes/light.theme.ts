@@ -21,6 +21,7 @@ import {
   textLight,
 } from './tokens/color';
 import {
+  accent,
   primary,
   secondary,
   tertiary,
@@ -63,7 +64,7 @@ export const theme: ITheme = {
     info,
     warning,
     error,
-    accent: accentLight,
+    accent: { ...accent, ...accentLight },
     background: backgroundLight,
     text: textLight,
     intent: intentLight,

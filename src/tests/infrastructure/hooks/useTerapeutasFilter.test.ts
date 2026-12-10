@@ -92,6 +92,9 @@ const ALL_AGGREGATES: readonly ITerapeutaAggregate[] = [
   inactivo1,
 ];
 
+/** «Todos» = the ACTIVE team: everyone except the inactive therapist. */
+const ACTIVE_COUNT = ALL_AGGREGATES.length - 1;
+
 // ── Default state ─────────────────────────────────────────────────────────────
 
 describe('useTerapeutasFilter — initial state', () => {
@@ -108,21 +111,37 @@ describe('useTerapeutasFilter — initial state', () => {
     expect(result.current.filterState.sort).toBe('nombre_asc');
   });
 
-  it('returns all aggregates in todos tab by default', () => {
+  it('returns the active team in the todos tab by default (inactive excluded)', () => {
     const { result } = renderHook(() => useTerapeutasFilter(ALL_AGGREGATES));
-    expect(result.current.filtered).toHaveLength(ALL_AGGREGATES.length);
+    expect(result.current.filtered).toHaveLength(ACTIVE_COUNT);
+    expect(result.current.filtered).not.toContain(inactivo1);
   });
 });
 
 // ── Tab filter ────────────────────────────────────────────────────────────────
 
 describe('useTerapeutasFilter — tab filter', () => {
-  it('todos tab shows all aggregates', () => {
+  it('todos tab shows every non-inactive aggregate', () => {
     const { result } = renderHook(() => useTerapeutasFilter(ALL_AGGREGATES));
     act(() => {
       result.current.setTab('todos');
     });
-    expect(result.current.filtered).toHaveLength(6);
+    expect(result.current.filtered).toHaveLength(ACTIVE_COUNT);
+    result.current.filtered.forEach((a) => {
+      expect(a.estadoActual).not.toBe('inactivo');
+    });
+  });
+
+  it('an inactive therapist is only reachable from the inactivos tab', () => {
+    const { result } = renderHook(() => useTerapeutasFilter(ALL_AGGREGATES));
+    act(() => {
+      result.current.setSearch('Bruno');
+    });
+    expect(result.current.filtered).toHaveLength(0);
+    act(() => {
+      result.current.setTab('inactivos');
+    });
+    expect(result.current.filtered).toEqual([inactivo1]);
   });
 
   it('en_sala tab shows only en_sala aggregates', () => {
@@ -196,7 +215,44 @@ describe('useTerapeutasFilter — search', () => {
     act(() => {
       result.current.setSearch('');
     });
-    expect(result.current.filtered).toHaveLength(6);
+    expect(result.current.filtered).toHaveLength(ACTIVE_COUNT);
+  });
+
+  it('search is accent-insensitive («garcia» finds «García»)', () => {
+    const { result } = renderHook(() => useTerapeutasFilter(ALL_AGGREGATES));
+    act(() => {
+      result.current.setSearch('garcia');
+    });
+    expect(result.current.filtered.map((a) => a.nombre)).toEqual(['Ana García']);
+  });
+
+  it('search also matches especialidades (accent-insensitive)', () => {
+    const { result } = renderHook(() => useTerapeutasFilter(ALL_AGGREGATES));
+    act(() => {
+      result.current.setSearch('reflexologia');
+    });
+    expect(result.current.filtered.map((a) => a.nombre)).toEqual(['María Torres']);
+  });
+
+  it('search ignores surrounding whitespace', () => {
+    const { result } = renderHook(() => useTerapeutasFilter(ALL_AGGREGATES));
+    act(() => {
+      result.current.setSearch('   zara  ');
+    });
+    expect(result.current.filtered.map((a) => a.nombre)).toEqual(['Zara López']);
+  });
+
+  it('search matches the apellidos field', () => {
+    const conApellidos = makeAggregate({
+      estadoActual: 'disponible',
+      nombre: 'Lucía',
+      apellidos: 'Ferrández',
+    });
+    const { result } = renderHook(() => useTerapeutasFilter([conApellidos, enSala1]));
+    act(() => {
+      result.current.setSearch('ferrandez');
+    });
+    expect(result.current.filtered).toEqual([conApellidos]);
   });
 
   it('search is case-insensitive (uppercase)', () => {
@@ -248,7 +304,7 @@ describe('useTerapeutasFilter — especialidad filter', () => {
     act(() => {
       result.current.setEspecialidad(null);
     });
-    expect(result.current.filtered).toHaveLength(6);
+    expect(result.current.filtered).toHaveLength(ACTIVE_COUNT);
   });
 
   it('returns empty when especialidad does not match any aggregate', () => {
@@ -306,6 +362,38 @@ describe('useTerapeutasFilter — sort', () => {
     for (let i = 0; i < ingresos.length - 1; i++) {
       expect(ingresos[i]).toBeGreaterThanOrEqual(ingresos[i + 1] ?? 0);
     }
+  });
+
+  it('default order is nombre_asc over the active team (concrete order)', () => {
+    const { result } = renderHook(() => useTerapeutasFilter(ALL_AGGREGATES));
+    expect(result.current.filtered.map((a) => a.nombre)).toEqual([
+      'Ana García',
+      'Carmen Vega',
+      'María Torres',
+      'Pablo Ruiz',
+      'Zara López',
+    ]);
+  });
+
+  it('sesiones_desc puts the busiest therapist first', () => {
+    const { result } = renderHook(() => useTerapeutasFilter(ALL_AGGREGATES));
+    act(() => {
+      result.current.setSort('sesiones_desc');
+    });
+    expect(result.current.filtered.slice(0, 3).map((a) => a.nombre)).toEqual([
+      'Zara López',
+      'Ana García',
+      'María Torres',
+    ]);
+  });
+
+  it('sorting never mutates the input array', () => {
+    const input = [...ALL_AGGREGATES];
+    const { result } = renderHook(() => useTerapeutasFilter(input));
+    act(() => {
+      result.current.setSort('nombre_desc');
+    });
+    expect(input).toEqual(ALL_AGGREGATES);
   });
 });
 
@@ -380,7 +468,7 @@ describe('useTerapeutasFilter — clearFilters', () => {
     expect(result.current.filterState.sort).toBe('nombre_asc');
   });
 
-  it('returns all aggregates after clearFilters', () => {
+  it('returns the active team after clearFilters', () => {
     const { result } = renderHook(() => useTerapeutasFilter(ALL_AGGREGATES));
     act(() => {
       result.current.setTab('en_sala');
@@ -389,7 +477,7 @@ describe('useTerapeutasFilter — clearFilters', () => {
     act(() => {
       result.current.clearFilters();
     });
-    expect(result.current.filtered).toHaveLength(ALL_AGGREGATES.length);
+    expect(result.current.filtered).toHaveLength(ACTIVE_COUNT);
   });
 });
 
@@ -405,8 +493,8 @@ describe('useTerapeutasFilter — counts', () => {
     });
     expect(result.current.filtered).toHaveLength(0);
 
-    // Counts must still reflect the full unfiltered set
-    expect(result.current.counts.todos).toBe(6);
+    // Counts must still reflect the full unfiltered set («todos» = active team)
+    expect(result.current.counts.todos).toBe(ACTIVE_COUNT);
     expect(result.current.counts.en_sala).toBe(1);
     expect(result.current.counts.disponibles).toBe(2);
     expect(result.current.counts.descanso).toBe(2); // descanso + ausente
@@ -418,9 +506,12 @@ describe('useTerapeutasFilter — counts', () => {
     expect(result.current.counts.descanso).toBe(2);
   });
 
-  it('counts.todos equals total aggregates length', () => {
+  it('counts.todos excludes inactive therapists (todos + inactivos = total)', () => {
     const { result } = renderHook(() => useTerapeutasFilter(ALL_AGGREGATES));
-    expect(result.current.counts.todos).toBe(ALL_AGGREGATES.length);
+    expect(result.current.counts.todos).toBe(ACTIVE_COUNT);
+    expect(result.current.counts.todos + result.current.counts.inactivos).toBe(
+      ALL_AGGREGATES.length,
+    );
   });
 
   it('counts are 0 for all tabs when aggregates is empty', () => {

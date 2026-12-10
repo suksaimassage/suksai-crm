@@ -1,99 +1,262 @@
 {
   "page": {
     "eyebrow": "SERVICE CATALOGUE",
-    "title": "Massages &",
-    "titleAccent": "services.",
+    "title": "Massages & services.",
     "description": "The house catalogue. Edit durations, prices and availability by studio.",
     "newBtn": "New massage",
-    "comingSoon": "Coming soon"
+    "loading": "Loading massages…",
+    "sectionTitle": {
+      "activos": "Active massages",
+      "inactivos": "Inactive massages",
+      "archivados": "Archived massages",
+      "todos": "All massages"
+    },
+    "view": {
+      "label": "View",
+      "cuadricula": "Grid view",
+      "lista": "List view"
+    },
+    "activeFilters": {
+      "chip": "{{filtro}}: {{valor}}",
+      "estado": "Status",
+      "categoria": "Category",
+      "busqueda": "Search",
+      "removeAria": "Remove filter {{filtro}}",
+      "clear": "Clear filters"
+    },
+    "resultCount_one": "{{count}} massage found",
+    "resultCount_other": "{{count}} massages found",
+    "createTile": {
+      "title": "Create new massage",
+      "description": "Define duration, price and materials."
+    },
+    "complementos": {
+      "title": "Add-ons & extras.",
+      "subtitle": "Complementary services that can be added to any appointment",
+      "empty": "No add-on matches the current filters."
+    },
+    "empty": {
+      "filteredTitle": "No massages match these filters",
+      "filteredDescription": "Try another category, centre or duration, or clear the filters.",
+      "absoluteTitle": "No massages yet",
+      "absoluteDescription": "Start by adding the first service to your catalogue."
+    },
+    "error": {
+      "title": "Could not load the catalogue",
+      "description": "Check your connection or try again.",
+      "retry": "Retry"
+    },
+    "toast": {
+      "desactivado": "“{{nombre}}” deactivated",
+      "activado": "“{{nombre}}” activated",
+      "restaurado": "“{{nombre}}” restored to the catalogue",
+      "error": "Could not change the massage status"
+    }
   },
   "kpi": {
+    "groupLabel": "Catalogue indicators",
     "activos": "Active massages",
+    "activosSub": "{{activos}} of {{total}} in the catalogue",
     "precioMedio": "Average price",
+    "precioRango": "from {{min}} to {{max}}",
     "categorias": "Categories",
     "reservasMes": "Bookings / month",
-    "ndLabel": "N/A",
-    "ndDescription": "Available in next version"
+    "reservasSub": "this month",
+    "empty": "—"
   },
-  "tabs": {
-    "activos": "Active",
-    "inactivos": "Inactive",
-    "archivados": "Archived",
-    "todos": "All",
-    "ariaLabel": "Filter by status"
-  },
-  "search": {
-    "placeholder": "Search massage, category...",
-    "ariaLabel": "Search massages",
-    "resultsAnnouncement": "{{count}} massages found"
-  },
-  "chips": {
+  "filters": {
+    "label": "Catalogue filters",
     "centro": "Centre",
+    "centroAria": "Filter by centre",
+    "centroDesconocido": "Centre unavailable",
     "duracion": "Duration",
-    "mas": "More"
+    "duracionAria": "Filter by duration",
+    "duracionOpciones": {
+      "hasta45": "Up to 45 min",
+      "hasta60": "46–60 min",
+      "hasta90": "61–90 min",
+      "mas90": "Over 90 min"
+    },
+    "ordenAria": "Sort by",
+    "orden": {
+      "nombre": "Name",
+      "precio": "Price",
+      "duracion": "Duration"
+    },
+    "tabsAria": "Filter by status",
+    "tabs": {
+      "activos": "Active",
+      "inactivos": "Inactive",
+      "archivados": "Archived",
+      "todos": "All"
+    },
+    "countAria_one": "{{count}} massage",
+    "countAria_other": "{{count}} massages",
+    "searchPlaceholder": "Search massage, category…",
+    "searchAria": "Search massage or category"
   },
   "rail": {
     "title": "Catalogue categories",
     "all": "All massages",
-    "allSub": "Full catalogue",
-    "serviciosCount": "{{count}} service",
-    "serviciosCount_plural": "{{count}} services",
-    "ariaLabel": "Filter by category",
     "summary": {
       "title": "Summary",
       "total": "Total services",
-      "precioMedio": "Average price"
+      "precioMedio": "Average price",
+      "rango": "Price range",
+      "rangoValue": "{{min}} – {{max}}",
+      "duracionMedia": "Average duration"
     }
   },
-  "grid": {
-    "ariaLabel": "Massages grid",
-    "sectionTitle": "Active massages",
-    "addNew": "Create new massage",
-    "addNewDesc": "Define duration, price and materials.",
-    "orderBy": "Sorted by name",
-    "comingSoonContent": "This view will be available soon"
-  },
   "card": {
-    "activo": "Active",
-    "inactivo": "Inactive",
-    "archivado": "Archived",
+    "estado": {
+      "activo": "Active",
+      "inactivo": "Inactive",
+      "archivado": "Archived"
+    },
     "bono": "Package",
-    "descuento": "{{pct}}% off",
-    "editAriaLabel": "Edit {{nombre}}",
-    "codePrefix": "SVC"
-  },
-  "complementos": {
-    "title": "Add-ons &",
-    "titleAccent": "extras.",
-    "subtitle": "Complementary services that can be added to any appointment"
-  },
-  "empty": {
-    "noData": "No massages yet",
-    "noDataDesc": "Start by adding the first service to your catalogue.",
-    "noResults": "No results for \"{{query}}\"",
-    "noResultsDesc": "Try a different term.",
-    "error": "Could not load the catalogue",
-    "errorDesc": "Check your connection or try again.",
-    "retry": "Retry",
-    "comingSoonTitle": "This view is coming soon",
-    "comingSoonDesc": "We are working on it."
+    "descuento": "−{{pct}} %",
+    "minutos": "{{min}} min",
+    "disponibleEn_one": "Available in {{count}} centre",
+    "disponibleEn_other": "Available in {{count}} centres",
+    "sinCentros": "No centres assigned",
+    "sinCategoria": "No category",
+    "editar": "Edit",
+    "editAria": "Edit {{nombre}}",
+    "precioAntes": "Price before discount:",
+    "precioAhora": "Final price:",
+    "menu": {
+      "aria": "More actions for {{nombre}}",
+      "editar": "Edit",
+      "desactivar": "Deactivate",
+      "activar": "Activate",
+      "restaurar": "Restore",
+      "eliminar": "Delete"
+    }
   },
   "modal": {
     "create": {
-      "title": "New service"
+      "title": "New service",
+      "eyebrow": "Massage menu"
     },
     "edit": {
       "title": "Edit service"
     },
+    "subtitle": "Set duration, price and availability.",
     "submit": {
       "create": "Create service",
       "edit": "Save changes"
     },
     "cancel": "Cancel",
+    "close": "Close",
+    "required": "required",
+    "optional": "optional",
+    "requiredNote": "Required fields",
+    "unsaved": "Unsaved changes",
+    "genericError": "The service could not be saved. Please try again.",
+    "missingData": "This service's data could not be found. Close and open it again.",
+    "errorSummary_one": "Check {{count}} field before saving: {{fields}}",
+    "errorSummary_other": "Check {{count}} fields before saving: {{fields}}",
     "delete": {
-      "label": "Delete service",
-      "entityLabel": "this service"
+      "label": "Delete service"
+    },
+    "sections": {
+      "datos": "Service details",
+      "opciones": "Options",
+      "centros": "Available at centres",
+      "preview": "Preview",
+      "summary": "Summary"
+    },
+    "fields": {
+      "descripcion": "Description",
+      "descripcionPlaceholder": "What it includes, technique, who it is for…",
+      "precioFinal": "Final price",
+      "duracionChips": "Common durations",
+      "duracionChip": "{{min}} minutes",
+      "minUnit": "min",
+      "sesionesDecrease": "Remove one session",
+      "sesionesIncrease": "Add one session"
+    },
+    "precioFinal": {
+      "empty": "—",
+      "discountDetail": "{{base}} − {{pct}} %"
+    },
+    "centros": {
+      "count": "{{selected}} of {{total}}",
+      "selectAll": "Select all",
+      "clearAll": "Clear all",
+      "loading": "Loading centres…",
+      "empty": "There are no active centres.",
+      "error": "The centres could not be loaded."
+    },
+    "categorias": {
+      "loading": "Loading categories…",
+      "error": "The categories could not be loaded."
+    },
+    "preview": {
+      "codeNew": "SVC · new",
+      "sinCategoria": "No category",
+      "nombrePlaceholder": "Service name",
+      "duracion": "{{min}} min",
+      "bono": "Package",
+      "centros_one": "Available at {{count}} centre",
+      "centros_other": "Available at {{count}} centres",
+      "edit": "Edit",
+      "estado": {
+        "activo": "Active",
+        "inactivo": "Inactive",
+        "archivado": "Archived"
+      }
+    },
+    "summary": {
+      "duracion": "Duration",
+      "precioBase": "Base price",
+      "descuento": "Discount",
+      "bono": "Package",
+      "centros": "Centres",
+      "precioFinal": "Final price",
+      "sinDescuento": "No discount",
+      "descuentoValue": "−{{pct}} %",
+      "no": "No",
+      "sesiones_one": "{{count}} session",
+      "sesiones_other": "{{count}} sessions",
+      "barDuracion": "{{min}} min",
+      "barSinBono": "no package",
+      "barSinDescuento": "no discount",
+      "barCentros_one": "{{count}} centre",
+      "barCentros_other": "{{count}} centres"
+    },
+    "discard": {
+      "title": "Unsaved changes",
+      "message": "If you close now you will lose the changes to this service.",
+      "keep": "Keep editing",
+      "confirm": "Discard changes"
+    },
+    "validation": {
+      "nombreRequired": "The name is required",
+      "nombreMax": "The name cannot exceed 120 characters",
+      "categoriaRequired": "Select a category",
+      "duracionRequired": "The duration is required",
+      "duracionInvalid": "Enter the duration in whole minutes",
+      "duracionRange": "The duration must be between 15 and 480 minutes",
+      "precioRequired": "The price is required",
+      "precioInvalid": "Enter a valid amount (e.g. 55.00)",
+      "precioMax": "The price cannot exceed €99,999.99",
+      "sesionesMin": "Packages need at least 2 sessions",
+      "descuentoRequired": "Enter the discount percentage",
+      "descuentoRange": "The discount must be a whole number between 1 and 100",
+      "descripcionMax": "The description cannot exceed 500 characters"
     }
+  },
+  "archive": {
+    "title": "Delete service",
+    "question": "Are you sure you want to remove “{{nombre}}” from the menu?",
+    "questionFallback": "Are you sure you want to remove this service from the menu?",
+    "hint": "It will no longer be offered for new appointments. You can restore it from “Archived”.",
+    "summary": "{{code}} · {{min}} min · {{precio}}",
+    "cancel": "Cancel",
+    "confirm": "Delete service",
+    "confirming": "Deleting…",
+    "error": "The service could not be deleted. Please try again."
   },
   "form": {
     "nombre": {
@@ -130,9 +293,5 @@
     "created": "Service created successfully",
     "updated": "Service updated",
     "deleted": "Service deleted"
-  },
-  "loading": {
-    "kpis": "Loading KPIs…",
-    "services": "Loading services…"
   }
 }

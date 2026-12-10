@@ -175,7 +175,9 @@ export const StyledIllustration = styled.div<IStyledIllustrationProps>`
   width: ${({ $size }) => EMPTY_SIZES[$size].illustrationSize}px;
   height: ${({ $size }) => EMPTY_SIZES[$size].illustrationSize}px;
   flex-shrink: 0;
-  color: ${({ theme }) => (theme.isDark ? theme.color.primary[600] : theme.color.primary[500])};
+  /* Dark: the art is drawn at 15–28% currentColor; a warm gold at that alpha
+     over petrol reads brown/olive, so it uses the neutral petrol text tone. */
+  color: ${({ theme }) => (theme.isDark ? theme.color.text.muted : theme.color.primary[500])};
   will-change: transform, opacity;
 
   ${({ $animation }) => $animation !== 'none' && getAnimationMixin($animation)}

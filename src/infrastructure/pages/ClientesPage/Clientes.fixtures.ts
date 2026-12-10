@@ -26,8 +26,9 @@ export const MOCK_CLIENTES_TABLE: readonly IClienteTableRow[] = [
     ritualFavorito: 'Tradicional Tailandés',
     duracionRitual: 90,
     frecuenciaVisitas: 2.0,
-    gastoAnual: 190_000,
+    gastoAnual: 1900,
     totalVisitasAnio: 22,
+    proximaCita: null,
     createdAt: new Date('2023-09-01'),
   },
   {
@@ -43,6 +44,7 @@ export const MOCK_CLIENTES_TABLE: readonly IClienteTableRow[] = [
     frecuenciaVisitas: 0,
     gastoAnual: 0,
     totalVisitasAnio: 0,
+    proximaCita: null,
     createdAt: new Date('2022-03-15'),
   },
   {
@@ -56,8 +58,9 @@ export const MOCK_CLIENTES_TABLE: readonly IClienteTableRow[] = [
     ritualFavorito: 'Piedras Calientes',
     duracionRitual: 75,
     frecuenciaVisitas: 1.3,
-    gastoAnual: 45_000,
+    gastoAnual: 450,
     totalVisitasAnio: 6,
+    proximaCita: null,
     createdAt: new Date('2023-01-10'),
   },
   {
@@ -71,8 +74,9 @@ export const MOCK_CLIENTES_TABLE: readonly IClienteTableRow[] = [
     ritualFavorito: null,
     duracionRitual: null,
     frecuenciaVisitas: 0.7,
-    gastoAnual: 12_000,
+    gastoAnual: 120,
     totalVisitasAnio: 2,
+    proximaCita: null,
     createdAt: new Date('2026-04-01'),
   },
   {
@@ -86,8 +90,9 @@ export const MOCK_CLIENTES_TABLE: readonly IClienteTableRow[] = [
     ritualFavorito: 'Reflexología',
     duracionRitual: 45,
     frecuenciaVisitas: 0.9,
-    gastoAnual: 32_000,
+    gastoAnual: 320,
     totalVisitasAnio: 5,
+    proximaCita: null,
     createdAt: new Date('2022-11-20'),
   },
   {
@@ -101,8 +106,9 @@ export const MOCK_CLIENTES_TABLE: readonly IClienteTableRow[] = [
     ritualFavorito: 'Tradicional Tailandés',
     duracionRitual: 90,
     frecuenciaVisitas: 0.2,
-    gastoAnual: 18_000,
+    gastoAnual: 180,
     totalVisitasAnio: 1,
+    proximaCita: null,
     createdAt: new Date('2021-07-08'),
   },
   {
@@ -116,8 +122,9 @@ export const MOCK_CLIENTES_TABLE: readonly IClienteTableRow[] = [
     ritualFavorito: 'Aceites Cálidos',
     duracionRitual: 60,
     frecuenciaVisitas: 1.1,
-    gastoAnual: 28_000,
+    gastoAnual: 280,
     totalVisitasAnio: 4,
+    proximaCita: null,
     createdAt: new Date('2023-05-22'),
   },
   {
@@ -131,8 +138,9 @@ export const MOCK_CLIENTES_TABLE: readonly IClienteTableRow[] = [
     ritualFavorito: 'Cuatro Manos',
     duracionRitual: 120,
     frecuenciaVisitas: 2.3,
-    gastoAnual: 210_000,
+    gastoAnual: 2100,
     totalVisitasAnio: 18,
+    proximaCita: null,
     createdAt: new Date('2020-12-01'),
   },
 ] as const;
@@ -142,8 +150,10 @@ export const MOCK_CLIENTES_TABLE: readonly IClienteTableRow[] = [
 export const MOCK_KPI: IClientesKPIData = {
   totalClientes: 642,
   nuevos30Dias: 24,
+  nuevosPctTotal: 4,
+  inactivos: 31,
   recurrenciaPct: 68,
-  gastoMedioCliente: 18_600, // 186 €
+  gastoMedioCliente: 186, // euros
 } as const;
 
 // ── Client detail mock ────────────────────────────────────────────────────────
@@ -201,7 +211,7 @@ export const MOCK_LUCIA_DETALLE: IClienteDetalle = {
   segmento: 'vip',
   plan: 'Bono 10 sesiones',
   puntos: 340,
-  gastoAnio: 190_000, // 1 900 €
+  gastoAnio: 1900, // euros
   totalVisitasAnio: 22,
   proximaCita: MOCK_PROXIMA_CITA,
   citasRecientes: MOCK_CITAS_RECIENTES,

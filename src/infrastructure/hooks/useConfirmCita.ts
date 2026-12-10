@@ -69,6 +69,8 @@ export function useConfirmCita() {
     },
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: ['agenda'] });
+      // The Dashboard's «Por confirmar» / KPIs read the same citas.
+      void qc.invalidateQueries({ queryKey: ['dashboard'] });
     },
   });
 }

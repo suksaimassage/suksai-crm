@@ -1,12 +1,23 @@
+/**
+ * CentrosPage — «Centros & salas»: network KPIs, toolbar (ciudad, orden,
+ * pestañas, búsqueda), list of studios and the detail of the selected one.
+ *
+ *   < xl  single column: list on top, detail below.
+ *   ≥ xl  list (380px) | detail.
+ */
+
 import { useState } from 'react';
+import type { ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useNavigate } from '@tanstack/react-router';
 import { useUserStore } from '@app/stores/useUserStore';
 import { CentroModal } from '@infra/components/ui/domain/modals/CentroModal';
 import { SalaModal } from '@infra/components/ui/domain/modals/SalaModal';
-import type { TCentroId, TSalaId } from '@domain/types';
+import type { TCentroId } from '@domain/types';
 import { FeaturePermissionService } from '@domain/services/FeaturePermissionService';
 import type { ICentro, ISala } from '@domain/models';
 import { useCentrosPage } from '@infra/hooks/useCentrosPage';
+import { Button } from '@infra/components/ui/common/Button';
 import { Empty } from '@infra/components/ui/common/Empty';
 import { Container, PageLayout, Section } from '@infra/components/ui/core/Layout';
 import { StyledCentrosPage, StyledContentGrid } from './CentrosPage.styles';
@@ -15,75 +26,85 @@ import { CentrosKPIStrip } from './components/CentrosKPIStrip';
 import { CentrosToolbar } from './components/CentrosToolbar';
 import { CenterList } from './components/CenterList';
 import { DetailPanel } from './components/DetailPanel';
-import type { TTab } from './components/centros.types';
+import { CentrosDetailEmpty } from './components/CentrosDetailEmpty';
+import type { TCentroSortKey, TSalaViewMode, TTab } from './components/centros.types';
+import {
+  applyCentrosFilters,
+  countTabs,
+  foundingCentroId,
+  listCiudades,
+  matchesTab,
+  sortCentros,
+} from './centros.view';
+import { useCentrosIsMobile, useNow } from './useCentrosViewport';
 
-const canWrite = FeaturePermissionService.canManageCentros;
+interface ISalaModalState {
+  readonly centroId: TCentroId;
+  readonly centroNombre: string;
+  readonly sala?: ISala;
+  readonly salaCode?: string;
+}
 
-export const CentrosPage = () => {
-  const { t } = useTranslation(['dashboard']);
+export const CentrosPage = (): ReactElement => {
+  const { t, i18n } = useTranslation(['dashboard']);
+  const navigate = useNavigate();
   const user = useUserStore((s) => s.user);
   const roles = user?.roles ?? [];
+  const canManage = FeaturePermissionService.canManageCentros(roles);
+
+  const now = useNow();
+  const isMobile = useCentrosIsMobile();
 
   const [activeTab, setActiveTab] = useState<TTab>('todos');
-  const [selectedCentroId, setSelectedCentroId] = useState<TCentroId | null>(null);
+  const [ciudad, setCiudad] = useState('');
+  const [sortKey, setSortKey] = useState<TCentroSortKey>('nombreAsc');
   const [searchQuery, setSearchQuery] = useState('');
-  const [salaViewMode, setSalaViewMode] = useState<'grid' | 'list'>('grid');
+  const [selectedCentroId, setSelectedCentroId] = useState<TCentroId | null>(null);
+  const [salaViewMode, setSalaViewMode] = useState<TSalaViewMode>('grid');
 
-  // Modal state
   const [isCreateCentroOpen, setIsCreateCentroOpen] = useState(false);
   const [editCentroData, setEditCentroData] = useState<ICentro | null>(null);
-  const [salaModalState, setSalaModalState] = useState<{
-    centroId: TCentroId;
-    centroNombre: string;
-    salaId?: TSalaId;
-    sala?: ISala;
-  } | null>(null);
+  const [salaModalState, setSalaModalState] = useState<ISalaModalState | null>(null);
 
-  const { centros, networkKPIs, centroStats, isLoading, isError } = useCentrosPage();
+  const { centros, networkKPIs, centroStats, isLoading, isError } = useCentrosPage(now);
 
-  // Tab filter
-  const centrosFiltradosPorTab = centros.filter((c) => {
-    if (activeTab === 'abiertos') return c.activo;
-    // suite_pareja and incidencias: no domain field available — show all
-    return true;
-  });
-
-  // Search filter applied on top of tab filter
-  const centrosFiltrados = centrosFiltradosPorTab.filter((c) =>
-    searchQuery.trim().length === 0
-      ? true
-      : c.nombre.toLowerCase().includes(searchQuery.toLowerCase()),
+  // ── Derived view ──────────────────────────────────────────────────────────
+  const ciudades = listCiudades(centros, i18n.language);
+  const filtered = applyCentrosFilters(centros, { ciudad, search: searchQuery });
+  const tabCounts = countTabs(filtered, centroStats);
+  const visible = sortCentros(
+    filtered.filter((c) => matchesTab(activeTab, centroStats.get(c.id))),
+    centroStats,
+    sortKey,
+    i18n.language,
   );
+  const hasFilters = activeTab !== 'todos' || ciudad !== '' || searchQuery.trim() !== '';
 
-  // Tab counts
-  const tabCounts: Record<TTab, number> = {
-    todos: centros.length,
-    abiertos: centros.filter((c) => c.activo).length,
-    suite_pareja: centros.length, // placeholder — no domain filter available
-    incidencias: centros.length, // placeholder — no domain filter available
-  };
-
-  // Auto-select first centro
-  const effectiveSelectedCentroId =
-    selectedCentroId !== null && centrosFiltrados.find((c) => c.id === selectedCentroId)
+  // Keep the selection while it stays visible; otherwise fall back to the first.
+  const effectiveSelectedId =
+    selectedCentroId !== null && visible.some((c) => c.id === selectedCentroId)
       ? selectedCentroId
-      : centrosFiltrados.length > 0
-        ? centrosFiltrados[0].id
-        : null;
+      : (visible[0]?.id ?? null);
+  const selectedCentro = visible.find((c) => c.id === effectiveSelectedId) ?? null;
+  const foundingId = foundingCentroId(centros);
+  const isAnyModalOpen = isCreateCentroOpen || editCentroData !== null || salaModalState !== null;
 
-  const selectedCentro = centros.find((c) => c.id === effectiveSelectedCentroId) ?? null;
-
-  const handleTabChange = (tab: TTab) => {
-    setActiveTab(tab);
-    const nextFiltered = centros.filter((c) => {
-      if (tab === 'abiertos') return c.activo;
-      return true;
-    });
-    if (selectedCentroId !== null && !nextFiltered.find((c) => c.id === selectedCentroId)) {
-      setSelectedCentroId(null);
-    }
+  // ── Handlers ──────────────────────────────────────────────────────────────
+  const openCreateCentro = (): void => {
+    setIsCreateCentroOpen(true);
   };
 
+  const clearFilters = (): void => {
+    setActiveTab('todos');
+    setCiudad('');
+    setSearchQuery('');
+  };
+
+  const handleVerAgenda = (centroId: TCentroId): void => {
+    void navigate({ to: '/dashboard/agenda', search: { centroId } });
+  };
+
+  // ── Early returns ─────────────────────────────────────────────────────────
   if (isError) {
     return (
       <PageLayout>
@@ -100,149 +121,166 @@ export const CentrosPage = () => {
     );
   }
 
+  const renderContent = (): ReactElement => {
+    if (!isLoading && centros.length === 0) {
+      return (
+        <Empty
+          preset="no-data"
+          title={t('dashboard:centros.emptyTitle')}
+          description={t('dashboard:centros.emptyDescription')}
+        />
+      );
+    }
+
+    if (!isLoading && visible.length === 0) {
+      return (
+        <Empty
+          preset="no-results"
+          title={t('dashboard:centros.list.noResults')}
+          description={t('dashboard:centros.list.noResultsHint')}
+        >
+          {hasFilters && (
+            <Button variant="outlined" color="neutral" type="button" onClick={clearFilters}>
+              {t('dashboard:centros.list.clearFilters')}
+            </Button>
+          )}
+        </Empty>
+      );
+    }
+
+    return (
+      <StyledContentGrid>
+        <CenterList
+          centros={visible}
+          centroStats={centroStats}
+          selectedId={effectiveSelectedId}
+          summary={{
+            salas: networkKPIs.salasTotales,
+            personal: networkKPIs.personal,
+            franjas: networkKPIs.ocupacion.disponibles,
+          }}
+          isLoading={isLoading}
+          onSelect={setSelectedCentroId}
+          onAddCentro={canManage ? openCreateCentro : null}
+        />
+        {selectedCentro !== null ? (
+          <DetailPanel
+            centro={selectedCentro}
+            roles={roles}
+            isFounding={selectedCentro.id === foundingId}
+            isOpenNow={centroStats.get(selectedCentro.id)?.abiertoAhora === true}
+            now={now}
+            isMobile={isMobile}
+            salaViewMode={salaViewMode}
+            onSalaViewModeChange={setSalaViewMode}
+            onAddSala={() => {
+              setSalaModalState({
+                centroId: selectedCentro.id,
+                centroNombre: selectedCentro.nombre,
+              });
+            }}
+            onEditSala={(sala, code) => {
+              setSalaModalState({
+                centroId: selectedCentro.id,
+                centroNombre: selectedCentro.nombre,
+                sala,
+                salaCode: code,
+              });
+            }}
+            onEditCentro={() => {
+              setEditCentroData(selectedCentro);
+            }}
+            onVerAgenda={() => {
+              handleVerAgenda(selectedCentro.id);
+            }}
+          />
+        ) : (
+          <CentrosDetailEmpty />
+        )}
+      </StyledContentGrid>
+    );
+  };
+
   return (
     <PageLayout>
       <Section $py="xs">
         <Container size="full" gutter="lg">
           <StyledCentrosPage>
-            {/* ── Page header ──────────────────────────────────────────────── */}
             <CentrosPageHeader
-              centrosActivos={networkKPIs.centrosActivos}
+              centrosTotales={networkKPIs.centrosTotales}
               salasTotales={networkKPIs.salasTotales}
-              canAdd={canWrite(roles)}
-              onAddCentro={() => {
-                setIsCreateCentroOpen(true);
-              }}
-            />
-
-            {/* ── KPI strip ────────────────────────────────────────────────── */}
-            <CentrosKPIStrip
-              centrosActivos={networkKPIs.centrosActivos}
-              salasTotales={networkKPIs.salasTotales}
-              ocupacionHoyPct={networkKPIs.ocupacionHoyPct}
-              enMantenimiento={networkKPIs.enMantenimiento}
               isLoading={isLoading}
+              canAdd={canManage}
+              onAddCentro={openCreateCentro}
             />
 
-            {/* ── Toolbar ──────────────────────────────────────────────────── */}
+            <CentrosKPIStrip kpis={networkKPIs} isLoading={isLoading} />
+
             <CentrosToolbar
+              ciudades={ciudades}
+              ciudad={ciudad}
+              sortKey={sortKey}
               activeTab={activeTab}
               tabCounts={tabCounts}
-              isLoading={isLoading}
               searchQuery={searchQuery}
-              onTabChange={handleTabChange}
+              isMobile={isMobile}
+              isLoading={isLoading}
+              shortcutEnabled={!isAnyModalOpen}
+              onCiudadChange={setCiudad}
+              onSortChange={setSortKey}
+              onTabChange={setActiveTab}
               onSearchChange={setSearchQuery}
             />
 
-            {/* ── Content grid ─────────────────────────────────────────────── */}
-            {centrosFiltrados.length === 0 && !isLoading ? (
-              <Empty
-                preset="no-data"
-                title={t('dashboard:centros.emptyTitle')}
-                description={t('dashboard:centros.emptyDescription')}
-              />
-            ) : (
-              <StyledContentGrid>
-                <CenterList
-                  centros={centrosFiltrados}
-                  selectedId={effectiveSelectedCentroId}
-                  onSelect={setSelectedCentroId}
-                  centroStats={centroStats}
-                  onAddCentro={
-                    canWrite(roles)
-                      ? () => {
-                          setIsCreateCentroOpen(true);
-                        }
-                      : null
-                  }
-                />
-                {selectedCentro !== null ? (
-                  <DetailPanel
-                    centro={selectedCentro}
-                    roles={roles}
-                    onAddSala={() => {
-                      setSalaModalState({
-                        centroId: selectedCentro.id,
-                        centroNombre: selectedCentro.nombre,
-                      });
-                    }}
-                    onEditSala={(sala) => {
-                      setSalaModalState({
-                        centroId: selectedCentro.id,
-                        centroNombre: selectedCentro.nombre,
-                        salaId: sala.id,
-                        sala,
-                      });
-                    }}
-                    onEditCentro={() => {
-                      setEditCentroData(selectedCentro);
-                    }}
-                    salaViewMode={salaViewMode}
-                    onSalaViewModeChange={setSalaViewMode}
-                  />
-                ) : (
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      minHeight: '300px',
-                    }}
-                  >
-                    <span>{t('dashboard:centros.detail.selectPrompt')}</span>
-                  </div>
-                )}
-              </StyledContentGrid>
-            )}
+            {renderContent()}
           </StyledCentrosPage>
         </Container>
       </Section>
 
-      {/* Create centro modal */}
       {isCreateCentroOpen && (
         <CentroModal
           open
+          mode="create"
+          totalCentros={networkKPIs.centrosTotales}
           onClose={() => {
             setIsCreateCentroOpen(false);
           }}
           onSuccess={() => {
             setIsCreateCentroOpen(false);
           }}
-          mode="create"
         />
       )}
 
-      {/* Edit centro modal */}
       {editCentroData !== null && (
         <CentroModal
           open
-          onClose={() => {
-            setEditCentroData(null);
-          }}
-          onSuccess={() => {
-            setEditCentroData(null);
-          }}
           mode="edit"
           centroId={editCentroData.id}
           initialData={editCentroData}
+          onClose={() => {
+            setEditCentroData(null);
+          }}
+          onSuccess={() => {
+            setEditCentroData(null);
+          }}
         />
       )}
 
-      {/* Sala modal (create or edit) */}
       {salaModalState !== null && (
         <SalaModal
           open
+          mode={salaModalState.sala !== undefined ? 'edit' : 'create'}
+          centroId={salaModalState.centroId}
+          centroNombre={salaModalState.centroNombre}
+          salaId={salaModalState.sala?.id}
+          initialData={salaModalState.sala}
+          salaCode={salaModalState.salaCode}
           onClose={() => {
             setSalaModalState(null);
           }}
           onSuccess={() => {
             setSalaModalState(null);
           }}
-          mode={salaModalState.salaId !== undefined ? 'edit' : 'create'}
-          centroId={salaModalState.centroId}
-          centroNombre={salaModalState.centroNombre}
-          salaId={salaModalState.salaId}
-          initialData={salaModalState.sala}
         />
       )}
     </PageLayout>

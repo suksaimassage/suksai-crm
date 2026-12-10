@@ -1,145 +1,86 @@
 /**
- * WorkScheduleCalendar.tsx  —  v2
+ * WorkScheduleCalendar.tsx  —  v3 (redesign Fase 5 «Terapeutas · Horarios»)
  *
- * Bug fixes:
- *   - StyledShiftArea overflow: hidden  → eliminates cross/bleed artifact
- *   - EmployeeRow manages its own hover state  → no CSS display toggle, no reflow
- *   - Grid lines rendered exclusively by StyledGridLine  → no double-paint
+ * Layout: toolbar (‹ › + serif range · Hoy · Día/Semana/Mes · «Añadir horario»)
+ * above a card holding the current view, plus the «↻ Horario recurrente · solo
+ * lectura» legend below.
+ *   - Week  → therapist × day MATRIX (WeekMatrixView), HTML5 drag between cells
+ *             (another day and/or therapist) behind the «¿Mover este turno?»
+ *             confirm dialog.
+ *   - Day   → desktop/tablet: the pointer time-grid (move + resize + cross-row
+ *             reassignment); phones (< md): day strip + therapist list.
+ *   - Month → month grid with avatars per day.
+ * Pressing a shift: editable especifico → «Editar turno»; otherwise the «TURNO»
+ * detail popover («Recurrente · no editable» for recurrente occurrences).
  *
- * New features:
- *   - density prop (xs | sm | md) with dynamic row heights
- *   - Day view: pointer-based drag & drop (move + resize)
- *   - Week view: HTML5 drag between day columns with valid/invalid feedback
- *
- * SRP: UI orchestration only — state lives in hooks.
+ * SRP: UI orchestration only — state lives in hooks. React Compiler is NOT
+ * enabled: views are memo()ized and receive stable Maps/handlers (60 fps drag).
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useDayDnD, useWeekDnD, useWorkScheduleCalendar } from './WorkScheduleCalendar.hooks';
+import { useTheme } from 'styled-components';
+import {
+  useDayDnD,
+  useIsNarrowViewport,
+  useWorkScheduleCalendar,
+} from './WorkScheduleCalendar.hooks';
 import {
   buildMonthGrid,
+  buildToneIndex,
   computeShiftPosition,
   DEFAULT_SLOT_WIDTH,
   DEFAULT_VISIBLE_RANGE,
   DENSITY_CONFIG,
-  formatHourLabel,
-  formatTimeRange,
+  formatTimeRange24,
   getGridWidth,
-  getHeaderTitle,
+  getRangeTitle,
   getShiftsForEmployee,
   getVisibleHours,
   getWeekdayShort,
   isSameDay,
   minutesToTimeStr,
-  shiftDurationLabel,
   toDateKey,
 } from './WorkScheduleCalendar.utils';
 import type {
   Employee,
+  EmployeeTone,
   PendingReschedule,
   ScheduleDensity,
   ScheduleView,
   Shift,
-  ShiftColor,
   ShiftDraft,
-  ShiftDraftTipo,
   TRescheduleShape,
   VisibleHourRange,
   WorkScheduleCalendarProps,
 } from './WorkScheduleCalendar.types';
 import * as S from './WorkScheduleCalendar.styles';
+import * as R from './WorkScheduleCalendar.redesign.styles';
+import {
+  ChevLeftIcon,
+  ChevRightIcon,
+  ClockIcon,
+  PlusIcon,
+  RecurIcon,
+} from './WorkScheduleCalendar.icons';
+import { ShiftDetailAnchor, ShiftDetailProvider } from './ShiftDetail';
+import type { IShiftDetailContextValue } from './ShiftDetail';
+import { WeekMatrixView } from './WeekMatrixView';
+import { PhoneDayView } from './PhoneDayView';
+import { CreateShiftModal, EditShiftModal } from './ShiftModals';
 import { Avatar, AvatarGroup } from '@infra/components/ui/common/Avatar';
 import { Button } from '@infra/components/ui/common/Button';
-import { Dialog } from '@infra/components/ui/common/Dialog';
 import { Typography } from '@infra/components/ui/core/Typography';
+import { ActionDialog } from '@infra/components/ui/shared/ActionDialog';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
 const TINY_THRESHOLD_PX = 48;
 const DEFAULT_DENSITY: ScheduleDensity = 'md';
+const DEFAULT_SHIFT_MINUTES = 8 * 60;
+const VIEWS: readonly ScheduleView[] = ['day', 'week', 'month'];
 
-// ─── SVG Icons ────────────────────────────────────────────────────────────────
-
-const ChevLeft = () => (
-  <svg
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth={2.5}
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-  >
-    <polyline points="15 18 9 12 15 6" />
-  </svg>
-);
-
-const ChevRight = () => (
-  <svg
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth={2.5}
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-  >
-    <polyline points="9 18 15 12 9 6" />
-  </svg>
-);
-
-const XIcon = () => (
-  <svg
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth={2}
-    strokeLinecap="round"
-    aria-hidden="true"
-  >
-    <line x1="18" y1="6" x2="6" y2="18" />
-    <line x1="6" y1="6" x2="18" y2="18" />
-  </svg>
-);
-
-const EditIcon = () => (
-  <svg
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth={2}
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-  >
-    <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
-    <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
-  </svg>
-);
-
-const PlusIcon = () => (
-  <svg
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth={2}
-    strokeLinecap="round"
-    aria-hidden="true"
-  >
-    <line x1="12" y1="5" x2="12" y2="19" />
-    <line x1="5" y1="12" x2="19" y2="12" />
-  </svg>
-);
-
-// Padlock — non-colour cue that a shift is read-only (recurrente). Decorative;
-// the accessible name carries the read-only hint.
-const LockIcon = () => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden="true">
-    <rect x="5" y="11" width="14" height="10" rx="2" />
-    <path d="M8 11V7a4 4 0 0 1 8 0v4" />
-  </svg>
-);
+const hourLabel = (hour: number): string => `${String(hour).padStart(2, '0')}:00`;
 
 // ─── ViewSwitcher ─────────────────────────────────────────────────────────────
 
@@ -154,9 +95,9 @@ const ViewSwitcher: React.FC<{
     month: t('workSchedule.viewMonth'),
   };
   return (
-    <S.StyledViewSwitcher role="group" aria-label={t('workSchedule.calendarViewAriaLabel')}>
-      {(['day', 'week', 'month'] as ScheduleView[]).map((v) => (
-        <S.StyledViewBtn
+    <R.StyledSegment role="group" aria-label={t('workSchedule.calendarViewAriaLabel')}>
+      {VIEWS.map((v) => (
+        <R.StyledSegmentBtn
           key={v}
           type="button"
           $active={current === v}
@@ -166,9 +107,9 @@ const ViewSwitcher: React.FC<{
           aria-pressed={current === v}
         >
           {viewLabels[v]}
-        </S.StyledViewBtn>
+        </R.StyledSegmentBtn>
       ))}
-    </S.StyledViewSwitcher>
+    </R.StyledSegment>
   );
 });
 ViewSwitcher.displayName = 'ViewSwitcher';
@@ -199,7 +140,7 @@ const MonthView: React.FC<{
     [selectedDate, today, employees, dateEmployeeIndex],
   );
   const weekdayLabels = useMemo(
-    () => WEEKDAY_SEED_DATES.map((d) => getWeekdayShort(d, locale)),
+    () => WEEKDAY_SEED_DATES.map((d) => getWeekdayShort(d, locale).replace('.', '')),
     [locale],
   );
 
@@ -222,7 +163,7 @@ const MonthView: React.FC<{
                 key={key}
                 role="gridcell"
                 aria-label={t('workSchedule.monthDayCellAriaLabel', {
-                  date: day.date.toLocaleDateString(),
+                  date: day.date.toLocaleDateString(locale),
                   count: day.employees.length,
                 })}
                 $isCurrentMonth={day.isCurrentMonth}
@@ -254,148 +195,6 @@ const MonthView: React.FC<{
 });
 MonthView.displayName = 'MonthView';
 
-// ─── Week View ────────────────────────────────────────────────────────────────
-
-const WeekView: React.FC<{
-  weekDays: Date[];
-  today: Date;
-  selectedDate: Date;
-  employees: Employee[];
-  shiftIndex: Map<string, Shift[]>;
-  dateEmployeeIndex: Map<string, Set<string>>;
-  readOnlyHint: string;
-  onDayClick: (date: Date) => void;
-  onShiftClick: (shift: Shift) => void;
-  onCommit: (proposed: Shift, origin: Shift) => void;
-  isShiftReadOnly: (shift: Shift) => boolean;
-  locale: string;
-}> = React.memo(
-  ({
-    weekDays,
-    today,
-    selectedDate,
-    employees,
-    shiftIndex,
-    dateEmployeeIndex,
-    readOnlyHint,
-    onDayClick,
-    onShiftClick,
-    onCommit,
-    isShiftReadOnly,
-    locale,
-  }) => {
-    const { t } = useTranslation('terapeutas');
-    const {
-      draggingShiftId,
-      getDragOverState,
-      handleDragStart,
-      handleDragOver,
-      handleDragLeave,
-      handleDrop,
-      handleDragEnd,
-    } = useWeekDnD(shiftIndex, onCommit);
-
-    return (
-      <S.StyledWeekWrapper>
-        <S.StyledWeekGrid role="grid" aria-label={t('workSchedule.weeklyScheduleAriaLabel')}>
-          {weekDays.map((day) => {
-            const dateKey = toDateKey(day);
-            const isToday = isSameDay(day, today);
-            const isSelected = isSameDay(day, selectedDate);
-            const { isDragOver, isValidDrop } = getDragOverState(dateKey);
-            const employeeIds = dateEmployeeIndex.get(dateKey) ?? new Set<string>();
-            const dayEmployees = employees.filter((e) => employeeIds.has(e.id));
-
-            return (
-              <S.StyledWeekDayColumn
-                key={dateKey}
-                role="gridcell"
-                $isDragOver={isDragOver}
-                $isValidDrop={isValidDrop}
-                onDragOver={(e) => {
-                  handleDragOver(e, dateKey);
-                }}
-                onDragLeave={handleDragLeave}
-                onDrop={() => {
-                  handleDrop(dateKey);
-                }}
-              >
-                <S.StyledWeekDayHeader
-                  $isToday={isToday}
-                  $isSelected={isSelected}
-                  onClick={() => {
-                    onDayClick(day);
-                  }}
-                  aria-label={t('workSchedule.weekDayToDayViewAriaLabel', {
-                    date: day.toLocaleDateString(),
-                  })}
-                >
-                  <S.StyledWeekDayLabel>{getWeekdayShort(day, locale)}</S.StyledWeekDayLabel>
-                  <S.StyledWeekDayNumber $isToday={isToday}>{day.getDate()}</S.StyledWeekDayNumber>
-                </S.StyledWeekDayHeader>
-
-                <S.StyledWeekDayBody>
-                  {dayEmployees.length === 0 ? (
-                    <S.StyledWeekEmptyState>—</S.StyledWeekEmptyState>
-                  ) : (
-                    dayEmployees.map((emp) =>
-                      getShiftsForEmployee(emp.id, dateKey, shiftIndex).map((shift) => {
-                        // Read-only (recurrente): NOT draggable (fixes Latent
-                        // Defect #1 — was draggable then no-op'd at the handler).
-                        const readOnly = isShiftReadOnly(shift);
-                        const baseAriaLabel = `${emp.name} — ${formatTimeRange(shift.startTime, shift.endTime)}`;
-                        return (
-                          <S.StyledWeekEmployeeCard
-                            key={shift.id}
-                            draggable={!readOnly}
-                            $color={shift.color ?? 'primary'}
-                            $isDragging={draggingShiftId === shift.id}
-                            $readOnly={readOnly}
-                            onDragStart={
-                              readOnly
-                                ? undefined
-                                : () => {
-                                    handleDragStart(shift);
-                                  }
-                            }
-                            onDragEnd={readOnly ? undefined : handleDragEnd}
-                            onClick={() => {
-                              onShiftClick(shift);
-                            }}
-                            aria-label={
-                              readOnly ? `${baseAriaLabel} ${readOnlyHint}` : baseAriaLabel
-                            }
-                          >
-                            {readOnly && (
-                              <S.StyledShiftLockGlyph>
-                                <LockIcon />
-                              </S.StyledShiftLockGlyph>
-                            )}
-                            <Avatar name={emp.name} src={emp.avatarSrc} size="xs" />
-                            <S.StyledWeekEmployeeName>{emp.name}</S.StyledWeekEmployeeName>
-                            <S.StyledWeekShiftTime>
-                              {formatTimeRange(shift.startTime, shift.endTime)}
-                            </S.StyledWeekShiftTime>
-                            {/* Non-color cue for read-only recurrente shifts (WCAG 1.4.1) */}
-                            {shift.label && (
-                              <S.StyledWeekShiftTime>{shift.label}</S.StyledWeekShiftTime>
-                            )}
-                          </S.StyledWeekEmployeeCard>
-                        );
-                      }),
-                    )
-                  )}
-                </S.StyledWeekDayBody>
-              </S.StyledWeekDayColumn>
-            );
-          })}
-        </S.StyledWeekGrid>
-      </S.StyledWeekWrapper>
-    );
-  },
-);
-WeekView.displayName = 'WeekView';
-
 // ─── EmployeeRow (Day View) ───────────────────────────────────────────────────
 //
 // Isolated memoized component so hover state is LOCAL.
@@ -405,6 +204,7 @@ WeekView.displayName = 'WeekView';
 interface EmployeeRowProps {
   employee: Employee;
   empIndex: number;
+  tone: EmployeeTone;
   shifts: Shift[];
   density: ScheduleDensity;
   dateKey: string;
@@ -419,6 +219,8 @@ interface EmployeeRowProps {
   rulerHeight: number;
   allEmployees: Employee[];
   readOnlyHint: string;
+  canCreate: boolean;
+  canMove: boolean;
   onShiftClick: (shift: Shift) => void;
   onAddShift: (draft: ShiftDraft) => void;
   isShiftReadOnly: (shift: Shift) => boolean;
@@ -429,6 +231,7 @@ const EmployeeRow: React.FC<EmployeeRowProps> = React.memo(
   ({
     employee,
     empIndex,
+    tone,
     shifts,
     density,
     dateKey,
@@ -442,16 +245,13 @@ const EmployeeRow: React.FC<EmployeeRowProps> = React.memo(
     rulerHeight,
     allEmployees,
     readOnlyHint,
+    canCreate,
+    canMove,
     onShiftClick,
     onAddShift,
     isShiftReadOnly,
     beginDragIntent,
   }) => {
-    /**
-     * Hover state lives here — isolated from parent.
-     * React schedules this as a batched low-priority update so it never
-     * causes a cascading re-render chain up the tree.
-     */
     const { t } = useTranslation('terapeutas');
     const [isHovered, setIsHovered] = useState(false);
 
@@ -464,7 +264,7 @@ const EmployeeRow: React.FC<EmployeeRowProps> = React.memo(
         date: dateKey,
         startTime: minutesToTimeStr(visibleRange.startHour * 60),
         endTime: minutesToTimeStr(
-          Math.min(visibleRange.startHour * 60 + 480, visibleRange.endHour * 60),
+          Math.min(visibleRange.startHour * 60 + DEFAULT_SHIFT_MINUTES, visibleRange.endHour * 60),
         ),
       });
     }, [employee.id, dateKey, visibleRange, onAddShift]);
@@ -486,7 +286,17 @@ const EmployeeRow: React.FC<EmployeeRowProps> = React.memo(
           $labelWidth={config.labelWidth}
           role="rowheader"
         >
-          {config.showAvatar && <Avatar name={employee.name} src={employee.avatarSrc} size="sm" />}
+          {config.showAvatar && (
+            <R.StyledToneAvatar $tone={tone} aria-hidden="true">
+              {employee.name
+                .trim()
+                .split(/\s+/)
+                .slice(0, 2)
+                .map((w) => w.charAt(0))
+                .join('')
+                .toUpperCase()}
+            </R.StyledToneAvatar>
+          )}
           <S.StyledEmployeeInfo>
             <S.StyledEmployeeName>{employee.name}</S.StyledEmployeeName>
             {config.showRole && employee.role && (
@@ -509,32 +319,69 @@ const EmployeeRow: React.FC<EmployeeRowProps> = React.memo(
             const isSelected = selectedShiftId === shift.id;
             const isDragging = draggingId === shift.id;
             const label = shift.label ?? employee.name;
-            // Read-only (recurrente): non-draggable + non-resizable + lock cue.
+            // Read-only (recurrente): non-draggable + non-resizable + ↻ cue.
             // The accessible name gets the read-only hint (non-colour SR cue).
             const readOnly = isShiftReadOnly(shift);
-            const baseAriaLabel = `${label}: ${formatTimeRange(shift.startTime, shift.endTime)}`;
+            const draggable = canMove && !readOnly;
+            const baseAriaLabel = `${label}: ${formatTimeRange24(shift.startTime, shift.endTime)}`;
 
             return (
-              <S.StyledShiftBlock
-                key={shift.id}
-                $left={`${left}px`}
-                $width={`${width}px`}
-                $color={shift.color ?? 'primary'}
-                $isSelected={isSelected}
-                $isDragging={isDragging}
-                $isTiny={isTiny}
-                $readOnly={readOnly}
-                aria-label={readOnly ? `${baseAriaLabel} ${readOnlyHint}` : baseAriaLabel}
-                aria-pressed={isSelected}
-                onPointerDown={
-                  readOnly
-                    ? undefined
-                    : (e) => {
+              <ShiftDetailAnchor key={shift.id} shift={shift}>
+                <S.StyledShiftBlock
+                  type="button"
+                  $left={`${left}px`}
+                  $width={`${width}px`}
+                  $color={shift.color ?? tone}
+                  $isSelected={isSelected}
+                  $isDragging={isDragging}
+                  $isTiny={isTiny}
+                  $readOnly={!draggable}
+                  aria-label={readOnly ? `${baseAriaLabel} ${readOnlyHint}` : baseAriaLabel}
+                  aria-pressed={isSelected}
+                  onPointerDown={
+                    !draggable
+                      ? undefined
+                      : (e) => {
+                          if (!containerElRef.current) return;
+                          // Compute cursor offset within the block for natural grab
+                          const rect = e.currentTarget.getBoundingClientRect();
+                          const pointerOffsetX = e.clientX - rect.left;
+                          beginDragIntent('move', shift, empIndex, e, {
+                            employees: allEmployees,
+                            containerEl: containerElRef.current,
+                            rulerHeight,
+                            labelWidth: config.labelWidth,
+                            slotWidth,
+                            rowHeight: config.rowHeight,
+                            visibleRange,
+                            pointerOffsetX,
+                          });
+                        }
+                  }
+                  onClick={(e) => {
+                    // Only fire click if this was NOT a drag session
+                    e.stopPropagation();
+                    onShiftClick(shift);
+                  }}
+                >
+                  {readOnly && (
+                    <S.StyledShiftLockGlyph>
+                      <RecurIcon />
+                    </S.StyledShiftLockGlyph>
+                  )}
+                  <S.StyledShiftBlockLabel $isTiny={isTiny}>{label}</S.StyledShiftBlockLabel>
+                  <S.StyledShiftBlockTime $isTiny={isTiny}>
+                    {formatTimeRange24(shift.startTime, shift.endTime)}
+                  </S.StyledShiftBlockTime>
+
+                  {/* Resize handle — right edge drag. Not rendered for read-only
+                      shifts (recurrente cannot be resized). */}
+                  {draggable && (
+                    <S.StyledResizeHandle
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
                         if (!containerElRef.current) return;
-                        // Compute cursor offset within the block for natural grab
-                        const rect = e.currentTarget.getBoundingClientRect();
-                        const pointerOffsetX = e.clientX - rect.left;
-                        beginDragIntent('move', shift, empIndex, e, {
+                        beginDragIntent('resize', shift, empIndex, e, {
                           employees: allEmployees,
                           containerEl: containerElRef.current,
                           rulerHeight,
@@ -542,47 +389,13 @@ const EmployeeRow: React.FC<EmployeeRowProps> = React.memo(
                           slotWidth,
                           rowHeight: config.rowHeight,
                           visibleRange,
-                          pointerOffsetX,
                         });
-                      }
-                }
-                onClick={(e) => {
-                  // Only fire click if this was NOT a drag session
-                  e.stopPropagation();
-                  onShiftClick(shift);
-                }}
-              >
-                {readOnly && (
-                  <S.StyledShiftLockGlyph>
-                    <LockIcon />
-                  </S.StyledShiftLockGlyph>
-                )}
-                <S.StyledShiftBlockLabel $isTiny={isTiny}>{label}</S.StyledShiftBlockLabel>
-                <S.StyledShiftBlockTime $isTiny={isTiny}>
-                  {formatTimeRange(shift.startTime, shift.endTime)}
-                </S.StyledShiftBlockTime>
-
-                {/* Resize handle — right edge drag. Not rendered for read-only
-                    shifts (recurrente cannot be resized). */}
-                {!readOnly && (
-                  <S.StyledResizeHandle
-                    onPointerDown={(e) => {
-                      e.stopPropagation();
-                      if (!containerElRef.current) return;
-                      beginDragIntent('resize', shift, empIndex, e, {
-                        employees: allEmployees,
-                        containerEl: containerElRef.current,
-                        rulerHeight,
-                        labelWidth: config.labelWidth,
-                        slotWidth,
-                        rowHeight: config.rowHeight,
-                        visibleRange,
-                      });
-                    }}
-                    aria-label={t('workSchedule.resizeShiftAriaLabel')}
-                  />
-                )}
-              </S.StyledShiftBlock>
+                      }}
+                      aria-label={t('workSchedule.resizeShiftAriaLabel')}
+                    />
+                  )}
+                </S.StyledShiftBlock>
+              </ShiftDetailAnchor>
             );
           })}
 
@@ -591,7 +404,7 @@ const EmployeeRow: React.FC<EmployeeRowProps> = React.memo(
           Only mounts when the row is hovered AND has no shifts.
           This avoids layout reflows caused by display:none→flex toggling.
         */}
-          {!hasShifts && isHovered && (
+          {canCreate && !hasShifts && isHovered && (
             <S.StyledAddShiftBtn
               type="button"
               onClick={handleAddClick}
@@ -608,17 +421,20 @@ const EmployeeRow: React.FC<EmployeeRowProps> = React.memo(
 );
 EmployeeRow.displayName = 'EmployeeRow';
 
-// ─── Day View ─────────────────────────────────────────────────────────────────
+// ─── Day View (desktop / tablet time grid) ───────────────────────────────────
 
 interface DayViewProps {
   date: Date;
   employees: Employee[];
+  toneById: ReadonlyMap<string, EmployeeTone>;
   shiftIndex: Map<string, Shift[]>;
   visibleRange: VisibleHourRange;
   slotWidth: number;
   density: ScheduleDensity;
   selectedShiftId: string | null;
   readOnlyHint: string;
+  canCreate: boolean;
+  canMove: boolean;
   onShiftClick: (shift: Shift) => void;
   onAddShift: (draft: ShiftDraft) => void;
   onCommit: (proposed: Shift, origin: Shift) => void;
@@ -629,12 +445,15 @@ const DayView: React.FC<DayViewProps> = React.memo(
   ({
     date,
     employees,
+    toneById,
     shiftIndex,
     visibleRange,
     slotWidth,
     density,
     selectedShiftId,
     readOnlyHint,
+    canCreate,
+    canMove,
     onShiftClick,
     onAddShift,
     onCommit,
@@ -686,8 +505,7 @@ const DayView: React.FC<DayViewProps> = React.memo(
         role="grid"
         // Keyboard-reachable horizontal-scroll region (WCAG 2.1.1): focusable so
         // arrow keys can pan the Day grid when it overflows its column. NOT
-        // autofocused — focus only lands here on an explicit Tab from the user,
-        // preserving the panel's focus-on-tab contract (no unexpected focus move).
+        // autofocused — focus only lands here on an explicit Tab from the user.
         tabIndex={0}
         aria-label={t('workSchedule.dailyScheduleAriaLabel')}
       >
@@ -702,7 +520,7 @@ const DayView: React.FC<DayViewProps> = React.memo(
             <S.StyledTimeRuler $gridWidth={gridWidth} aria-hidden="true">
               {visibleHours.map((hour) => (
                 <S.StyledHourTick key={hour} $slotWidth={slotWidth}>
-                  <S.StyledHourTickLabel>{formatHourLabel(hour)}</S.StyledHourTickLabel>
+                  <S.StyledHourTickLabel>{hourLabel(hour)}</S.StyledHourTickLabel>
                 </S.StyledHourTick>
               ))}
             </S.StyledTimeRuler>
@@ -717,6 +535,7 @@ const DayView: React.FC<DayViewProps> = React.memo(
                   key={emp.id}
                   employee={emp}
                   empIndex={idx}
+                  tone={toneById.get(emp.id) ?? 'e'}
                   shifts={empShifts}
                   density={density}
                   dateKey={dateKey}
@@ -730,6 +549,8 @@ const DayView: React.FC<DayViewProps> = React.memo(
                   rulerHeight={rulerHeight}
                   allEmployees={employees}
                   readOnlyHint={readOnlyHint}
+                  canCreate={canCreate}
+                  canMove={canMove}
                   onShiftClick={onShiftClick}
                   onAddShift={onAddShift}
                   isShiftReadOnly={isShiftReadOnly}
@@ -751,7 +572,7 @@ const DayView: React.FC<DayViewProps> = React.memo(
             >
               <S.StyledDragGhostLabel>{dragPreview.employeeName}</S.StyledDragGhostLabel>
               <S.StyledDragGhostTime>
-                {formatTimeRange(dragPreview.previewStartTime, dragPreview.previewEndTime)}
+                {formatTimeRange24(dragPreview.previewStartTime, dragPreview.previewEndTime)}
               </S.StyledDragGhostTime>
               {/* Cross-row reassignment: name the new therapist (non-colour cue). */}
               {dragPreview.isReassignment && (
@@ -768,526 +589,7 @@ const DayView: React.FC<DayViewProps> = React.memo(
 );
 DayView.displayName = 'DayView';
 
-// ─── Detail Panel ─────────────────────────────────────────────────────────────
-
-const DetailPanel: React.FC<{
-  shift: Shift | null;
-  employee: Employee | undefined;
-  open: boolean;
-  onClose: () => void;
-  onEdit: (shift: Shift) => void;
-}> = React.memo(({ shift, employee, open, onClose, onEdit }) => {
-  const { t } = useTranslation('terapeutas');
-  useEffect(() => {
-    if (!open) return;
-    const h = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    document.addEventListener('keydown', h);
-    return () => {
-      document.removeEventListener('keydown', h);
-    };
-  }, [open, onClose]);
-
-  return (
-    <>
-      <S.StyledPanelOverlay $open={open} onClick={onClose} aria-hidden="true" />
-      <S.StyledPanel
-        $open={open}
-        role="dialog"
-        aria-modal="true"
-        aria-label={
-          shift
-            ? t('workSchedule.detailPanel.shiftAriaLabel', {
-                name: shift.label ?? employee?.name ?? '',
-              })
-            : t('workSchedule.detailPanel.shiftDetailsAriaLabel')
-        }
-      >
-        {shift && (
-          <>
-            <S.StyledPanelColorBar $color={shift.color ?? 'primary'} />
-            <S.StyledPanelHeader>
-              <S.StyledPanelTitleGroup>
-                <S.StyledPanelTitle>
-                  {shift.label ?? employee?.name ?? t('workSchedule.detailPanel.shiftFallback')}
-                </S.StyledPanelTitle>
-                <S.StyledPanelSubtitle>{shift.date}</S.StyledPanelSubtitle>
-              </S.StyledPanelTitleGroup>
-              <S.StyledIconBtn onClick={onClose} aria-label={t('workSchedule.closePanelAriaLabel')}>
-                <XIcon />
-              </S.StyledIconBtn>
-            </S.StyledPanelHeader>
-
-            <S.StyledPanelBody>
-              {employee && (
-                <S.StyledPanelSection>
-                  <S.StyledPanelSectionLabel>
-                    {t('workSchedule.detailPanel.employee')}
-                  </S.StyledPanelSectionLabel>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <Avatar name={employee.name} src={employee.avatarSrc} size="sm" />
-                    <div>
-                      <S.StyledPanelSectionValue>{employee.name}</S.StyledPanelSectionValue>
-                      {employee.role && (
-                        <Typography variant="caption2" color="tertiary">
-                          {employee.role}
-                        </Typography>
-                      )}
-                    </div>
-                  </div>
-                </S.StyledPanelSection>
-              )}
-              <S.StyledPanelSection>
-                <S.StyledPanelSectionLabel>
-                  {t('workSchedule.detailPanel.time')}
-                </S.StyledPanelSectionLabel>
-                <S.StyledPanelSectionValue>
-                  {formatTimeRange(shift.startTime, shift.endTime)}
-                </S.StyledPanelSectionValue>
-              </S.StyledPanelSection>
-              <S.StyledPanelSection>
-                <S.StyledPanelSectionLabel>
-                  {t('workSchedule.detailPanel.duration')}
-                </S.StyledPanelSectionLabel>
-                <S.StyledPanelSectionValue>
-                  {shiftDurationLabel(shift.startTime, shift.endTime)}
-                </S.StyledPanelSectionValue>
-              </S.StyledPanelSection>
-              {shift.note && (
-                <S.StyledPanelSection>
-                  <S.StyledPanelSectionLabel>
-                    {t('workSchedule.detailPanel.notes')}
-                  </S.StyledPanelSectionLabel>
-                  <S.StyledPanelSectionValue>{shift.note}</S.StyledPanelSectionValue>
-                </S.StyledPanelSection>
-              )}
-            </S.StyledPanelBody>
-
-            <S.StyledPanelFooter>
-              <Button type="button" size="sm" variant="outlined" color="neutral" onClick={onClose}>
-                {t('workSchedule.closeAriaLabel')}
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="solid"
-                color="primary"
-                iconStart={<EditIcon />}
-                onClick={() => {
-                  onEdit(shift);
-                }}
-                aria-label={t('workSchedule.editShiftAriaLabel')}
-              >
-                {t('workSchedule.editShiftAriaLabel')}
-              </Button>
-            </S.StyledPanelFooter>
-          </>
-        )}
-      </S.StyledPanel>
-    </>
-  );
-});
-DetailPanel.displayName = 'DetailPanel';
-
-// ─── Edit Modal ───────────────────────────────────────────────────────────────
-
-const EditModal: React.FC<{
-  shift: Shift | null;
-  employees: Employee[];
-  open: boolean;
-  onClose: () => void;
-  onSave: (shift: Shift) => void;
-  onDelete: (id: string) => void;
-}> = React.memo(({ shift, employees, open, onClose, onSave, onDelete }) => {
-  const { t } = useTranslation('terapeutas');
-  const [local, setLocal] = useState<Shift | null>(null);
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- sync the incoming shift prop into a local editable copy (documented prop→state exception)
-    if (shift) setLocal({ ...shift });
-  }, [shift]);
-  useEffect(() => {
-    if (!open) return;
-    const h = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    document.addEventListener('keydown', h);
-    return () => {
-      document.removeEventListener('keydown', h);
-    };
-  }, [open, onClose]);
-
-  if (!local) return null;
-
-  const update = <K extends keyof Shift>(key: K, value: Shift[K]) => {
-    setLocal((prev) => (prev ? { ...prev, [key]: value } : prev));
-  };
-
-  return (
-    <S.StyledModalOverlay
-      $open={open}
-      role="dialog"
-      aria-modal="true"
-      aria-label={t('workSchedule.editShiftAriaLabel')}
-    >
-      <S.StyledModalCard>
-        <S.StyledModalHeader>
-          <S.StyledModalTitle>{t('workSchedule.editModal.title')}</S.StyledModalTitle>
-          <S.StyledIconBtn onClick={onClose} aria-label={t('workSchedule.closeAriaLabel')}>
-            <XIcon />
-          </S.StyledIconBtn>
-        </S.StyledModalHeader>
-
-        <S.StyledModalBody>
-          <S.StyledFormField>
-            <S.StyledFormLabel htmlFor="edit-emp">
-              {t('workSchedule.editModal.employee')}
-            </S.StyledFormLabel>
-            <S.StyledFormSelect
-              id="edit-emp"
-              value={local.employeeId}
-              onChange={(e) => {
-                update('employeeId', e.target.value);
-              }}
-            >
-              {employees.map((emp) => (
-                <option key={emp.id} value={emp.id}>
-                  {emp.name}
-                </option>
-              ))}
-            </S.StyledFormSelect>
-          </S.StyledFormField>
-
-          <S.StyledFormField>
-            <S.StyledFormLabel htmlFor="edit-date">
-              {t('workSchedule.editModal.date')}
-            </S.StyledFormLabel>
-            <S.StyledFormInput
-              id="edit-date"
-              type="date"
-              value={local.date}
-              onChange={(e) => {
-                update('date', e.target.value);
-              }}
-            />
-          </S.StyledFormField>
-
-          <S.StyledFormRow>
-            <S.StyledFormField>
-              <S.StyledFormLabel htmlFor="edit-start">
-                {t('workSchedule.editModal.start')}
-              </S.StyledFormLabel>
-              <S.StyledFormInput
-                id="edit-start"
-                type="time"
-                value={local.startTime}
-                onChange={(e) => {
-                  update('startTime', e.target.value);
-                }}
-              />
-            </S.StyledFormField>
-            <S.StyledFormField>
-              <S.StyledFormLabel htmlFor="edit-end">
-                {t('workSchedule.editModal.end')}
-              </S.StyledFormLabel>
-              <S.StyledFormInput
-                id="edit-end"
-                type="time"
-                value={local.endTime}
-                onChange={(e) => {
-                  update('endTime', e.target.value);
-                }}
-              />
-            </S.StyledFormField>
-          </S.StyledFormRow>
-
-          <S.StyledFormField>
-            <S.StyledFormLabel htmlFor="edit-label">
-              {t('workSchedule.editModal.label')}
-            </S.StyledFormLabel>
-            <S.StyledFormInput
-              id="edit-label"
-              type="text"
-              placeholder={t('workSchedule.editModal.labelPlaceholder')}
-              value={local.label ?? ''}
-              onChange={(e) => {
-                update('label', e.target.value || undefined);
-              }}
-            />
-          </S.StyledFormField>
-
-          <S.StyledFormField>
-            <S.StyledFormLabel htmlFor="edit-color">
-              {t('workSchedule.editModal.color')}
-            </S.StyledFormLabel>
-            <S.StyledFormSelect
-              id="edit-color"
-              value={local.color ?? 'primary'}
-              onChange={(e) => {
-                update('color', e.target.value as ShiftColor);
-              }}
-            >
-              <option value="primary">{t('workSchedule.editModal.colorPrimary')}</option>
-              <option value="secondary">{t('workSchedule.editModal.colorSecondary')}</option>
-              <option value="success">{t('workSchedule.editModal.colorSuccess')}</option>
-              <option value="warning">{t('workSchedule.editModal.colorWarning')}</option>
-              <option value="error">{t('workSchedule.editModal.colorError')}</option>
-            </S.StyledFormSelect>
-          </S.StyledFormField>
-
-          <S.StyledFormField>
-            <S.StyledFormLabel htmlFor="edit-note">
-              {t('workSchedule.editModal.notes')}
-            </S.StyledFormLabel>
-            <S.StyledFormTextarea
-              id="edit-note"
-              placeholder={t('workSchedule.editModal.notesPlaceholder')}
-              value={local.note ?? ''}
-              onChange={(e) => {
-                update('note', e.target.value || undefined);
-              }}
-            />
-          </S.StyledFormField>
-        </S.StyledModalBody>
-
-        <S.StyledModalFooter>
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            color="error"
-            onClick={() => {
-              onDelete(local.id);
-            }}
-          >
-            {t('workSchedule.editModal.delete')}
-          </Button>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <Button type="button" size="sm" variant="outlined" color="neutral" onClick={onClose}>
-              {t('workSchedule.editModal.cancel')}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="solid"
-              color="primary"
-              onClick={() => {
-                onSave(local);
-              }}
-            >
-              {t('workSchedule.editModal.save')}
-            </Button>
-          </div>
-        </S.StyledModalFooter>
-      </S.StyledModalCard>
-    </S.StyledModalOverlay>
-  );
-});
-EditModal.displayName = 'EditModal';
-
-// ─── Create Modal ─────────────────────────────────────────────────────────────
-
-// Day-of-week values follow the DB convention (1=Monday … 7=Sunday).
-// Labels are resolved at render time via t('workSchedule.weekdays.<n>') so they
-// react to language switches — never hardcode them at module load.
-const DIA_SEMANA_VALUES: readonly number[] = [1, 2, 3, 4, 5, 6, 7];
-
-const CreateModal: React.FC<{
-  draft: ShiftDraft | null;
-  employees: Employee[];
-  open: boolean;
-  onClose: () => void;
-  onCreate: (draft: ShiftDraft) => void;
-}> = React.memo(({ draft, employees, open, onClose, onCreate }) => {
-  const { t } = useTranslation('terapeutas');
-  const [local, setLocal] = useState<ShiftDraft | null>(null);
-
-  useEffect(() => {
-    if (!draft) return;
-    const normalized: ShiftDraft = {
-      ...draft,
-      tipo: draft.tipo ?? 'especifico',
-      diaSemana: draft.diaSemana ?? 1,
-    };
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- sync the incoming draft prop into a local editable copy (documented prop→state exception)
-    setLocal(normalized);
-  }, [draft]);
-  useEffect(() => {
-    if (!open) return;
-    const h = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    document.addEventListener('keydown', h);
-    return () => {
-      document.removeEventListener('keydown', h);
-    };
-  }, [open, onClose]);
-
-  if (!local) return null;
-
-  const update = <K extends keyof ShiftDraft>(key: K, value: ShiftDraft[K]) => {
-    setLocal((prev) => (prev ? { ...prev, [key]: value } : prev));
-  };
-
-  const activeTipo: ShiftDraftTipo = local.tipo ?? 'especifico';
-
-  return (
-    <S.StyledModalOverlay
-      $open={open}
-      role="dialog"
-      aria-modal="true"
-      aria-label={t('workSchedule.addShiftAriaLabel')}
-    >
-      <S.StyledModalCard>
-        <S.StyledModalHeader>
-          <S.StyledModalTitle>{t('workSchedule.addShiftTitle')}</S.StyledModalTitle>
-          <S.StyledIconBtn onClick={onClose} aria-label={t('workSchedule.closeAriaLabel')}>
-            <XIcon />
-          </S.StyledIconBtn>
-        </S.StyledModalHeader>
-
-        <S.StyledModalBody>
-          {/* ── Terapeuta ── */}
-          <S.StyledFormField>
-            <S.StyledFormLabel htmlFor="create-emp">
-              {t('workSchedule.terapeutaLabel')}
-            </S.StyledFormLabel>
-            <S.StyledFormSelect
-              id="create-emp"
-              value={local.employeeId}
-              onChange={(e) => {
-                update('employeeId', e.target.value);
-              }}
-            >
-              {employees.map((emp) => (
-                <option key={emp.id} value={emp.id}>
-                  {emp.name}
-                </option>
-              ))}
-            </S.StyledFormSelect>
-          </S.StyledFormField>
-
-          {/* ── Tipo de horario (radio) ── */}
-          <S.StyledFormField>
-            <S.StyledFormLabel as="span">{t('workSchedule.tipoHorarioLabel')}</S.StyledFormLabel>
-            <S.StyledTipoRadioGroup
-              role="radiogroup"
-              aria-label={t('workSchedule.tipoHorarioAriaLabel')}
-            >
-              {(['especifico', 'recurrente'] as const).map((tipoValue) => (
-                <S.StyledTipoRadioLabel key={tipoValue}>
-                  <input
-                    type="radio"
-                    name="tipo-horario"
-                    value={tipoValue}
-                    checked={activeTipo === tipoValue}
-                    onChange={() => {
-                      update('tipo', tipoValue);
-                    }}
-                  />
-                  {tipoValue === 'especifico'
-                    ? t('workSchedule.tipoEspecifico')
-                    : t('workSchedule.tipoRecurrente')}
-                </S.StyledTipoRadioLabel>
-              ))}
-            </S.StyledTipoRadioGroup>
-          </S.StyledFormField>
-
-          {/* ── Fecha (especifico) / Día de semana (recurrente) ── */}
-          {activeTipo === 'especifico' ? (
-            <S.StyledFormField>
-              <S.StyledFormLabel htmlFor="create-date">
-                {t('workSchedule.fechaLabel')}
-              </S.StyledFormLabel>
-              <S.StyledFormInput
-                id="create-date"
-                type="date"
-                value={local.date}
-                onChange={(e) => {
-                  update('date', e.target.value);
-                }}
-              />
-            </S.StyledFormField>
-          ) : (
-            <S.StyledFormField>
-              <S.StyledFormLabel htmlFor="create-dia">
-                {t('workSchedule.diaSemanaLabel')}
-              </S.StyledFormLabel>
-              <S.StyledFormSelect
-                id="create-dia"
-                value={local.diaSemana ?? 1}
-                onChange={(e) => {
-                  update('diaSemana', Number(e.target.value));
-                }}
-              >
-                {DIA_SEMANA_VALUES.map((d) => (
-                  <option key={d} value={d}>
-                    {t(`workSchedule.weekdays.${d}`)}
-                  </option>
-                ))}
-              </S.StyledFormSelect>
-            </S.StyledFormField>
-          )}
-
-          {/* ── Horas ── */}
-          <S.StyledFormRow>
-            <S.StyledFormField>
-              <S.StyledFormLabel htmlFor="create-start">
-                {t('workSchedule.horaInicioLabel')}
-              </S.StyledFormLabel>
-              <S.StyledFormInput
-                id="create-start"
-                type="time"
-                value={local.startTime}
-                onChange={(e) => {
-                  update('startTime', e.target.value);
-                }}
-              />
-            </S.StyledFormField>
-            <S.StyledFormField>
-              <S.StyledFormLabel htmlFor="create-end">
-                {t('workSchedule.horaFinLabel')}
-              </S.StyledFormLabel>
-              <S.StyledFormInput
-                id="create-end"
-                type="time"
-                value={local.endTime}
-                onChange={(e) => {
-                  update('endTime', e.target.value);
-                }}
-              />
-            </S.StyledFormField>
-          </S.StyledFormRow>
-        </S.StyledModalBody>
-
-        <S.StyledModalFooter>
-          <div />
-          <div style={{ display: 'flex', gap: 8 }}>
-            <Button type="button" size="sm" variant="outlined" color="neutral" onClick={onClose}>
-              {t('workSchedule.cancelar')}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="solid"
-              color="primary"
-              iconStart={<PlusIcon />}
-              onClick={() => {
-                onCreate(local);
-              }}
-            >
-              {t('workSchedule.añadir')}
-            </Button>
-          </div>
-        </S.StyledModalFooter>
-      </S.StyledModalCard>
-    </S.StyledModalOverlay>
-  );
-});
-CreateModal.displayName = 'CreateModal';
-
-// ─── Reschedule confirm Dialog body ───────────────────────────────────────────
+// ─── Reschedule confirm body («¿Mover este turno?») ──────────────────────────
 
 // Dialog title key by change shape (Designer §4.4).
 const rescheduleDialogTitleKey = (shape: TRescheduleShape): string => {
@@ -1301,104 +603,62 @@ const rescheduleDialogTitleKey = (shape: TRescheduleShape): string => {
   }
 };
 
-// "YYYY-MM-DD" → locale-formatted day (e.g. "jue 12 jun"). Local-date safe:
-// builds a Date at local midnight to avoid the UTC off-by-one.
-const formatShiftDate = (date: string, locale: string): string =>
-  new Date(`${date}T00:00:00`).toLocaleDateString(locale, {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-  });
+// "YYYY-MM-DD" → locale day. Local-date safe (local midnight, no UTC off-by-one).
+const formatShiftDate = (
+  date: string,
+  locale: string,
+  weekday: 'long' | 'short',
+  month: 'long' | 'short',
+): string =>
+  new Date(`${date}T00:00:00`).toLocaleDateString(locale, { weekday, day: 'numeric', month });
 
 /**
- * Composed Dialog body for a drag reschedule — three shapes (time / employee /
- * both, Designer §2). Context line on top, then an emphasised FROM/TO pair. The
- * reassignment badge carries text (non-colour cue) for the employee/both shapes.
+ * De / A rows of the move dialog — three shapes (time / employee / both). A
+ * day change adds the date to the values; a reassignment adds the text badge
+ * (non-colour cue).
  */
-const RescheduleSummary: React.FC<{
+const RescheduleRows: React.FC<{
   pending: PendingReschedule;
   locale: string;
   employeeNameById: (id: string) => string;
 }> = ({ pending, locale, employeeNameById }) => {
   const { t } = useTranslation('terapeutas');
   const { origin, proposed, shape } = pending;
-
-  const fromTime = t('workSchedule.confirmReschedule.timeValue', {
-    horaInicio: origin.startTime,
-    horaFin: origin.endTime,
-  });
-  const toTime = t('workSchedule.confirmReschedule.timeValue', {
-    horaInicio: proposed.startTime,
-    horaFin: proposed.endTime,
-  });
+  const dateChanged = origin.date !== proposed.date;
   const fromEmployee = employeeNameById(origin.employeeId);
   const toEmployee = employeeNameById(proposed.employeeId);
-  const proposedDate = formatShiftDate(proposed.date, locale);
 
-  // Context line: time-only → "{therapist} · {date}"; employee/both → keep the
-  // shared day (+ time for employee-only where time is unchanged).
-  const context =
-    shape === 'time'
-      ? t('workSchedule.confirmReschedule.contextDay', {
-          therapist: fromEmployee,
-          fecha: proposedDate,
-        })
-      : shape === 'employee'
-        ? t('workSchedule.confirmReschedule.contextDayTime', {
-            fecha: proposedDate,
-            horaInicio: proposed.startTime,
-            horaFin: proposed.endTime,
-          })
-        : t('workSchedule.confirmReschedule.contextDateOnly', { fecha: proposedDate });
-
-  // FROM/TO values by shape.
-  const fromValue =
-    shape === 'time'
-      ? fromTime
-      : shape === 'employee'
-        ? fromEmployee
-        : t('workSchedule.confirmReschedule.employeeAndTimeValue', {
-            therapist: fromEmployee,
-            horaInicio: origin.startTime,
-            horaFin: origin.endTime,
-          });
-  const toValue =
-    shape === 'time'
-      ? toTime
-      : shape === 'employee'
-        ? toEmployee
-        : t('workSchedule.confirmReschedule.employeeAndTimeValue', {
-            therapist: toEmployee,
-            horaInicio: proposed.startTime,
-            horaFin: proposed.endTime,
-          });
+  const valueFor = (shift: Shift, therapist: string): string => {
+    const fecha = formatShiftDate(shift.date, locale, 'short', 'short');
+    const times = { horaInicio: shift.startTime, horaFin: shift.endTime };
+    if (shape === 'employee') return therapist;
+    if (shape === 'time') {
+      return dateChanged
+        ? t('workSchedule.confirmReschedule.dateTimeValue', { fecha, ...times })
+        : t('workSchedule.confirmReschedule.timeValue', times);
+    }
+    return dateChanged
+      ? t('workSchedule.confirmReschedule.employeeDateTimeValue', { therapist, fecha, ...times })
+      : t('workSchedule.confirmReschedule.employeeAndTimeValue', { therapist, ...times });
+  };
 
   return (
-    <S.StyledShiftRescheduleSummary>
-      <S.StyledRescheduleContext>{context}</S.StyledRescheduleContext>
-      <S.StyledRescheduleChange>
-        <S.StyledRescheduleRow>
-          <S.StyledRescheduleLabel>
-            {t('workSchedule.confirmReschedule.fromLabel')}
-          </S.StyledRescheduleLabel>
-          <S.StyledRescheduleFromValue>{fromValue}</S.StyledRescheduleFromValue>
-        </S.StyledRescheduleRow>
-        <S.StyledRescheduleRow>
-          <S.StyledRescheduleLabel>
-            {t('workSchedule.confirmReschedule.toLabel')}
-          </S.StyledRescheduleLabel>
-          <S.StyledRescheduleToValue>{toValue}</S.StyledRescheduleToValue>
-          {shape !== 'time' && (
-            <S.StyledReassignBadge>
-              {t('workSchedule.confirmReschedule.reassignBadge')}
-            </S.StyledReassignBadge>
-          )}
-        </S.StyledRescheduleRow>
-      </S.StyledRescheduleChange>
-    </S.StyledShiftRescheduleSummary>
+    <R.StyledMoveRows>
+      <R.StyledMoveRow $to={false}>
+        <R.StyledMoveLabel>{t('workSchedule.confirmReschedule.fromLabel')}</R.StyledMoveLabel>
+        <R.StyledMoveValue $to={false}>{valueFor(origin, fromEmployee)}</R.StyledMoveValue>
+      </R.StyledMoveRow>
+      <R.StyledMoveRow $to>
+        <R.StyledMoveLabel>{t('workSchedule.confirmReschedule.toLabel')}</R.StyledMoveLabel>
+        <R.StyledMoveValue $to>{valueFor(proposed, toEmployee)}</R.StyledMoveValue>
+      </R.StyledMoveRow>
+      {shape !== 'time' && (
+        <R.StyledMoveBadge>{t('workSchedule.confirmReschedule.reassignBadge')}</R.StyledMoveBadge>
+      )}
+    </R.StyledMoveRows>
   );
 };
-RescheduleSummary.displayName = 'RescheduleSummary';
+RescheduleRows.displayName = 'RescheduleRows';
 
 // ─── WorkScheduleCalendar ─────────────────────────────────────────────────────
 
@@ -1420,10 +680,14 @@ export const WorkScheduleCalendar: React.FC<WorkScheduleCalendarProps> = ({
   isShiftReadOnly = NO_OP_READ_ONLY,
   rescheduleSubmitting = false,
   onVisibleRangeChange,
+  visibleEmployeeIds,
+  contextLabel,
   locale = 'en',
   className,
 }) => {
   const { t } = useTranslation('terapeutas');
+  const theme = useTheme();
+  const isNarrow = useIsNarrowViewport(theme.breakpoint.md);
   const init = useMemo(() => initialDate ?? new Date(), [initialDate]);
 
   const {
@@ -1457,7 +721,8 @@ export const WorkScheduleCalendar: React.FC<WorkScheduleCalendarProps> = ({
   } = useWorkScheduleCalendar(
     shiftsProp,
     init,
-    initialView,
+    // Phones open on the Day list (design); read once, at mount.
+    isNarrow ? 'day' : initialView,
     employees,
     onShiftCreate,
     onShiftUpdate,
@@ -1465,9 +730,27 @@ export const WorkScheduleCalendar: React.FC<WorkScheduleCalendarProps> = ({
     onVisibleRangeChange,
   );
 
+  const canCreate = onShiftCreate !== undefined;
+  const canEdit = onShiftUpdate !== undefined;
+  const canMove = onShiftReschedule !== undefined || canEdit;
+
+  // ── Stable derived data for the memoized views ─────────────────────────────
+  const toneById = useMemo(() => buildToneIndex(employees), [employees]);
+  const employeesById = useMemo(
+    () => new Map<string, Employee>(employees.map((e) => [e.id, e])),
+    [employees],
+  );
+  const visibleEmployees = useMemo(
+    () =>
+      visibleEmployeeIds === undefined
+        ? employees
+        : employees.filter((e) => visibleEmployeeIds.has(e.id)),
+    [employees, visibleEmployeeIds],
+  );
+
   // ── Drag-reschedule confirmation (calendar-internal) ───────────────────────
   // Pessimistic commit: a drop captures the proposed+origin shift here and opens
-  // a confirm Dialog; the optimistic move is DEFERRED to Confirm (so the card
+  // a confirm dialog; the optimistic move is DEFERRED to Confirm (so the card
   // never jumps before the user agrees). When `onShiftReschedule` is not wired,
   // a drop persists immediately as before (backwards compatible).
   const [pendingReschedule, setPendingReschedule] = useState<PendingReschedule | null>(null);
@@ -1475,18 +758,13 @@ export const WorkScheduleCalendar: React.FC<WorkScheduleCalendarProps> = ({
   const [rescheduleAnnouncement, setRescheduleAnnouncement] = useState('');
 
   const employeeNameById = useCallback(
-    (id: string): string => employees.find((e) => e.id === id)?.name ?? '',
-    [employees],
+    (id: string): string => employeesById.get(id)?.name ?? '',
+    [employeesById],
   );
 
-  // Commit channel fed by BOTH Day and Week DnD (see useDayDnD/useWeekDnD). The
-  // hooks call this on a changed drop; we gate persistence behind the Dialog.
-  //
-  // FOLLOW-UP (Analyst OQ-B12 / Designer §5): pointer/HTML5 drag is the v1
-  // affordance. The equivalent keyboard path for moving a shift is the
-  // EditModal (Tab → shift → Enter → DetailPanel → Editar → date/time/employee
-  // → Save), so WCAG 2.1.1 is met without a keyboard-drag. A native keyboard
-  // drag (arrow-key nudge) is a deliberately deferred enhancement.
+  // Commit channel fed by BOTH Day and Week DnD. FOLLOW-UP (Analyst OQ-B12):
+  // the keyboard path for moving a shift is «Editar turno» (date/time/therapist
+  // → Guardar), so WCAG 2.1.1 is met without a keyboard-drag.
   const requestReschedule = useCallback(
     (proposed: Shift, origin: Shift) => {
       // No reschedule channel → legacy immediate-apply (optimistic + persist).
@@ -1500,7 +778,7 @@ export const WorkScheduleCalendar: React.FC<WorkScheduleCalendarProps> = ({
         proposed.date !== origin.date;
       const employeeChanged = proposed.employeeId !== origin.employeeId;
       // Defensive: a no-net-change drop never reaches here (the hooks' `changed`
-      // guard short-circuits), but guard anyway so the Dialog stays meaningful.
+      // guard short-circuits), but guard anyway so the dialog stays meaningful.
       if (!timeChanged && !employeeChanged) return;
       const shape: TRescheduleShape = employeeChanged
         ? timeChanged
@@ -1510,7 +788,6 @@ export const WorkScheduleCalendar: React.FC<WorkScheduleCalendarProps> = ({
 
       setPendingReschedule({ origin, proposed, shape });
 
-      // Announce the proposed change (polite). Copy varies by shape.
       const toEmployee = employeeNameById(proposed.employeeId);
       const announcement =
         shape === 'time'
@@ -1533,23 +810,16 @@ export const WorkScheduleCalendar: React.FC<WorkScheduleCalendarProps> = ({
   const handleConfirmReschedule = useCallback(() => {
     if (!pendingReschedule || !onShiftReschedule) return;
     const { proposed } = pendingReschedule;
-    // Ask the consumer to commit. It validates (range/overlap against the target
-    // therapist) and either dispatches the mutation (accepted) or rejects with a
-    // Toast (overlap/invalid). `void`/undefined return is treated as accepted.
+    // The consumer validates (range/overlap against the target therapist) and
+    // either dispatches the mutation (accepted) or rejects with a Toast.
     const accepted = onShiftReschedule(proposed);
     if (accepted === false) {
-      // Rejected by validation — the consumer already surfaced the reason
-      // (Toast). Keep the card at its origin (no optimistic apply) and close the
-      // Dialog without a false success announcement.
+      // Rejected — keep the card at its origin, close without a false success.
       setPendingReschedule(null);
       setRescheduleAnnouncement('');
       return;
     }
     // Accepted → optimistic move now (deferred from the drop) + announce success.
-    // The mutation runs in the consumer; its invalidation reconciles to server
-    // truth (and on a server error the reducer RESET path snaps the card back —
-    // see useWorkScheduleCalendar). Closing here is consistent with the existing
-    // EditModal save path (which never observed the async outcome either).
     applyShiftLocal(proposed);
     setRescheduleAnnouncement(t('workSchedule.a11y.rescheduledAnnounce'));
     setPendingReschedule(null);
@@ -1562,35 +832,76 @@ export const WorkScheduleCalendar: React.FC<WorkScheduleCalendarProps> = ({
   }, [t]);
 
   // Close-on-vanish (E-B10): if a refetch removed the shift being rescheduled
-  // (deleted elsewhere) while the Dialog is open, discard the pending change so
-  // the Dialog never confirms against a row that no longer exists. Compared by
-  // id against the canonical server list (shiftsProp), not the optimistic state.
+  // while the dialog is open, discard the pending change. Compared by id against
+  // the canonical server list (shiftsProp), not the optimistic state.
   useEffect(() => {
     if (!pendingReschedule) return;
     const stillExists = shiftsProp.some((s) => s.id === pendingReschedule.origin.id);
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- reconcile internal Dialog state to an external change (server list lost the dragged row); closing on vanish is a sync-to-external-system, not a render cascade
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reconcile internal dialog state to an external change (server list lost the dragged row); closing on vanish is a sync-to-external-system, not a render cascade
     if (!stillExists) setPendingReschedule(null);
   }, [shiftsProp, pendingReschedule]);
 
-  const headerTitle = useMemo(
-    () => getHeaderTitle(currentView, selectedDate, weekDays, locale),
-    [currentView, selectedDate, weekDays, locale],
-  );
-
-  const handleShiftClick = useCallback(
+  // ── Shift press: edit (especifico + write role) or detail popover ──────────
+  const handleShiftPress = useCallback(
     (shift: Shift) => {
-      openPanel(shift);
       onShiftClick?.(shift);
+      if (canEdit && !isShiftReadOnly(shift)) {
+        closePanel();
+        openEditModal(shift);
+        return;
+      }
+      openPanel(shift);
     },
-    [openPanel, onShiftClick],
+    [onShiftClick, canEdit, isShiftReadOnly, closePanel, openEditModal, openPanel],
   );
 
-  const selectedEmployee = useMemo(
-    () => (selectedShift ? employees.find((e) => e.id === selectedShift.employeeId) : undefined),
-    [selectedShift, employees],
+  const openShiftId = panelOpen && selectedShift ? selectedShift.id : null;
+
+  const detailContext = useMemo<IShiftDetailContextValue>(
+    () => ({ openShiftId, close: closePanel, employeesById, isShiftReadOnly, locale }),
+    [openShiftId, closePanel, employeesById, isShiftReadOnly, locale],
   );
 
+  // ── «Añadir horario» drafts ────────────────────────────────────────────────
+  // Default day: today when it is on screen, else the selected/first shown day.
+  const defaultDraftDate = useMemo(() => {
+    if (currentView === 'day') return toDateKey(selectedDate);
+    const todayShown = weekDays.find((d) => isSameDay(d, today));
+    if (currentView === 'week') return toDateKey(todayShown ?? weekDays[0]);
+    return toDateKey(selectedDate);
+  }, [currentView, selectedDate, weekDays, today]);
+
+  const buildDraft = useCallback(
+    (employeeId: string): ShiftDraft => {
+      const start = visibleRange.startHour * 60;
+      return {
+        employeeId,
+        date: defaultDraftDate,
+        startTime: minutesToTimeStr(start),
+        endTime: minutesToTimeStr(
+          Math.min(start + DEFAULT_SHIFT_MINUTES, visibleRange.endHour * 60),
+        ),
+      };
+    },
+    [defaultDraftDate, visibleRange],
+  );
+
+  const handleAddForEmployee = useCallback(
+    (employeeId: string) => {
+      openCreateModal(buildDraft(employeeId));
+    },
+    [openCreateModal, buildDraft],
+  );
+
+  const handleToolbarAdd = (): void => {
+    const first = visibleEmployees.at(0) ?? employees.at(0);
+    if (first === undefined) return;
+    openCreateModal(buildDraft(first.id));
+  };
+
+  const rangeTitle = getRangeTitle(currentView, selectedDate, weekDays, locale, isNarrow);
   const readOnlyHint = t('workSchedule.a11y.readOnlyHint');
+  const selectedShiftId = openShiftId;
 
   const prevLabel =
     currentView === 'day'
@@ -1605,164 +916,213 @@ export const WorkScheduleCalendar: React.FC<WorkScheduleCalendarProps> = ({
         ? t('workSchedule.nextWeek')
         : t('workSchedule.nextMonth');
 
+  const showLegend = currentView !== 'month';
+
+  const pendingDescription = pendingReschedule
+    ? t('workSchedule.confirmReschedule.contextDay', {
+        therapist: employeeNameById(pendingReschedule.origin.employeeId),
+        fecha: formatShiftDate(pendingReschedule.origin.date, locale, 'long', 'long'),
+      })
+    : undefined;
+
   return (
-    <S.StyledWSCRoot className={className}>
-      {/* ── Toolbar ── */}
-      <S.StyledWSCHeader>
-        <S.StyledWSCHeaderLeft>
+    <ShiftDetailProvider value={detailContext}>
+      <S.StyledWSCRoot className={className}>
+        {/* ── Toolbar ── */}
+        <R.StyledToolbar>
+          <R.StyledToolbarNav>
+            <R.StyledRoundNavBtn type="button" onClick={goToPrev} aria-label={prevLabel}>
+              <ChevLeftIcon />
+            </R.StyledRoundNavBtn>
+            <R.StyledRoundNavBtn type="button" onClick={goToNext} aria-label={nextLabel}>
+              <ChevRightIcon />
+            </R.StyledRoundNavBtn>
+            <R.StyledRangeTitle aria-live="polite" aria-atomic="true">
+              {rangeTitle}
+            </R.StyledRangeTitle>
+          </R.StyledToolbarNav>
+
           <Button
-            size="xs"
+            type="button"
             variant="outlined"
             color="neutral"
-            type="button"
-            onClick={goToPrev}
-            aria-label={prevLabel}
-            iconStart={<ChevLeft />}
-            iconOnly
-          />
-          <Button
-            size="xs"
-            variant="outlined"
-            color="neutral"
-            type="button"
-            onClick={goToNext}
-            aria-label={nextLabel}
-            iconStart={<ChevRight />}
-            iconOnly
-          />
-        </S.StyledWSCHeaderLeft>
-
-        <S.StyledWSCHeaderCenter>
-          <Typography variant="body" aria-live="polite" aria-atomic="true">
-            {headerTitle}
-          </Typography>
-        </S.StyledWSCHeaderCenter>
-
-        <S.StyledWSCHeaderRight>
-          <Button
-            size="xs"
-            type="button"
+            shape="pill"
             onClick={goToToday}
             aria-label={t('workSchedule.goToTodayAriaLabel')}
           >
             {t('workSchedule.today')}
           </Button>
-          <ViewSwitcher current={currentView} onChange={setView} />
-        </S.StyledWSCHeaderRight>
-      </S.StyledWSCHeader>
 
-      {/* ── Views ── */}
-      {currentView === 'month' && (
-        <MonthView
-          selectedDate={selectedDate}
-          today={today}
+          <R.StyledSegmentRow>
+            <ViewSwitcher current={currentView} onChange={setView} />
+          </R.StyledSegmentRow>
+
+          {canCreate && (
+            <R.StyledToolbarAdd>
+              <R.StyledAddPillBtn type="button" onClick={handleToolbarAdd}>
+                <PlusIcon />
+                {t('workSchedule.addShiftTitle')}
+              </R.StyledAddPillBtn>
+            </R.StyledToolbarAdd>
+          )}
+        </R.StyledToolbar>
+
+        {/* ── Views ── */}
+        {currentView === 'month' && (
+          <R.StyledViewCard>
+            <MonthView
+              selectedDate={selectedDate}
+              today={today}
+              employees={visibleEmployees}
+              dateEmployeeIndex={dateEmployeeIndex}
+              onDayClick={goToDay}
+              locale={locale}
+            />
+          </R.StyledViewCard>
+        )}
+
+        {currentView === 'week' && (
+          <R.StyledViewCard>
+            <WeekMatrixView
+              weekDays={weekDays}
+              today={today}
+              employees={visibleEmployees}
+              shiftIndex={shiftIndex}
+              toneById={toneById}
+              selectedShiftId={selectedShiftId}
+              readOnlyHint={readOnlyHint}
+              locale={locale}
+              canCreate={canCreate}
+              canMove={canMove}
+              onDayClick={goToDay}
+              onShiftPress={handleShiftPress}
+              onAddForEmployee={handleAddForEmployee}
+              onCommit={requestReschedule}
+              isShiftReadOnly={isShiftReadOnly}
+            />
+          </R.StyledViewCard>
+        )}
+
+        {currentView === 'day' &&
+          (isNarrow ? (
+            <PhoneDayView
+              weekDays={weekDays}
+              selectedDate={selectedDate}
+              employees={visibleEmployees}
+              shiftIndex={shiftIndex}
+              toneById={toneById}
+              selectedShiftId={selectedShiftId}
+              readOnlyHint={readOnlyHint}
+              locale={locale}
+              canCreate={canCreate}
+              onSelectDay={goToDay}
+              onShiftPress={handleShiftPress}
+              onAddForEmployee={handleAddForEmployee}
+              isShiftReadOnly={isShiftReadOnly}
+            />
+          ) : (
+            <R.StyledViewCard>
+              <DayView
+                date={selectedDate}
+                employees={visibleEmployees}
+                toneById={toneById}
+                shiftIndex={shiftIndex}
+                visibleRange={visibleRange}
+                slotWidth={slotWidth}
+                density={density}
+                selectedShiftId={selectedShiftId}
+                readOnlyHint={readOnlyHint}
+                canCreate={canCreate}
+                canMove={canMove}
+                onShiftClick={handleShiftPress}
+                onAddShift={openCreateModal}
+                onCommit={requestReschedule}
+                isShiftReadOnly={isShiftReadOnly}
+              />
+            </R.StyledViewCard>
+          ))}
+
+        {showLegend && (
+          <R.StyledLegend>
+            <RecurIcon />
+            {t('workSchedule.legendReadOnly')}
+          </R.StyledLegend>
+        )}
+
+        {canCreate && (
+          <R.StyledMobileAddBar>
+            <R.StyledAddPillBtn type="button" onClick={handleToolbarAdd}>
+              <PlusIcon />
+              {t('workSchedule.addShiftTitle')}
+            </R.StyledAddPillBtn>
+          </R.StyledMobileAddBar>
+        )}
+
+        {/* ── Overlays ── */}
+        <EditShiftModal
+          shift={editingShift}
+          open={editModalOpen}
           employees={employees}
-          dateEmployeeIndex={dateEmployeeIndex}
-          onDayClick={goToDay}
+          toneById={toneById}
           locale={locale}
+          canDelete={onShiftDelete !== undefined}
+          onClose={closeEditModal}
+          onSave={updateShift}
+          onDelete={deleteShift}
         />
-      )}
 
-      {currentView === 'week' && (
-        <WeekView
-          weekDays={weekDays}
-          today={today}
-          selectedDate={selectedDate}
+        <CreateShiftModal
+          draft={draftShift}
+          open={createModalOpen}
           employees={employees}
-          shiftIndex={shiftIndex}
-          dateEmployeeIndex={dateEmployeeIndex}
-          readOnlyHint={readOnlyHint}
-          onDayClick={goToDay}
-          onShiftClick={handleShiftClick}
-          onCommit={requestReschedule}
-          isShiftReadOnly={isShiftReadOnly}
-          locale={locale}
+          toneById={toneById}
+          contextLabel={contextLabel}
+          onClose={closeCreateModal}
+          onCreate={createShift}
         />
-      )}
 
-      {currentView === 'day' && (
-        <DayView
-          date={selectedDate}
-          employees={employees}
-          shiftIndex={shiftIndex}
-          visibleRange={visibleRange}
-          slotWidth={slotWidth}
-          density={density}
-          selectedShiftId={selectedShift?.id ?? null}
-          readOnlyHint={readOnlyHint}
-          onShiftClick={handleShiftClick}
-          onAddShift={openCreateModal}
-          onCommit={requestReschedule}
-          isShiftReadOnly={isShiftReadOnly}
-        />
-      )}
+        {/* Polite live region: proposed change on dialog open, success on
+            confirm, revert on cancel (Designer §5). */}
+        <S.StyledRescheduleLiveRegion role="status" aria-live="polite" aria-atomic="true">
+          {rescheduleAnnouncement}
+        </S.StyledRescheduleLiveRegion>
 
-      {/* ── Overlays ── */}
-      <DetailPanel
-        shift={selectedShift}
-        employee={selectedEmployee}
-        open={panelOpen}
-        onClose={closePanel}
-        onEdit={(shift) => {
-          closePanel();
-          openEditModal(shift);
-        }}
-      />
-
-      <EditModal
-        shift={editingShift}
-        employees={employees}
-        open={editModalOpen}
-        onClose={closeEditModal}
-        onSave={updateShift}
-        onDelete={deleteShift}
-      />
-
-      <CreateModal
-        draft={draftShift}
-        employees={employees}
-        open={createModalOpen}
-        onClose={closeCreateModal}
-        onCreate={createShift}
-      />
-
-      {/* Polite live region: proposed change on Dialog open, success on confirm,
-          revert on cancel. Kept out of the visible header so the calendar title
-          stays put (Designer §5). */}
-      <S.StyledRescheduleLiveRegion role="status" aria-live="polite" aria-atomic="true">
-        {rescheduleAnnouncement}
-      </S.StyledRescheduleLiveRegion>
-
-      {/* Drag-reschedule confirmation. Reuses the common Dialog (no layering
-          violation) — the calendar's bespoke DetailPanel/EditModal stay as-is.
-          The Modal primitive owns focus-trap, Escape, backdrop, and focus-return
-          to the element focused before opening (the dragged shift block). */}
-      <Dialog
-        open={pendingReschedule !== null}
-        onClose={handleCancelReschedule}
-        type="confirm"
-        title={
-          pendingReschedule
-            ? t(rescheduleDialogTitleKey(pendingReschedule.shape))
-            : t('workSchedule.confirmReschedule.titleTime')
-        }
-        message={
-          pendingReschedule ? (
-            <RescheduleSummary
+        {/* «¿Mover este turno?» — the shared ActionDialog (common Modal inside:
+            focus trap, focus return to the dragged block, Escape = cancel). */}
+        <ActionDialog
+          open={pendingReschedule !== null}
+          onClose={handleCancelReschedule}
+          tone="move"
+          icon={<ClockIcon />}
+          title={
+            pendingReschedule
+              ? t(rescheduleDialogTitleKey(pendingReschedule.shape))
+              : t('workSchedule.confirmReschedule.titleTime')
+          }
+          description={pendingDescription}
+          closeOnBackdropClick={false}
+        >
+          {pendingReschedule && (
+            <RescheduleRows
               pending={pendingReschedule}
               locale={locale}
               employeeNameById={employeeNameById}
             />
-          ) : (
-            ''
-          )
-        }
-        confirmText={t('workSchedule.confirmReschedule.confirm')}
-        cancelText={t('workSchedule.confirmReschedule.cancel')}
-        loading={rescheduleSubmitting}
-        onConfirm={handleConfirmReschedule}
-        onCancel={handleCancelReschedule}
-      />
-    </S.StyledWSCRoot>
+          )}
+          <ActionDialog.Actions>
+            <ActionDialog.Button tone="secondary" onClick={handleCancelReschedule}>
+              {t('workSchedule.confirmReschedule.cancel')}
+            </ActionDialog.Button>
+            <ActionDialog.Button
+              tone="primary"
+              onClick={handleConfirmReschedule}
+              loading={rescheduleSubmitting}
+            >
+              {t('workSchedule.confirmReschedule.confirm')}
+            </ActionDialog.Button>
+          </ActionDialog.Actions>
+        </ActionDialog>
+      </S.StyledWSCRoot>
+    </ShiftDetailProvider>
   );
 };

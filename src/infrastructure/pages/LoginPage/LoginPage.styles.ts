@@ -477,7 +477,7 @@ export const StyledCheckLabel = styled.label`
     height: 8px;
     border-style: solid;
     border-color: ${({ theme }) =>
-      theme.isDark ? 'oklch(0.11 0.03 204)' : theme.color.intent.primary};
+      theme.isDark ? 'oklch(0.21 0.042 217)' : theme.color.intent.primary};
     border-width: 0 2px 2px 0;
     transform: translate(-50%, -60%) rotate(45deg);
   }

@@ -15,7 +15,9 @@
 import styled, { css, keyframes } from 'styled-components';
 import type { DefaultTheme } from 'styled-components';
 import type {
+  EmployeeTone,
   ShiftColor,
+  TShiftPaint,
   StyledDragGhostProps,
   StyledEmployeeLabelProps,
   StyledGridLineProps,
@@ -53,7 +55,7 @@ export const resolveShiftColor = (color: ShiftColor, theme: DefaultTheme): strin
     case 'primary':
       return theme.color.accent.primary;
     case 'secondary':
-      return theme.color.accent.secondary;
+      return theme.color.intent.secondary;
     case 'success':
       return theme.color.success[500];
     case 'warning':
@@ -69,7 +71,7 @@ export const resolveShiftBg = (color: ShiftColor, theme: DefaultTheme): string =
     case 'primary':
       return isDark ? theme.color.primary[800] : theme.color.primary[50];
     case 'secondary':
-      return isDark ? theme.color.secondary[800] : theme.color.secondary[50];
+      return isDark ? theme.color.secondary[700] : theme.color.secondary[50];
     case 'success':
       return isDark ? theme.color.success[800] : theme.color.success[50];
     case 'warning':
@@ -79,22 +81,69 @@ export const resolveShiftBg = (color: ShiftColor, theme: DefaultTheme): string =
   }
 };
 
+const isEmployeeTone = (paint: TShiftPaint): paint is EmployeeTone =>
+  paint === 'a' ||
+  paint === 'b' ||
+  paint === 'c' ||
+  paint === 'd' ||
+  paint === 'e' ||
+  paint === 'f';
+
+/** Identity accent (left bar, dot) of a therapist tone or palette key. */
+export const resolvePaintAccent = (paint: TShiftPaint, theme: DefaultTheme): string => {
+  if (!isEmployeeTone(paint)) return resolveShiftColor(paint, theme);
+  return theme.color.brand.therapistAccent[paint];
+};
+
+/** Tinted surface of a therapist tone or palette key. */
+export const resolvePaintBg = (paint: TShiftPaint, theme: DefaultTheme): string => {
+  if (!isEmployeeTone(paint)) return resolveShiftBg(paint, theme);
+  const acc = theme.color.brand.therapistAccent;
+  switch (paint) {
+    case 'a':
+      return acc.aBg;
+    case 'b':
+      return acc.bBg;
+    case 'c':
+      return acc.cBg;
+    case 'd':
+      return acc.dBg;
+    case 'e':
+      return acc.eBg;
+    case 'f':
+      return acc.fBg;
+  }
+};
+
+/**
+ * Text on a tinted block. `brand` has no dark variant → gated on isDark
+ * (ink tones are near-black and would vanish on a dark card).
+ */
+export const blockInk = (theme: DefaultTheme): string =>
+  theme.isDark ? theme.color.text.primary : theme.color.brand.ink[900];
+
+export const blockInkSoft = (theme: DefaultTheme): string =>
+  theme.isDark ? theme.color.text.secondary : theme.color.brand.ink[700];
+
+/** "Today" marker — dark jungle circle in light, gold circle in dark (design). */
+export const todayDotBg = (theme: DefaultTheme): string =>
+  theme.isDark ? theme.color.brand.gold[300] : theme.color.brand.ink[900];
+
+export const todayDotFg = (theme: DefaultTheme): string =>
+  theme.isDark ? theme.color.brand.ink[900] : theme.color.text.inverse;
+
 // ─── Root ─────────────────────────────────────────────────────────────────────
 
 export const StyledWSCRoot = styled.div`
   ${({ theme }) => css`
+    /* Redesign: the toolbar and legend sit OUTSIDE the card (StyledViewCard);
+       the root is a plain column. min-width: 0 lets the matrix scroll inside
+       its card instead of widening the page at tablet widths. */
     display: flex;
     flex-direction: column;
+    gap: ${theme.spacing.md};
     width: 100%;
-    /* No fixed height:100% — the calendar is intrinsically sized by its
-       content/views. A floor keeps it usable, but clamp lets a short
-       landscape viewport (low height) settle below the old hard 480px floor. */
-    min-height: clamp(360px, 50vh, 480px);
-    background-color: ${theme.color.background.card};
-    border: ${theme.border.width.xs} solid ${theme.border.color.neutral.light};
-    border-radius: ${theme.border.radius.xl};
-    box-shadow: ${theme.effect.shadow.outer.md};
-    overflow: hidden;
+    min-width: 0;
     font-family: ${theme.typography.font.body};
     position: relative;
   `}
@@ -308,8 +357,8 @@ export const StyledMonthDayNumber = styled.span<{ $isToday: boolean }>`
     border-radius: ${theme.border.radius.full};
     font-size: ${theme.typography.size.sm};
     font-weight: ${$isToday ? theme.typography.weight.bold : theme.typography.weight.regular};
-    background: ${$isToday ? theme.color.accent.primary : 'transparent'};
-    color: ${$isToday ? theme.color.text.inverse : theme.color.text.primary};
+    background: ${$isToday ? todayDotBg(theme) : 'transparent'};
+    color: ${$isToday ? todayDotFg(theme) : theme.color.text.primary};
     flex-shrink: 0;
   `}
 `;
@@ -753,15 +802,13 @@ export const StyledShiftBlock = styled.button<StyledShiftBlockProps>`
     left: ${$left};
     width: ${$width};
     border: none;
-    border-radius: ${theme.border.radius.sm};
-    background: ${resolveShiftBg($color, theme)};
-    border-left: 3px solid ${resolveShiftColor($color, theme)};
-    /* Read-only (recurrente) reads as BLOCKED, not merely inert: no grab cursor,
-       no drag/resize, plus a faint hatch overlay. The lock glyph (rendered in
-       JSX) + cursor + missing resize handle are the primary, non-colour cues
-       (WCAG 1.4.1). Shift identity stays on the border-left so it's still
-       recognisable as that shift. */
-    cursor: ${$readOnly ? 'default' : 'grab'};
+    border-radius: ${theme.border.radius.md};
+    background: ${resolvePaintBg($color, theme)};
+    border-left: 3px solid ${resolvePaintAccent($color, theme)};
+    /* Read-only (recurrente): no grab cursor, no drag/resize. The ↻ glyph
+       (rendered in JSX) + cursor + missing resize handle are the non-colour
+       cues (WCAG 1.4.1). Identity stays on the border-left. */
+    cursor: ${$readOnly ? 'pointer' : 'grab'};
     overflow: hidden;
     display: flex;
     flex-direction: ${$isTiny ? 'row' : 'column'};
@@ -786,23 +833,12 @@ export const StyledShiftBlock = styled.button<StyledShiftBlockProps>`
       opacity ${theme.transition.duration.fast} ease,
       box-shadow ${theme.transition.duration.fast} ease;
 
-    ${$readOnly &&
-    css`
-      background-image: repeating-linear-gradient(
-        45deg,
-        ${theme.color.intent.errorSubtle} 0,
-        ${theme.color.intent.errorSubtle} 1px,
-        transparent 1px,
-        transparent 7px
-      );
-    `}
-
     &:hover {
-      ${$readOnly
-        ? ''
-        : css`
-            box-shadow: 0 0 0 2px ${theme.color.intent.focusRing};
-          `}
+      box-shadow: 0 0 0 2px ${theme.color.intent.focusRing};
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      transition: none;
     }
 
     &:focus-visible {
@@ -823,11 +859,11 @@ export const StyledShiftLockGlyph = styled.span`
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
-    color: ${theme.color.text.tertiary};
+    color: ${blockInkSoft(theme)};
 
     svg {
-      width: 12px;
-      height: 12px;
+      width: ${theme.typography.size.xs};
+      height: ${theme.typography.size.xs};
     }
   `}
 `;
@@ -836,7 +872,7 @@ export const StyledShiftBlockLabel = styled.span<{ $isTiny: boolean }>`
   ${({ theme, $isTiny }) => css`
     font-size: ${$isTiny ? '10px' : theme.typography.size.xs};
     font-weight: ${theme.typography.weight.semibold};
-    color: ${theme.color.text.primary};
+    color: ${blockInk(theme)};
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -850,7 +886,7 @@ export const StyledShiftBlockLabel = styled.span<{ $isTiny: boolean }>`
 export const StyledShiftBlockTime = styled.span<{ $isTiny: boolean }>`
   ${({ theme, $isTiny }) => css`
     font-size: 10px;
-    color: ${theme.color.text.tertiary};
+    color: ${blockInkSoft(theme)};
     white-space: nowrap;
     display: ${$isTiny ? 'none' : 'block'};
     line-height: 1.2;

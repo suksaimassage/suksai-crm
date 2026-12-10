@@ -18,7 +18,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, act } from '@testing-library/react';
 // NOTE: this project does NOT depend on @testing-library/user-event; the entire
 // existing suite uses fireEvent. We follow that established convention.
 import { ThemeProvider } from 'styled-components';
@@ -630,6 +630,79 @@ describe('WorkScheduleSection — recurrente read-only contract (§8)', () => {
     expect(toastSuccess).toHaveBeenCalledWith('schedule.toast.updated');
   });
 
+  it('«Editar turno» persists therapist, etiqueta, color and notas', () => {
+    setupMocks({ roles: ['superadmin'] });
+    render(<WorkScheduleSection centroId={10} />, { wrapper });
+
+    let outcome: string | undefined;
+    act(() => {
+      outcome = lastCalendarProps?.onShiftUpdate?.({
+        id: 'esp:42',
+        employeeId: '2',
+        date: '2026-05-14',
+        startTime: '11:00',
+        endTime: '15:00',
+        label: 'Turno de tarde',
+        color: 'warning',
+        note: 'Cubre a Ana',
+      });
+    });
+
+    expect(outcome).toBe('accepted');
+    expect(updateMutate.mock.calls[0]?.[0].data).toMatchObject({
+      usuarioId: 2,
+      etiqueta: 'Turno de tarde',
+      color: 'warning',
+      notas: 'Cubre a Ana',
+    });
+  });
+
+  it('«Editar turno» sends null for cleared etiqueta / color / notas (clears the columns)', () => {
+    setupMocks({ roles: ['superadmin'] });
+    render(<WorkScheduleSection centroId={10} />, { wrapper });
+
+    act(() => {
+      lastCalendarProps?.onShiftUpdate?.({
+        id: 'esp:42',
+        employeeId: '1',
+        date: '2026-05-14',
+        startTime: '11:00',
+        endTime: '15:00',
+      });
+    });
+
+    expect(updateMutate.mock.calls[0]?.[0].data).toMatchObject({
+      etiqueta: null,
+      color: null,
+      notas: null,
+    });
+  });
+
+  it('returns "invalid" for an inverted range and "accepted" for a valid create', () => {
+    setupMocks({ roles: ['superadmin'] });
+    render(<WorkScheduleSection centroId={10} />, { wrapper });
+
+    let invalid: string | undefined;
+    let accepted: string | undefined;
+    act(() => {
+      invalid = lastCalendarProps?.onShiftCreate?.({
+        employeeId: '1',
+        date: '2026-05-14',
+        startTime: '12:00',
+        endTime: '10:00',
+      });
+      accepted = lastCalendarProps?.onShiftCreate?.({
+        employeeId: '1',
+        date: '2026-05-14',
+        startTime: '10:00',
+        endTime: '12:00',
+      });
+    });
+
+    expect(invalid).toBe('invalid');
+    expect(accepted).toBe('accepted');
+  });
+
   it('NO-OPS an update of a recurrente shift (rec: id) — never rewrites the template', () => {
     setupMocks({ roles: ['superadmin'] });
     render(<WorkScheduleSection centroId={10} />, { wrapper });
@@ -715,14 +788,23 @@ describe('WorkScheduleSection — overlap rejection (write path)', () => {
     });
     render(<WorkScheduleSection centroId={10} />, { wrapper });
 
-    fireEvent.click(screen.getByRole('button', { name: 'fire-create-valid' }));
+    // The modal path reports the outcome to the calendar (which shows the inline
+    // «Horario solapado» warning) instead of toasting.
+    let outcome: string | undefined;
+    act(() => {
+      outcome = lastCalendarProps?.onShiftCreate?.({
+        employeeId: '1',
+        date: '2026-05-14',
+        startTime: '10:00',
+        endTime: '12:00',
+      });
+    });
 
     // Rejected BEFORE any write — no optimistic shift can flash because the mutation
     // never fires.
+    expect(outcome).toBe('overlap');
     expect(createMutate).not.toHaveBeenCalled();
-    expect(toastError).toHaveBeenCalledWith('schedule.error.overlap.title', {
-      description: 'schedule.error.overlap.description',
-    });
+    expect(toastError).not.toHaveBeenCalled();
   });
 
   it('ALLOWS a CREATE that only TOUCHES an existing especifico endpoint (half-open, no conflict)', () => {
@@ -810,12 +892,21 @@ describe('WorkScheduleSection — overlap rejection (write path)', () => {
     });
     render(<WorkScheduleSection centroId={10} />, { wrapper });
 
-    fireEvent.click(screen.getByRole('button', { name: 'fire-update-especifico' }));
-
-    expect(updateMutate).not.toHaveBeenCalled();
-    expect(toastError).toHaveBeenCalledWith('schedule.error.overlap.title', {
-      description: 'schedule.error.overlap.description',
+    let outcome: string | undefined;
+    act(() => {
+      outcome = lastCalendarProps?.onShiftUpdate?.({
+        id: 'esp:42',
+        employeeId: '1',
+        date: '2026-05-14',
+        startTime: '11:00',
+        endTime: '15:00',
+      });
     });
+
+    // Inline warning in «Editar turno» (outcome), never a toast on the modal path.
+    expect(outcome).toBe('overlap');
+    expect(updateMutate).not.toHaveBeenCalled();
+    expect(toastError).not.toHaveBeenCalled();
   });
 
   it('ALLOWS an UPDATE of esp:42 against its OWN row (self-exclusion — never conflicts with itself)', () => {

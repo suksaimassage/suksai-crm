@@ -1,38 +1,38 @@
 /**
  * AgendaRescheduleDialog — confirm-before-persist gate for drag & drop reschedule
- * (Surface A; Analyst §1, Designer §4.4).
+ * (redesign Fase 2, `modal-movil-dialogos.png` "Mover cita").
  *
- * Thin wrapper over the `Dialog` confirm primitive, mirroring AgendaCancelDialog:
- *  - `type="confirm"`, composed `message` ReactNode (summary + FROM/TO + optional
- *    advisory overlap hint + a `role="alert"` domain-error block).
- *  - `loading` driven by the reschedule mutation's `isPending`.
- *  - On a domain failure after Confirm the Dialog stays OPEN and renders the
- *    (already-localized) `error.message` (Analyst OQ-A10 / E-A4).
+ * Composes the shared `ActionDialog`: summary line (cliente · servicio), a
+ * "De → A" pair of cards (destination emphasised with the gold border), an
+ * optional therapist-reassignment row, the advisory overlap hint and a
+ * `role="alert"` domain-error block. On a domain failure after Confirm the dialog
+ * stays OPEN with the (already-localized) `errorMessage` (Analyst OQ-A10 / E-A4).
  *
- * A reschedule is NOT a delete, so `Dialog` (not DeleteGuardDialog) is correct —
- * the same rationale as AgendaCancelDialog.
+ * Each card shows date and time on two visual lines (aria-hidden) and exposes a
+ * single "fecha · hora" phrase to assistive tech, so the reading stays one unit.
  *
  * All display strings are passed pre-formatted by the parent so the summary is a
- * self-contained snapshot (Analyst §3 / E-A8): a background refetch that mutates
- * `weekDays` cannot corrupt the rendered "from → to".
+ * self-contained snapshot (Analyst §3 / E-A8). Public API unchanged.
  */
 
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { Dialog } from '@infra/components/ui/common/Dialog';
+import { ActionDialog } from '@infra/components/ui/shared/ActionDialog';
+import { VisuallyHidden } from '@infra/components/ui/shared/VisuallyHidden';
 import {
-  StyledRescheduleBody,
-  StyledRescheduleSummary,
   StyledRescheduleMove,
-  StyledRescheduleRow,
-  StyledRescheduleLabel,
-  StyledRescheduleFromValue,
-  StyledRescheduleToValue,
-  StyledRescheduleHint,
-  StyledRescheduleError,
+  StyledRescheduleSlots,
+  StyledRescheduleSlot,
+  StyledRescheduleSlotLabel,
+  StyledRescheduleSlotDate,
+  StyledRescheduleSlotTime,
+  StyledRescheduleArrow,
   StyledRescheduleReassign,
+  StyledRescheduleLabel,
   StyledRescheduleReassignValue,
   StyledRescheduleReassignBadge,
+  StyledRescheduleHint,
+  StyledRescheduleError,
 } from './AgendaRescheduleDialog.styles';
 
 export interface IAgendaRescheduleDialogProps {
@@ -49,8 +49,8 @@ export interface IAgendaRescheduleDialogProps {
   readonly toTime: string;
   /**
    * Origin therapist display name. Day view only — when both `fromTherapist` and
-   * `toTherapist` are present AND differ, a reassignment row is shown above the
-   * From/To time rows. Absent (week view) → the summary renders unchanged.
+   * `toTherapist` are present AND differ, a reassignment row is shown below the
+   * From/To cards. Absent (week view) → no therapist row.
    */
   readonly fromTherapist?: string;
   /** Destination therapist display name (see `fromTherapist`). */
@@ -63,6 +63,13 @@ export interface IAgendaRescheduleDialogProps {
   readonly onConfirm: () => void;
   readonly onClose: () => void;
 }
+
+const IconArrowRight = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+    <line x1="5" y1="12" x2="19" y2="12" />
+    <polyline points="12 5 19 12 12 19" />
+  </svg>
+);
 
 export const AgendaRescheduleDialog = ({
   open,
@@ -88,59 +95,68 @@ export const AgendaRescheduleDialog = ({
     fromTherapist !== undefined && toTherapist !== undefined && fromTherapist !== toTherapist;
 
   return (
-    <Dialog
+    <ActionDialog
       open={open}
       onClose={onClose}
-      type="confirm"
-      autoButtonColor
+      tone="move"
+      icon={<IconArrowRight />}
       title={t('reschedule.title')}
-      loading={submitting}
-      confirmText={t('reschedule.confirm')}
-      cancelText={t('reschedule.cancel')}
-      onConfirm={onConfirm}
-      onCancel={onClose}
-      message={
-        <StyledRescheduleBody>
-          <StyledRescheduleSummary>
-            {t('reschedule.summary', { cliente: clientName, servicio: serviceName })}
-          </StyledRescheduleSummary>
+      description={t('reschedule.summary', { cliente: clientName, servicio: serviceName })}
+    >
+      <StyledRescheduleMove>
+        <StyledRescheduleSlots>
+          <StyledRescheduleSlot $target={false}>
+            <StyledRescheduleSlotLabel>{t('reschedule.fromLabel')}</StyledRescheduleSlotLabel>
+            <StyledRescheduleSlotDate aria-hidden="true">{fromDate}</StyledRescheduleSlotDate>
+            <StyledRescheduleSlotTime aria-hidden="true">{fromTime}</StyledRescheduleSlotTime>
+            <VisuallyHidden>
+              {t('reschedule.fromValue', { fecha: fromDate, hora: fromTime })}
+            </VisuallyHidden>
+          </StyledRescheduleSlot>
 
-          {isReassignment && (
-            <StyledRescheduleReassign>
-              <StyledRescheduleLabel>{t('reschedule.therapistLabel')}</StyledRescheduleLabel>
-              <StyledRescheduleReassignValue>
-                {fromTherapist} → {toTherapist}
-              </StyledRescheduleReassignValue>
-              <StyledRescheduleReassignBadge>
-                {t('reschedule.reassignBadge')}
-              </StyledRescheduleReassignBadge>
-            </StyledRescheduleReassign>
-          )}
+          <StyledRescheduleArrow aria-hidden="true">
+            <IconArrowRight />
+          </StyledRescheduleArrow>
 
-          <StyledRescheduleMove>
-            <StyledRescheduleRow>
-              <StyledRescheduleLabel>{t('reschedule.fromLabel')}</StyledRescheduleLabel>
-              <StyledRescheduleFromValue>
-                {t('reschedule.fromValue', { fecha: fromDate, hora: fromTime })}
-              </StyledRescheduleFromValue>
-            </StyledRescheduleRow>
-            <StyledRescheduleRow>
-              <StyledRescheduleLabel>{t('reschedule.toLabel')}</StyledRescheduleLabel>
-              <StyledRescheduleToValue>
-                {t('reschedule.toValue', { fecha: toDate, hora: toTime })}
-              </StyledRescheduleToValue>
-            </StyledRescheduleRow>
-          </StyledRescheduleMove>
+          <StyledRescheduleSlot $target>
+            <StyledRescheduleSlotLabel>{t('reschedule.toLabel')}</StyledRescheduleSlotLabel>
+            <StyledRescheduleSlotDate aria-hidden="true">{toDate}</StyledRescheduleSlotDate>
+            <StyledRescheduleSlotTime aria-hidden="true">{toTime}</StyledRescheduleSlotTime>
+            <VisuallyHidden>
+              {t('reschedule.toValue', { fecha: toDate, hora: toTime })}
+            </VisuallyHidden>
+          </StyledRescheduleSlot>
+        </StyledRescheduleSlots>
 
-          {showOverlapHint && (
-            <StyledRescheduleHint>{t('reschedule.overlapHint')}</StyledRescheduleHint>
-          )}
+        {isReassignment && (
+          <StyledRescheduleReassign>
+            <StyledRescheduleLabel>{t('reschedule.therapistLabel')}</StyledRescheduleLabel>
+            <StyledRescheduleReassignValue>
+              {fromTherapist} → {toTherapist}
+            </StyledRescheduleReassignValue>
+            <StyledRescheduleReassignBadge>
+              {t('reschedule.reassignBadge')}
+            </StyledRescheduleReassignBadge>
+          </StyledRescheduleReassign>
+        )}
+      </StyledRescheduleMove>
 
-          {errorMessage !== undefined && (
-            <StyledRescheduleError role="alert">{errorMessage}</StyledRescheduleError>
-          )}
-        </StyledRescheduleBody>
-      }
-    />
+      {showOverlapHint && (
+        <StyledRescheduleHint>{t('reschedule.overlapHint')}</StyledRescheduleHint>
+      )}
+
+      {errorMessage !== undefined && (
+        <StyledRescheduleError role="alert">{errorMessage}</StyledRescheduleError>
+      )}
+
+      <ActionDialog.Actions>
+        <ActionDialog.Button tone="secondary" onClick={onClose} disabled={submitting}>
+          {t('reschedule.cancel')}
+        </ActionDialog.Button>
+        <ActionDialog.Button tone="primary" onClick={onConfirm} loading={submitting}>
+          {t('reschedule.confirm')}
+        </ActionDialog.Button>
+      </ActionDialog.Actions>
+    </ActionDialog>
   );
 };

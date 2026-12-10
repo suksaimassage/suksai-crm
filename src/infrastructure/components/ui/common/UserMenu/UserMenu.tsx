@@ -3,7 +3,7 @@
  *
  * Compound wrapper around DropdownMenu that handles:
  * - Menu trigger: user pill (avatar + name + role + caret)
- * - Menu entries: "Profile", "Settings", "Logout" (destructive)
+ * - Menu entries: theme toggle (light/dark), separator, "Logout" (destructive)
  * - Logout flow: call useSignOut(), show error toast if needed
  * - Keyboard navigation: ↑↓ to navigate, Enter to select, Escape to close
  * - Click-outside: closes menu
@@ -17,6 +17,7 @@ import { useNavigate } from '@tanstack/react-router';
 import { DropdownMenu } from '@infra/components/ui/common/DropdownMenu';
 import type { DropdownEntry } from '@infra/components/ui/common/Dropdown/Dropdown.types';
 import { useSignOut } from '@infra/hooks/useAuth';
+import { useIsDark, useThemeActions } from '@app/stores/useThemeStore';
 
 // ─── Props ────────────────────────────────────────────────────────────────────
 
@@ -28,13 +29,23 @@ interface IUserMenuProps {
 // ─── Component ────────────────────────────────────────────────────────────────
 
 export const UserMenu = ({ trigger, disabled = false }: IUserMenuProps) => {
-  const { t } = useTranslation('dashboard');
+  const { t } = useTranslation(['dashboard', 'common']);
   const signOut = useSignOut();
   const navigate = useNavigate();
+  const isDark = useIsDark();
+  const { toggleTheme } = useThemeActions();
 
   // ── Menu entries ────────────────────────────────────────────────────────────
 
   const entries: DropdownEntry[] = [
+    {
+      // The redesigned header has no theme button: the toggle lives here.
+      type: 'item',
+      id: 'theme',
+      label: isDark ? t('common:themeToggle.toLight') : t('common:themeToggle.toDark'),
+      onClick: toggleTheme,
+    },
+    { type: 'separator', id: 'sep-theme' },
     {
       type: 'item',
       id: 'logout',

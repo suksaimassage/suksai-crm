@@ -59,12 +59,19 @@ vi.mock('@app/stores/useActiveCentroStore', () => ({
   useActiveCentroStore: vi.fn(),
 }));
 
+// The browser download (Blob + anchor) is a DOM side effect; the CSV content is
+// built by the real pure serializer and asserted through this spy.
+vi.mock('@infra/utils/csv.download', () => ({
+  downloadCsv: vi.fn(),
+}));
+
 // ── Imports after mocks ────────────────────────────────────────────────────────
 
 import { useTerapeutas } from '@infra/hooks/useTerapeutas';
 import { useTerapeutasFilter } from '@infra/hooks/useTerapeutasFilter';
 import { useCentrosActivos } from '@infra/hooks/useCentrosActivos';
 import { useActiveCentroStore } from '@app/stores/useActiveCentroStore';
+import { downloadCsv } from '@infra/utils/csv.download';
 import { TerapeutasPage } from '@infra/pages/TerapeutasPage/TerapeutasPage';
 
 // ── i18next test instance ──────────────────────────────────────────────────────
@@ -282,12 +289,18 @@ describe('TerapeutasPage — status filters', () => {
 // ── Loading skeleton ───────────────────────────────────────────────────────────
 
 describe('TerapeutasPage — loading state', () => {
-  it('renders skeleton grid (aria-busy) when isLoading=true', () => {
+  it('renders the skeleton as a status and marks the Directorio section aria-busy', () => {
     setupMocks({ isLoading: true, data: [], filtered: [] });
     render(<TerapeutasPage />, { wrapper: Wrapper });
 
-    const grid = screen.getByRole('list', { hidden: true });
-    expect(grid).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByRole('status', { name: esTerapeutas.page.loading })).toBeInTheDocument();
+    const directorio = screen.getByRole('region', { name: esTerapeutas.directorio.title });
+    expect(directorio).toHaveAttribute('aria-busy', 'true');
+    // No cards and no «Sumar una nueva mano» band while loading.
+    expect(screen.queryByRole('article')).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: esTerapeutas.card.add_label }),
+    ).not.toBeInTheDocument();
   });
 
   it('skeleton grid aria-label uses the i18n loading key', () => {
@@ -351,11 +364,57 @@ describe('TerapeutasPage — empty state', () => {
 // ── Card grid ──────────────────────────────────────────────────────────────────
 
 describe('TerapeutasPage — card grid', () => {
-  it('exposes the card grid as a list of listitems', () => {
+  it('exposes the card grid as a labelled list with one card per therapist', () => {
     render(<TerapeutasPage />, { wrapper: Wrapper });
-    const list = screen.getByRole('list', { name: esTerapeutas.page.title });
-    expect(list).toBeInTheDocument();
-    expect(within(list).getAllByRole('listitem').length).toBeGreaterThanOrEqual(2);
+    const list = screen.getByRole('list', { name: esTerapeutas.directorio.listLabel });
+    expect(within(list).getAllByRole('article')).toHaveLength(2);
+  });
+
+  it('renders the «Directorio» heading with role chips and the result summary', () => {
+    render(<TerapeutasPage />, { wrapper: Wrapper });
+    expect(
+      screen.getByRole('heading', { name: esTerapeutas.directorio.title }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('2 masajistas')).toBeInTheDocument();
+    expect(screen.getByText('2 terapeutas · orden: Nombre · A–Z')).toBeInTheDocument();
+  });
+
+  it('switches to the list view and back (aria-pressed toggle)', () => {
+    render(<TerapeutasPage />, { wrapper: Wrapper });
+    // The toggle is `display:none` below md and shown by a min-width media query;
+    // jsdom does not evaluate @media, so it is queried with `hidden: true`.
+    const toggle = screen.getByRole('group', {
+      name: esTerapeutas.directorio.view.label,
+      hidden: true,
+    });
+    const gridBtn = within(toggle).getByRole('button', {
+      name: esTerapeutas.directorio.view.grid,
+      hidden: true,
+    });
+    const listBtn = within(toggle).getByRole('button', {
+      name: esTerapeutas.directorio.view.list,
+      hidden: true,
+    });
+    expect(gridBtn).toHaveAttribute('aria-pressed', 'true');
+
+    fireEvent.click(listBtn);
+    expect(listBtn).toHaveAttribute('aria-pressed', 'true');
+    // List view: compact rows (still one labelled article each) without the
+    // card's L–D week list.
+    const list = screen.getByRole('list', { name: esTerapeutas.directorio.listLabel });
+    expect(within(list).getByRole('article', { name: 'Ana García' })).toBeInTheDocument();
+    expect(within(list).getByRole('article', { name: 'Bruno Díaz' })).toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: esTerapeutas.card.semana_aria })).toBeNull();
+
+    fireEvent.click(gridBtn);
+    expect(gridBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getAllByRole('list', { name: esTerapeutas.card.semana_aria })).toHaveLength(2);
+  });
+
+  it('the «Sumar una nueva mano» band opens the create modal', () => {
+    render(<TerapeutasPage />, { wrapper: Wrapper });
+    fireEvent.click(screen.getByRole('button', { name: esTerapeutas.card.add_label }));
+    expect(screen.getByTestId('terapeuta-modal')).toHaveTextContent('modal:create');
   });
 
   it('renders one card article per aggregate', () => {
@@ -417,11 +476,32 @@ describe('TerapeutasPage — create modal', () => {
 // ── Search toolbar ─────────────────────────────────────────────────────────────
 
 describe('TerapeutasPage — search toolbar', () => {
-  it('renders the search input', () => {
+  it('renders the search input with its accessible name and the «/» shortcut', () => {
     render(<TerapeutasPage />, { wrapper: Wrapper });
-    expect(
-      screen.getByRole('searchbox', { name: esTerapeutas.toolbar.search_placeholder }),
-    ).toBeInTheDocument();
+    const search = screen.getByRole('searchbox', { name: esTerapeutas.toolbar.search_aria });
+    expect(search).toHaveAttribute('placeholder', esTerapeutas.toolbar.search_placeholder);
+    expect(search).toHaveAttribute('aria-keyshortcuts', '/');
+  });
+
+  it('pressing «/» outside a field focuses the search', () => {
+    render(<TerapeutasPage />, { wrapper: Wrapper });
+    const search = screen.getByRole('searchbox');
+    expect(search).not.toHaveFocus();
+    fireEvent.keyDown(document.body, { key: '/' });
+    expect(search).toHaveFocus();
+  });
+
+  it('«/» with a modifier (Ctrl+/) does not move focus', () => {
+    render(<TerapeutasPage />, { wrapper: Wrapper });
+    fireEvent.keyDown(document.body, { key: '/', ctrlKey: true });
+    expect(screen.getByRole('searchbox')).not.toHaveFocus();
+  });
+
+  it('«/» is disabled while a modal is open', () => {
+    render(<TerapeutasPage />, { wrapper: Wrapper });
+    fireEvent.click(screen.getByRole('button', { name: /Nuevo terapeuta/i }));
+    fireEvent.keyDown(document.body, { key: '/' });
+    expect(screen.getByRole('searchbox')).not.toHaveFocus();
   });
 
   it('calls setSearch on input change', () => {
@@ -439,12 +519,45 @@ describe('TerapeutasPage — search toolbar', () => {
 describe('TerapeutasPage — KPI strip', () => {
   it('renders the KPI region', () => {
     render(<TerapeutasPage />, { wrapper: Wrapper });
-    expect(screen.getByRole('region', { name: esTerapeutas.page.eyebrow })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: esTerapeutas.kpi.groupLabel })).toBeInTheDocument();
   });
 
-  it('shows the total active therapists KPI label', () => {
+  it('shows the active-team KPI computed from the loaded team', () => {
+    setupMocks({
+      data: [agg1, agg2, makeAggregate({ activo: false, estadoActual: 'inactivo' })],
+    });
     render(<TerapeutasPage />, { wrapper: Wrapper });
-    const region = screen.getByRole('region', { name: esTerapeutas.page.eyebrow });
+    const region = screen.getByRole('region', { name: esTerapeutas.kpi.groupLabel });
     expect(within(region).getByText(esTerapeutas.kpi.equipo_activo)).toBeInTheDocument();
+    expect(within(region).getByText('2 de 3 terapeutas activos')).toBeInTheDocument();
+  });
+});
+
+// ── Export (CSV) ─────────────────────────────────────────────────────────────
+
+describe('TerapeutasPage — export', () => {
+  it('downloads the FILTERED list as a dated CSV', () => {
+    setupMocks({ data: [agg1, agg2], filtered: [agg1] });
+    render(<TerapeutasPage />, { wrapper: Wrapper });
+
+    // Exportar lives in a slot hidden below md via a min-width media query that
+    // jsdom does not evaluate → `hidden: true`.
+    fireEvent.click(screen.getByRole('button', { name: /Exportar/, hidden: true }));
+
+    expect(downloadCsv).toHaveBeenCalledOnce();
+    const [filename, csv] = vi.mocked(downloadCsv).mock.calls[0] ?? ['', ''];
+    expect(filename).toMatch(/^terapeutas-\d{4}-\d{2}-\d{2}\.csv$/);
+    expect(csv).toContain('Ana García');
+    expect(csv).not.toContain('Bruno Díaz');
+    // Translated headers + centro name + ES decimal comma.
+    expect(csv).toContain('Nombre;Apellidos;Rol;Estado;Centro');
+    expect(csv).toContain('Centro Test');
+    expect(csv).toContain('"120,00"');
+  });
+
+  it('disables Exportar when the filtered list is empty', () => {
+    setupMocks({ data: [agg1], filtered: [] });
+    render(<TerapeutasPage />, { wrapper: Wrapper });
+    expect(screen.getByRole('button', { name: /Exportar/, hidden: true })).toBeDisabled();
   });
 });

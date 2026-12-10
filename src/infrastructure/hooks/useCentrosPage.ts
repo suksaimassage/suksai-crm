@@ -1,23 +1,69 @@
+/**
+ * useCentrosPage — network data of the Centros page (redesign Fase 6).
+ *
+ * Four queries (centres, every sala, today's network citas, active staff) are
+ * aggregated in memory with the pure rules of `centroOccupancy`:
+ *   - Occupancy = 30-min slots overlapping a billable cita / bookable slots of
+ *     active salas in active centres (see `buildSalaDaySlots`).
+ *   - Staff = active `usuarios_centro` assignments of active users; the network
+ *     total counts each person once even when assigned to several centres.
+ */
+
 import { useQuery } from '@tanstack/react-query';
 import { SupabaseCentroAdapter } from '@infra/adapters/SupabaseCentroAdapter';
 import { SupabaseDashboardAdapter } from '@infra/adapters/SupabaseDashboardAdapter';
 import type { ICentro } from '@domain/models';
 import type { TCentroId } from '@domain/types';
+import { localDayKey } from '@domain/services/dashboardMetrics';
+import {
+  buildSalaDaySlots,
+  isCentroOpenAt,
+  isCentroOpenOn,
+  isSuitePareja,
+  summarizeOccupancy,
+} from '@domain/services/centroOccupancy';
+import type { IOccupancySummary, ISalaDaySlots } from '@domain/services/centroOccupancy';
+import {
+  CENTROS_CATALOG_STALE_MS,
+  CENTROS_CITAS_STALE_MS,
+  CENTROS_QUERY_KEYS,
+} from './centros.queryKeys';
 
 const centroAdapter = new SupabaseCentroAdapter();
 const dashboardAdapter = new SupabaseDashboardAdapter();
 
-interface INetworkKPIs {
-  readonly centrosActivos: number;
-  readonly salasTotales: number;
-  readonly ocupacionHoyPct: number;
-  readonly enMantenimiento: number;
+/** Upper bound of centres loaded in one page (the network has a handful). */
+const CENTROS_PAGE_SIZE = 100;
+
+export interface ISalasPorCentro {
+  readonly centroId: TCentroId;
+  readonly count: number;
 }
 
-interface ICentroStats {
+export interface INetworkKPIs {
+  readonly centrosTotales: number;
+  readonly centrosActivos: number;
+  readonly salasTotales: number;
+  /** Salas per centre (centres with ≥ 1 sala, in list order) — «3 + 2 por estudio». */
+  readonly salasPorCentro: readonly ISalasPorCentro[];
+  readonly ocupacion: IOccupancySummary;
+  readonly ocupacionHoyPct: number;
+  /** Inactive salas («salas fuera de servicio»). */
+  readonly enMantenimiento: number;
+  /** Distinct active people assigned to at least one centre. */
+  readonly personal: number;
+}
+
+export interface ICentroStats {
   readonly salaCount: number;
+  readonly salasInactivas: number;
+  /** Has an ACTIVE sala with capacity ≥ 2. */
+  readonly tieneSuitePareja: boolean;
   readonly staffCount: number;
+  readonly ocupacion: IOccupancySummary;
   readonly ocupacionPct: number;
+  readonly abiertoHoy: boolean;
+  readonly abiertoAhora: boolean;
 }
 
 export interface IUseCentrosPageResult {
@@ -28,39 +74,31 @@ export interface IUseCentrosPageResult {
   readonly isError: boolean;
 }
 
-const QUERY_KEYS = {
-  centros: ['centros-page', 'centros'] as const,
-  salas: ['centros-page', 'salas'] as const,
-  networkCitas: (dateStr: string) => ['centros-page', 'network-citas', dateStr] as const,
-  staffByCentros: ['centros-page', 'staff'] as const,
-};
-
-export function useCentrosPage(): IUseCentrosPageResult {
-  const today = new Date();
-  const todayStr = today.toDateString();
+export function useCentrosPage(now: Date = new Date()): IUseCentrosPageResult {
+  const dayKey = localDayKey(now);
 
   const centrosQuery = useQuery({
-    queryKey: QUERY_KEYS.centros,
-    queryFn: () => centroAdapter.findAll({ page: 1, perPage: 50 }),
-    staleTime: 1000 * 60 * 5,
+    queryKey: CENTROS_QUERY_KEYS.centros,
+    queryFn: () => centroAdapter.findAll({ page: 1, perPage: CENTROS_PAGE_SIZE }),
+    staleTime: CENTROS_CATALOG_STALE_MS,
   });
 
   const salasQuery = useQuery({
-    queryKey: QUERY_KEYS.salas,
+    queryKey: CENTROS_QUERY_KEYS.salas,
     queryFn: () => dashboardAdapter.fetchAllSalas(),
-    staleTime: 1000 * 60 * 5,
+    staleTime: CENTROS_CATALOG_STALE_MS,
   });
 
   const citasQuery = useQuery({
-    queryKey: QUERY_KEYS.networkCitas(todayStr),
-    queryFn: () => dashboardAdapter.fetchNetworkTodayCitas(today),
-    staleTime: 1000 * 60 * 2,
+    queryKey: CENTROS_QUERY_KEYS.networkCitas(dayKey),
+    queryFn: () => dashboardAdapter.fetchNetworkTodayCitas(now),
+    staleTime: CENTROS_CITAS_STALE_MS,
   });
 
   const staffQuery = useQuery({
-    queryKey: QUERY_KEYS.staffByCentros,
+    queryKey: CENTROS_QUERY_KEYS.staff,
     queryFn: () => dashboardAdapter.fetchStaffByCentros(),
-    staleTime: 1000 * 60 * 5,
+    staleTime: CENTROS_CATALOG_STALE_MS,
   });
 
   const isLoading =
@@ -75,37 +113,51 @@ export function useCentrosPage(): IUseCentrosPageResult {
   const staff = staffQuery.data ?? [];
 
   const centroStatsMap = new Map<TCentroId, ICentroStats>();
+  const networkSlots: ISalaDaySlots[] = [];
+  const salasPorCentro: ISalasPorCentro[] = [];
 
   for (const centro of centros) {
     const centroSalas = salas.filter((s) => s.centro_id === centro.id);
-    const salaCount = centroSalas.length;
-
-    const centroStaff = staff.filter((s) => s.centro_id === centro.id);
-    const staffCount = centroStaff.length;
-
-    const salaIds = new Set(centroSalas.map((s) => s.id));
-    const activeCitas = citas.filter(
-      (c) =>
-        c.centro_id === centro.id &&
-        c.sala_id !== null &&
-        salaIds.has(c.sala_id) &&
-        c.estado === 'en_curso',
+    const centroCitas = citas.filter((c) => c.centroId === centro.id);
+    const slots = centroSalas.map((sala) =>
+      buildSalaDaySlots(sala, centroCitas, { day: now, now, centroActivo: centro.activo }),
     );
-    const ocupacionPct = salaCount > 0 ? Math.round((activeCitas.length / salaCount) * 100) : 0;
+    networkSlots.push(...slots);
+    const ocupacion = summarizeOccupancy(slots);
+    if (centroSalas.length > 0) {
+      salasPorCentro.push({ centroId: centro.id, count: centroSalas.length });
+    }
 
-    centroStatsMap.set(centro.id, { salaCount, staffCount, ocupacionPct });
+    centroStatsMap.set(centro.id, {
+      salaCount: centroSalas.length,
+      salasInactivas: centroSalas.filter((s) => !s.activa).length,
+      tieneSuitePareja: centroSalas.some(isSuitePareja),
+      staffCount: new Set(staff.filter((s) => s.centro_id === centro.id).map((s) => s.usuario_id))
+        .size,
+      ocupacion,
+      ocupacionPct: ocupacion.pct,
+      abiertoHoy: isCentroOpenOn(centro.activo, now),
+      abiertoAhora: isCentroOpenAt(centro.activo, now),
+    });
   }
 
-  const centrosActivos = centros.filter((c) => c.activo).length;
-  const salasTotales = salas.length;
-  const totalActiveCitas = citas.filter((c) => c.estado === 'en_curso').length;
-  const ocupacionHoyPct =
-    salasTotales > 0 ? Math.round((totalActiveCitas / salasTotales) * 100) : 0;
-  const enMantenimiento = salas.filter((s) => !s.activa).length;
+  const ocupacion = summarizeOccupancy(networkSlots);
+  // Salas of the listed centres only, so the total matches «3 + 2 por estudio».
+  const centroIds = new Set(centros.map((c) => c.id));
+  const networkSalas = salas.filter((s) => s.centro_id !== null && centroIds.has(s.centro_id));
 
   return {
     centros,
-    networkKPIs: { centrosActivos, salasTotales, ocupacionHoyPct, enMantenimiento },
+    networkKPIs: {
+      centrosTotales: centros.length,
+      centrosActivos: centros.filter((c) => c.activo).length,
+      salasTotales: networkSalas.length,
+      salasPorCentro,
+      ocupacion,
+      ocupacionHoyPct: ocupacion.pct,
+      enMantenimiento: networkSalas.filter((s) => !s.activa).length,
+      personal: new Set(staff.map((s) => s.usuario_id)).size,
+    },
     centroStats: centroStatsMap,
     isLoading,
     isError,

@@ -1,42 +1,61 @@
-import styled from 'styled-components';
+/**
+ * SalaViewToggle.styles.ts — warm pill track with three equal segments; the
+ * pressed one takes the solid (jungle / gold) fill.
+ */
+
+import styled, { css } from 'styled-components';
+import {
+  focusRing,
+  reducedMotion,
+  solidFill,
+  solidText,
+  warmFill,
+  warmFillHover,
+} from './centros.shared.styles';
 
 export const StyledViewToggle = styled.div`
-  display: inline-flex;
-  gap: 2px; /* [TOKEN GAP] */
-  background: ${({ theme }) => theme.color.background.neutral};
-  border: ${({ theme }) => theme.border.width.xs} ${({ theme }) => theme.border.style.solid}
-    ${({ theme }) => theme.border.color.neutral.subtle};
-  padding: 3px; /* [TOKEN GAP] */
-  border-radius: ${({ theme }) => theme.border.radius.full};
+  ${({ theme }) => css`
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: ${theme.spacing.xxs};
+    flex-shrink: 0;
+    width: 100%;
+    padding: ${theme.spacing.xxs};
+    border-radius: ${theme.border.radius.full};
+    background: ${warmFill(theme)};
+
+    @media (min-width: ${theme.breakpoint.md}) {
+      width: auto;
+      min-width: 260px;
+    }
+  `}
 `;
 
-export const StyledViewToggleButton = styled.button<{
-  readonly $active: boolean;
-  readonly $disabled: boolean;
-}>`
-  display: inline-flex;
-  align-items: center;
-  gap: 6px; /* [TOKEN GAP] */
-  padding: 6px 12px; /* [TOKEN GAP] */
-  border-radius: ${({ theme }) => theme.border.radius.full};
-  border: none;
-  font-family: ${({ theme }) => theme.typography.font.body};
-  font-size: 12px; /* [TOKEN GAP] */
-  font-weight: 600;
-  background: ${({ theme, $active }) => ($active ? theme.color.background.card : 'transparent')};
-  box-shadow: ${({ theme, $active }) => ($active ? theme.effect.elevation.raised : 'none')};
-  color: ${({ theme, $active }) =>
-    $active ? theme.color.text.primary : theme.color.text.secondary};
-  cursor: ${({ $disabled }) => ($disabled ? 'not-allowed' : 'pointer')};
-  opacity: ${({ $disabled }) => ($disabled ? 0.4 : 1)};
-  transition:
-    background ${({ theme }) => theme.transition.duration.fast}
-      ${({ theme }) => theme.transition.timing.ease},
-    color ${({ theme }) => theme.transition.duration.fast}
-      ${({ theme }) => theme.transition.timing.ease};
+export const StyledViewToggleButton = styled.button`
+  ${({ theme }) => css`
+    min-height: 36px;
+    padding: 0 ${theme.spacing.md};
+    border: none;
+    border-radius: ${theme.border.radius.full};
+    background: transparent;
+    color: ${theme.color.text.primary};
+    font-family: ${theme.typography.font.body};
+    font-size: ${theme.typography.size.sm};
+    font-weight: ${theme.typography.weight.medium};
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background ${theme.transition.duration.fast} ${theme.transition.timing.easeOut};
 
-  &:focus-visible {
-    outline: 2px solid ${({ theme }) => theme.color.intent.focusRing};
-    outline-offset: 2px;
-  }
+    &:hover:not([aria-pressed='true']) {
+      background: ${warmFillHover(theme)};
+    }
+
+    &[aria-pressed='true'] {
+      background: ${solidFill(theme)};
+      color: ${solidText(theme)};
+      font-weight: ${theme.typography.weight.semibold};
+    }
+  `}
+  ${focusRing}
+  ${reducedMotion}
 `;

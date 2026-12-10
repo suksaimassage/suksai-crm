@@ -5,21 +5,20 @@
  * gap, not introduced by this change). Per the task brief this file is scoped
  * ONLY to the new shell footer (role="contentinfo", copyright text, two legal
  * links rendered same-tab — the one deliberate difference from LoginPage's
- * target="_blank" links). Sidebar navigation, breadcrumbs, topbar actions,
- * and the Outlet content are explicitly out of scope for this task.
+ * target="_blank" links), plus the single-language-control guard. The header
+ * itself (menu, breadcrumb, language menu, mobile panel) is covered by
+ * DashboardHeader.test.tsx; the Outlet content is out of scope.
  *
  * Mocking strategy (mirrors AgendaPage.test.tsx's idiom — heavy child hooks
  * stubbed to stable values so the shell renders deterministically):
  *   - @app/stores/useUserStore: mocked with the selector pattern.
- *   - @infra/hooks/useSidebarNavigation / useCurrentUserPrincipalCentro: stubbed.
- *   - @infra/components/ui/common/Sidebar, UserMenu: stubbed to lightweight
- *     placeholders (their own behavior is unrelated to the footer under test;
- *     Sidebar itself pulls in useTranslation('common') + heavy internal state
- *     that would only add noise here).
+ *   - @infra/hooks/useSidebarNavigation: stubbed (empty menu).
+ *   - @infra/components/ui/common/UserMenu: stubbed to a lightweight
+ *     placeholder (its sign-out hook pulls in the Supabase adapter; its own
+ *     behavior is covered by UserMenu.test.tsx).
  *   - @tanstack/react-router: `useRouterState` mocked (DashboardPage calls it
  *     directly for breadcrumbs), `Outlet` stubbed to a marker, `Link` mocked
  *     to a plain anchor (`to` → `href`) via importOriginal partial mock.
- *   - @app/stores/useThemeStore: useIsDark / useThemeActions mocked directly.
  *   - react-i18next: real i18next instance using the actual es/dashboard.json
  *     + es/common.json resource bundles.
  */
@@ -46,21 +45,8 @@ vi.mock('@infra/hooks/useSidebarNavigation', () => ({
   useSidebarNavigation: vi.fn(() => []),
 }));
 
-vi.mock('@infra/hooks/useCurrentUserPrincipalCentro', () => ({
-  useCurrentUserPrincipalCentro: vi.fn(() => ({ centroNombre: null, isLoading: false })),
-}));
-
-vi.mock('@app/stores/useThemeStore', () => ({
-  useIsDark: () => false,
-  useThemeActions: () => ({ toggleTheme: vi.fn() }),
-}));
-
 vi.mock('@infra/i18n/namespace-loader', () => ({
   loadNamespaces: vi.fn(() => Promise.resolve()),
-}));
-
-vi.mock('@infra/components/ui/common/Sidebar', () => ({
-  Sidebar: () => <div data-testid="sidebar-stub" />,
 }));
 
 vi.mock('@infra/components/ui/common/UserMenu', () => ({
@@ -129,7 +115,7 @@ beforeEach(() => {
 // ── Footer landmark ──────────────────────────────────────────────────────────
 
 describe('DashboardPage — footer landmark', () => {
-  it('renders exactly one contentinfo landmark (no collision with Sidebar)', () => {
+  it('renders exactly one contentinfo landmark', () => {
     render(<DashboardPage />, { wrapper: Wrapper });
     expect(screen.getAllByRole('contentinfo')).toHaveLength(1);
   });
@@ -187,17 +173,21 @@ describe('DashboardPage — footer links open same-tab (not target="_blank")', (
   });
 });
 
-// ── Single language-toggle group ────────────────────────────────────────────
+// ── Single language control ─────────────────────────────────────────────────
 
-describe('DashboardPage — no duplicate language toggle', () => {
-  it('renders exactly one language-toggle group on the page (topbar only, none in footer)', () => {
+describe('DashboardPage — no duplicate language control', () => {
+  it('renders exactly one "Idioma" button on the page', () => {
     render(<DashboardPage />, { wrapper: Wrapper });
-    const langGroups = screen.getAllByRole('group', {
-      name: esDashboard.topbar.langGroupAriaLabel,
-    });
-    expect(langGroups).toHaveLength(1);
+    expect(
+      screen.getAllByRole('button', { name: esDashboard.topbar.langGroupAriaLabel }),
+    ).toHaveLength(1);
+  });
 
+  it('renders no language control inside the footer', () => {
+    render(<DashboardPage />, { wrapper: Wrapper });
     const footer = screen.getByRole('contentinfo');
-    expect(within(footer).queryByRole('group')).not.toBeInTheDocument();
+    expect(
+      within(footer).queryByRole('button', { name: esDashboard.topbar.langGroupAriaLabel }),
+    ).not.toBeInTheDocument();
   });
 });

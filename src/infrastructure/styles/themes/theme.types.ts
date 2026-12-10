@@ -87,6 +87,20 @@ interface IBrandAgendaColor {
     readonly blockHatchA: string;
     readonly blockHatchB: string;
   };
+  readonly shell: {
+    readonly barFrom: string;
+    readonly barTo: string;
+    readonly barBorder: string;
+    readonly text: string;
+    readonly textMuted: string;
+    readonly itemHoverBg: string;
+    readonly itemActiveBg: string;
+    readonly itemActiveText: string;
+    readonly chipBg: string;
+    readonly chipBorder: string;
+    readonly avatarBg: string;
+    readonly avatarText: string;
+  };
   readonly therapistAccent: {
     readonly a: string;
     readonly aBg: string;
@@ -164,7 +178,8 @@ export type TColorIntensity = 'subtle' | 'light' | 'medium' | 'strong' | 'dark';
 // SEMANTIC COLORS
 // Estados y notificaciones
 // ========================================
-interface IAccentColor {
+/** Gold accent scale (50–900) plus the per-palette accent aliases. */
+interface IAccentColor extends IColorScale {
   readonly primary: IColor['primary'][500];
   readonly secondary: IColor['secondary'][500];
   readonly tertiary: IColor['tertiary'][500];

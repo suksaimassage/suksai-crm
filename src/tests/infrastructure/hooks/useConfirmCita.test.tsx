@@ -208,4 +208,36 @@ describe('useConfirmCita — reconciliation', () => {
     });
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['agenda'] });
   });
+
+  it('invalidates the ["dashboard"] family on settle (success path)', async () => {
+    const { qc, wrapper } = setup();
+    const invalidateSpy = vi.spyOn(qc, 'invalidateQueries');
+    mockChangeEstado.mockResolvedValue(makeCita('confirmada'));
+
+    const { result } = renderHook(() => useConfirmCita(), { wrapper });
+    act(() => {
+      result.current.mutate(1);
+    });
+
+    await waitFor(() => {
+      expect(result.current.isSuccess).toBe(true);
+    });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['dashboard'] });
+  });
+
+  it('invalidates the ["dashboard"] family on settle (error path)', async () => {
+    const { qc, wrapper } = setup();
+    const invalidateSpy = vi.spyOn(qc, 'invalidateQueries');
+    mockChangeEstado.mockRejectedValue(new Error('network'));
+
+    const { result } = renderHook(() => useConfirmCita(), { wrapper });
+    act(() => {
+      result.current.mutate(1);
+    });
+
+    await waitFor(() => {
+      expect(result.current.isError).toBe(true);
+    });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['dashboard'] });
+  });
 });

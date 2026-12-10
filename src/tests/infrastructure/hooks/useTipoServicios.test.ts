@@ -30,9 +30,9 @@ const { useTipoServicios } = await import('@infra/hooks/useTipoServicios');
 // ── Fixtures ───────────────────────────────────────────────────────────────────
 
 const tipoServicioFixtures: ITipoServicio[] = [
-  { id: 1, nombre: 'Masajes tradicionales', descripcion: null },
-  { id: 2, nombre: 'Con aceites cálidos', descripcion: null },
-  { id: 3, nombre: 'Masaje deportivo', descripcion: 'Para atletas' },
+  { id: 1, nombre: 'Masajes tradicionales', categoria: 'masaje' },
+  { id: 2, nombre: 'Con aceites cálidos', categoria: 'masaje' },
+  { id: 3, nombre: 'Masaje deportivo', categoria: 'ritual' },
 ];
 
 // ── Wrapper factory ────────────────────────────────────────────────────────────
@@ -108,7 +108,7 @@ describe('useTipoServicios — successful fetch', () => {
     expect(result.current.tipoServicios).toEqual([]);
   });
 
-  it('preserves descripcion field (null or string)', async () => {
+  it('preserves the categoria field of each tipo', async () => {
     mockFindAll.mockResolvedValue(tipoServicioFixtures);
 
     const { result } = renderHook(() => useTipoServicios(), {
@@ -119,8 +119,22 @@ describe('useTipoServicios — successful fetch', () => {
       expect(result.current.isLoading).toBe(false);
     });
 
-    expect(result.current.tipoServicios[0]?.descripcion).toBeNull();
-    expect(result.current.tipoServicios[2]?.descripcion).toBe('Para atletas');
+    expect(result.current.tipoServicios[0]?.categoria).toBe('masaje');
+    expect(result.current.tipoServicios[2]?.categoria).toBe('ritual');
+  });
+
+  it('caches under the shared rituales tipo-servicios key', async () => {
+    mockFindAll.mockResolvedValue(tipoServicioFixtures);
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: ReactNode }): ReactElement =>
+      QueryClientProvider({ client: qc, children });
+
+    const { result } = renderHook(() => useTipoServicios(), { wrapper });
+    await waitFor(() => {
+      expect(result.current.isLoading).toBe(false);
+    });
+
+    expect(qc.getQueryData(['rituales', 'tipo-servicios'])).toEqual(tipoServicioFixtures);
   });
 });
 

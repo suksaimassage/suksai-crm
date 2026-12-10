@@ -1,247 +1,143 @@
 /**
  * TherapistWeekRail.test.tsx
  *
- * Component tests for TherapistWeekRail.
- * Mock strategy:
- *   - Purely prop-driven; no external hooks.
- *   - i18n: agenda namespace required (therapist.week.rail* keys).
+ * Side panels of «Mi semana» (redesign Fase 2): «Tu balance», «Por venir» and
+ * «Horas en sala» (one bar per day with an accessible text alternative).
  */
 
 import { describe, it, expect } from 'vitest';
-import { render, screen } from '@testing-library/react';
-import { ThemeProvider as StyledThemeProvider } from 'styled-components';
-import { I18nextProvider } from 'react-i18next';
-import i18n from 'i18next';
-import { initReactI18next } from 'react-i18next';
-import type { ReactNode } from 'react';
-
-import { lightTheme } from '@infra/styles/themes/light.theme';
+import { render, screen, within } from '@testing-library/react';
+import type { ComponentProps } from 'react';
 import { TherapistWeekRail } from '@infra/pages/AgendaPage/components/therapist/TherapistWeekRail';
-import esAgenda from '@infra/i18n/locales/es/agenda.json';
-import type {
-  IAgendaTherapistWeekDay,
-  IAgendaWeekBalance,
-  IAgendaAppointment,
-} from '@domain/models/agenda.models';
+import type { IWeekDayMinutes } from '@infra/pages/AgendaPage/components/therapist/TherapistWeekRail';
+import type { IUpcomingCita } from '@infra/pages/AgendaPage/components/therapist/TherapistUpcomingList';
+import { makeTherapistWrapper } from '../../../fixtures/therapistAgenda.fixtures';
 
-// ── i18n setup ────────────────────────────────────────────────────────────────
+const wrapper = makeTherapistWrapper();
 
-const testI18n = i18n.createInstance();
-void testI18n.use(initReactI18next).init({
-  lng: 'es',
-  fallbackLng: 'es',
-  ns: ['agenda'],
-  defaultNS: 'agenda',
-  resources: { es: { agenda: esAgenda } },
-  interpolation: { escapeValue: false },
-});
+type TProps = ComponentProps<typeof TherapistWeekRail>;
 
-const Wrapper = ({ children }: { children: ReactNode }) => (
-  <I18nextProvider i18n={testI18n}>
-    <StyledThemeProvider theme={lightTheme}>{children}</StyledThemeProvider>
-  </I18nextProvider>
-);
+const DAY_MINUTES: IWeekDayMinutes[] = Array.from({ length: 7 }, (_, i) => ({
+  dateStr: `2026-12-0${String(i + 1)}`,
+  // Mon 30 Nov … Sun 6 Dec
+  date: new Date(2026, 10, 30 + i),
+  minutes: [120, 0, 45, 60, 0, 90, 0][i] ?? 0,
+  isToday: i === 6,
+}));
 
-// ── Fixtures ──────────────────────────────────────────────────────────────────
-
-const makeAppt = (overrides: Partial<IAgendaAppointment> = {}): IAgendaAppointment => ({
-  id: 1,
-  therapistId: 10,
-  startTime: '10:00',
-  endTime: '11:00',
-  durationMin: 60,
-  clientName: 'Test Client',
-  visitInfo: null,
-  serviceName: 'Masaje Test',
-  sala: 'Sala 1',
-  salaId: 1,
-  centroId: 1,
-  centroName: 'Centro Test',
-  estado: 'confirmada',
-  timelineState: 'pending',
-  evtVariant: 'gold',
-  notes: null,
-  tags: [],
-  precioFinal: 60,
-  ...overrides,
-});
-
-const makeDay = (overrides: Partial<IAgendaTherapistWeekDay> = {}): IAgendaTherapistWeekDay => ({
-  dateStr: '2026-05-18',
-  label: 'LUN',
-  dateNumber: 18,
-  dayOfWeek: 1,
-  isToday: false,
-  isPast: false,
-  isLibranza: false,
-  appointments: [],
-  citaCount: 0,
-  hoursWorked: 0,
-  revenueForDay: 0,
-  ...overrides,
-});
-
-const BASE_BALANCE: IAgendaWeekBalance = {
-  citasTotal: 5,
-  citasCompletadas: 3,
-  horasEnSala: 4.5,
-  propinas: 0,
-  valoracionMedia: 4.7,
-  weekLabel: '18 may – 24 may',
+const UPCOMING: IUpcomingCita = {
+  id: 10,
+  date: new Date(2026, 11, 6),
+  isToday: true,
+  startTime: '17:00',
+  endTime: '18:00',
+  client: 'Marta Prueba',
+  service: 'Ritual Suksai',
+  sala: null,
 };
 
-// Days for upcoming tests
-const PAST_DAY = makeDay({
-  dateStr: '2026-05-18',
-  label: 'LUN',
-  dateNumber: 18,
-  isPast: true,
-  appointments: [makeAppt({ id: 1, timelineState: 'done' })],
-});
-const TODAY_DAY = makeDay({
-  dateStr: '2026-05-20',
-  label: 'MIÉ',
-  dateNumber: 20,
-  isToday: true,
-  isPast: false,
-  appointments: [makeAppt({ id: 2, timelineState: 'now', serviceName: 'Thai Now' })],
-  citaCount: 1,
-});
-const FUTURE_DAY = makeDay({
-  dateStr: '2026-05-21',
-  label: 'JUE',
-  dateNumber: 21,
-  isPast: false,
-  appointments: [makeAppt({ id: 3, timelineState: 'pending', serviceName: 'Thai Pending' })],
-  citaCount: 1,
-});
-const EMPTY_DAY = makeDay({ dateStr: '2026-05-22', label: 'VIE', dateNumber: 22, isPast: false });
+function renderRail(overrides: Partial<TProps> = {}) {
+  const props: TProps = {
+    balance: {
+      citas: 11,
+      completadas: 7,
+      minutesInRoom: 588,
+      masajeMasRealizado: 'Masaje de Pies',
+    },
+    upcoming: [UPCOMING],
+    dayMinutes: DAY_MINUTES,
+    ...overrides,
+  };
+  return render(<TherapistWeekRail {...props} />, { wrapper });
+}
 
-// ── Card titles ───────────────────────────────────────────────────────────────
+function statValue(label: string): string | null | undefined {
+  const region = screen.getByRole('region', { name: 'Tu balance' });
+  return within(region).getByText(label).nextElementSibling?.textContent;
+}
 
-describe('TherapistWeekRail — card titles', () => {
-  it('renders "Tu balance" card title', () => {
-    render(<TherapistWeekRail weekDays={[]} balance={BASE_BALANCE} />, {
-      wrapper: Wrapper,
-    });
-    expect(screen.getByText('Tu balance')).toBeInTheDocument();
-  });
-
-  it('renders "Por venir" card title', () => {
-    render(<TherapistWeekRail weekDays={[]} balance={BASE_BALANCE} />, {
-      wrapper: Wrapper,
-    });
-    expect(screen.getByText('Por venir')).toBeInTheDocument();
-  });
-
-  it('renders "Esta semana" card title', () => {
-    render(<TherapistWeekRail weekDays={[]} balance={BASE_BALANCE} />, {
-      wrapper: Wrapper,
-    });
-    expect(screen.getByText('Esta semana')).toBeInTheDocument();
-  });
+describe('TherapistWeekRail — panels', () => {
+  it.each(['Tu balance', 'Por venir', 'Horas en sala'])(
+    'renders «%s» as a level-2 heading naming its region',
+    (title) => {
+      renderRail();
+      expect(screen.getByRole('heading', { level: 2, name: title })).toBeInTheDocument();
+      expect(screen.getByRole('region', { name: title })).toBeInTheDocument();
+    },
+  );
 });
 
-// ── Balance card ──────────────────────────────────────────────────────────────
-
-describe('TherapistWeekRail — balance card', () => {
-  it('shows citasTotal from balance', () => {
-    render(<TherapistWeekRail weekDays={[]} balance={BASE_BALANCE} />, {
-      wrapper: Wrapper,
-    });
-    expect(screen.getByText('5')).toBeInTheDocument();
+describe('TherapistWeekRail — «Tu balance»', () => {
+  it('shows citas, completadas and time in sala', () => {
+    renderRail();
+    expect(statValue('Citas')).toBe('11');
+    expect(statValue('Completadas')).toBe('7');
+    expect(statValue('En sala')).toBe('9h 48m');
   });
 
-  it('shows citasCompletadas from balance', () => {
-    render(<TherapistWeekRail weekDays={[]} balance={BASE_BALANCE} />, {
-      wrapper: Wrapper,
-    });
-    expect(screen.getByText('3')).toBeInTheDocument();
+  it('shows the most performed massage with its full name as title', () => {
+    renderRail();
+    expect(statValue('Más realizado')).toBe('Masaje de Pies');
+    expect(
+      within(screen.getByRole('region', { name: 'Tu balance' })).getByText('Masaje de Pies'),
+    ).toHaveAttribute('title', 'Masaje de Pies');
   });
 
-  it('shows formatted horasEnSala', () => {
-    render(<TherapistWeekRail weekDays={[]} balance={BASE_BALANCE} />, {
-      wrapper: Wrapper,
+  it('shows «—» without a most performed massage', () => {
+    renderRail({
+      balance: { citas: 0, completadas: 0, minutesInRoom: 0, masajeMasRealizado: null },
     });
-    expect(screen.getByText('4h 30m')).toBeInTheDocument();
-  });
-
-  it('shows valoracionMedia.toFixed(1) when > 0', () => {
-    render(<TherapistWeekRail weekDays={[]} balance={BASE_BALANCE} />, {
-      wrapper: Wrapper,
-    });
-    expect(screen.getByText('4.7')).toBeInTheDocument();
-  });
-
-  it('does not show valoracion stat when valoracionMedia === 0', () => {
-    const noVal: IAgendaWeekBalance = { ...BASE_BALANCE, valoracionMedia: 0 };
-    render(<TherapistWeekRail weekDays={[]} balance={noVal} />, { wrapper: Wrapper });
-    expect(screen.queryByText('Valoración')).not.toBeInTheDocument();
+    expect(statValue('Más realizado')).toBe('—');
+    expect(statValue('En sala')).toBe('0m');
   });
 });
 
-// ── Upcoming card ─────────────────────────────────────────────────────────────
-
-describe('TherapistWeekRail — upcoming card', () => {
-  it('shows "Sin citas" when no upcoming appointments', () => {
-    render(<TherapistWeekRail weekDays={[PAST_DAY]} balance={BASE_BALANCE} />, {
-      wrapper: Wrapper,
-    });
-    expect(screen.getByText('Sin citas')).toBeInTheDocument();
+describe('TherapistWeekRail — «Por venir»', () => {
+  it('lists the upcoming citas', () => {
+    renderRail();
+    const region = screen.getByRole('region', { name: 'Por venir' });
+    expect(within(region).getByText('17:00 – 18:00 · Marta Prueba')).toBeInTheDocument();
+    expect(within(region).getByText('Ritual Suksai')).toBeInTheDocument();
   });
 
-  it('shows upcoming appointments from today and future days (timelineState pending/now)', () => {
-    render(
-      <TherapistWeekRail weekDays={[PAST_DAY, TODAY_DAY, FUTURE_DAY]} balance={BASE_BALANCE} />,
-      { wrapper: Wrapper },
-    );
-    expect(screen.getByText('Thai Now')).toBeInTheDocument();
-    expect(screen.getByText('Thai Pending')).toBeInTheDocument();
-  });
-
-  it('does not show past appointments (isPast=true) in upcoming list', () => {
-    render(<TherapistWeekRail weekDays={[PAST_DAY, FUTURE_DAY]} balance={BASE_BALANCE} />, {
-      wrapper: Wrapper,
-    });
-    // past day's appointment has timelineState='done' and isPast=true — excluded
-    // Future day's appointment has timelineState='pending' and isPast=false — shown
-    expect(screen.getByText('Thai Pending')).toBeInTheDocument();
-    expect(screen.queryByText('Test Client')).not.toBeInTheDocument();
-  });
-
-  it('shows max 5 items when there are more than 5 pending appointments', () => {
-    // Create 7 future days each with 1 pending appointment
-    const manyDays = Array.from({ length: 7 }, (_, i) =>
-      makeDay({
-        dateStr: `2026-05-2${i}`,
-        label: 'LUN',
-        dateNumber: 20 + i,
-        isPast: false,
-        appointments: [
-          makeAppt({ id: 100 + i, timelineState: 'pending', serviceName: `Masaje ${i}` }),
-        ],
-        citaCount: 1,
-      }),
-    );
-    render(<TherapistWeekRail weekDays={manyDays} balance={BASE_BALANCE} />, {
-      wrapper: Wrapper,
-    });
-    // Only 5 services shown in upcoming section
-    const shownItems = screen.getAllByText(/Masaje \d/);
-    expect(shownItems).toHaveLength(5);
+  it('shows the empty message when nothing is left this week', () => {
+    renderRail({ upcoming: [] });
+    expect(screen.getByText('No te quedan citas esta semana.')).toBeInTheDocument();
   });
 });
 
-// ── This-week card ────────────────────────────────────────────────────────────
+describe('TherapistWeekRail — «Horas en sala»', () => {
+  it('shows the week total in the header pill', () => {
+    renderRail();
+    const region = screen.getByRole('region', { name: 'Horas en sala' });
+    expect(within(region).getByText('9h 48m')).toBeInTheDocument();
+  });
 
-describe('TherapistWeekRail — this-week summary card', () => {
-  it('shows per-day labels in this-week card', () => {
-    render(
-      <TherapistWeekRail weekDays={[PAST_DAY, FUTURE_DAY, EMPTY_DAY]} balance={BASE_BALANCE} />,
-      { wrapper: Wrapper },
-    );
-    expect(screen.getByText('LUN 18')).toBeInTheDocument();
-    expect(screen.getByText('JUE 21')).toBeInTheDocument();
-    expect(screen.getByText('VIE 22')).toBeInTheDocument();
+  it('renders one bar per day', () => {
+    renderRail();
+    const region = screen.getByRole('region', { name: 'Horas en sala' });
+    expect(within(region).getAllByText(/^\p{L}+: /u)).toHaveLength(7);
+  });
+
+  it('gives every bar a text alternative «día: tiempo»', () => {
+    renderRail();
+    expect(screen.getByText('lunes: 2h')).toBeInTheDocument();
+    expect(screen.getByText('martes: 0m')).toBeInTheDocument();
+    expect(screen.getByText('miércoles: 45m')).toBeInTheDocument();
+    expect(screen.getByText('domingo: 0m')).toBeInTheDocument();
+  });
+
+  it('hides the visual bar and the narrow day letter from AT', () => {
+    renderRail();
+    const region = screen.getByRole('region', { name: 'Horas en sala' });
+    for (const letter of within(region).getAllByText(/^[LMXJVSD]$/)) {
+      expect(letter).toHaveAttribute('aria-hidden', 'true');
+    }
+  });
+
+  it('renders without bars for an empty week', () => {
+    renderRail({ dayMinutes: [] });
+    const region = screen.getByRole('region', { name: 'Horas en sala' });
+    expect(within(region).queryByText(/^\p{L}+: /u)).not.toBeInTheDocument();
   });
 });

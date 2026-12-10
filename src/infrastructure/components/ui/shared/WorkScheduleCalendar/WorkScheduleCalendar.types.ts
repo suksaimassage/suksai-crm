@@ -7,6 +7,25 @@
 
 export type ShiftColor = 'primary' | 'secondary' | 'success' | 'warning' | 'error';
 
+/**
+ * Stable identity tone of a therapist (brand `therapistAccent` slot a–f). A shift
+ * with no explicit `color` (every recurrente occurrence, and especifico rows with
+ * a null colour) is painted in its therapist's tone.
+ */
+export type EmployeeTone = 'a' | 'b' | 'c' | 'd' | 'e' | 'f';
+
+/** What a shift block is painted with: an explicit palette key or a therapist tone. */
+export type TShiftPaint = ShiftColor | EmployeeTone;
+
+/**
+ * Outcome of a create/update write reported back by the consumer:
+ *   'accepted' — validation passed and the mutation was dispatched;
+ *   'overlap'  — rejected: overlaps another shift of the same therapist that day;
+ *   'invalid'  — rejected: end time not after start time (or another bad input).
+ * A rejected outcome keeps the modal open and shows the inline warning.
+ */
+export type TShiftWriteOutcome = 'accepted' | 'overlap' | 'invalid';
+
 export type ScheduleView = 'day' | 'week' | 'month';
 
 /**
@@ -23,6 +42,18 @@ export interface Employee {
   role?: string;
   avatarSrc?: string;
   department?: string;
+  /**
+   * Stable identity tone. Consumers should derive it from an UNFILTERED list so
+   * a therapist keeps its colour when filters hide others. When omitted the
+   * calendar falls back to the employee's index in `employees`.
+   */
+  tone?: EmployeeTone;
+  /**
+   * `false` = inactive (deactivated) therapist: still drawn in the grid (it may
+   * own shifts) but NOT offered in the shift modals' therapist selector. When
+   * omitted the employee is treated as active.
+   */
+  isActive?: boolean;
 }
 
 export interface Shift {
@@ -34,6 +65,7 @@ export interface Shift {
   startTime: string;
   /** 24h "HH:MM" */
   endTime: string;
+  /** Explicit palette key; undefined = paint with the therapist's tone. */
   color?: ShiftColor;
   label?: string;
   note?: string;
@@ -152,9 +184,26 @@ export interface WorkScheduleCalendarProps {
   /** @default "md" */
   density?: ScheduleDensity;
   onShiftClick?: (shift: Shift) => void;
-  onShiftCreate?: (draft: ShiftDraft) => void;
-  onShiftUpdate?: (shift: Shift) => void;
+  /**
+   * Create channel ("Añadir horario"). May return a TShiftWriteOutcome: a
+   * rejected outcome ('overlap' | 'invalid') keeps the modal open with the inline
+   * warning and skips the optimistic insert. undefined = accepted.
+   */
+  onShiftCreate?: (draft: ShiftDraft) => TShiftWriteOutcome | undefined;
+  /** Edit channel ("Editar turno" save). Same outcome contract as onShiftCreate. */
+  onShiftUpdate?: (shift: Shift) => TShiftWriteOutcome | undefined;
   onShiftDelete?: (id: string) => void;
+  /**
+   * Only these employee ids get a row in the Week matrix, the Day view and the
+   * mobile day list (e.g. the page's search/filter result). Modals still list
+   * every employee. Pass a referentially stable Set. undefined = show all.
+   */
+  visibleEmployeeIds?: ReadonlySet<string>;
+  /**
+   * Context shown in the "Añadir horario" eyebrow — typically the centre name
+   * ("HORARIOS · SUKSAI CENTRO").
+   */
+  contextLabel?: string;
   /**
    * Dedicated commit channel for a drag-and-drop reschedule (Day move/resize,
    * Week move between day columns). When provided, a drop that changes the
@@ -206,7 +255,7 @@ export interface WorkScheduleCalendarProps {
 export interface StyledShiftBlockProps {
   $left: string;
   $width: string;
-  $color: ShiftColor;
+  $color: TShiftPaint;
   $isSelected: boolean;
   $isDragging: boolean;
   $isTiny: boolean;

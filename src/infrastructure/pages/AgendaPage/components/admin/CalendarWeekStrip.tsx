@@ -1,33 +1,40 @@
 /**
- * CalendarWeekStrip — the "week" zone of the AgendaCalendarOverlay.
+ * CalendarWeekStrip — the "week" band of the AgendaCalendarOverlay (redesign
+ * Fase 2, `overlay-nueva-cita-1440.png`).
  *
- * Seven day cells rendered as a single roving-tabindex group (only the selected
+ * Seven day cards rendered as a single roving-tabindex group (only the selected
  * day is a tab stop; ←/→ move focus, Home/End jump to Monday/Sunday, Enter/Space
- * select). Each cell surfaces the real per-day appointment count (already computed
- * by `useAdminWeekData` → `weekDays[i].citaCount`) through number + pluralised
- * label + background tint — three redundant channels (WCAG 1.4.1).
+ * select). Each card shows weekday + "N citas" on top, the day number large, and
+ * an occupancy bar: one segment per cita, coloured by its therapist's identity
+ * (gold when unassigned). The bar is decorative — the count is in the text and in
+ * the button's accessible name (WCAG 1.4.1).
  *
- * Pure presentation: it receives `weekDays`, the `selectedDate` and an
- * `onSelectDay` callback. Week navigation (prev/next/today) lives in the overlay
- * header, outside this grid area. `memo` — a hot control re-rendered whenever the
- * day changes; the parent passes a stable `onSelectDay` (`useCallback`).
+ * Pure presentation. `colorMap` is optional (without it every segment uses the
+ * neutral accent). `memo` — a hot control re-rendered whenever the day changes;
+ * the parent passes a stable `onSelectDay` (`useCallback`).
  */
 
 import { memo, useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { IAgendaWeekDay } from '@domain/models/agenda.models';
+import type { IAgendaWeekDay, TTherapistColorMap } from '@domain/models/agenda.models';
 import * as S from './CalendarWeekStrip.styles';
 
 export interface ICalendarWeekStripProps {
   readonly weekDays: readonly IAgendaWeekDay[];
   readonly selectedDate: string;
   readonly onSelectDay: (dateStr: string) => void;
+  /** Therapist → accent slot, used to colour the occupancy segments. */
+  readonly colorMap?: TTherapistColorMap;
 }
+
+/** Segments beyond this collapse — the count text carries the exact number. */
+const MAX_SEGMENTS = 8;
 
 const CalendarWeekStripComponent = ({
   weekDays,
   selectedDate,
   onSelectDay,
+  colorMap,
 }: ICalendarWeekStripProps) => {
   const { t } = useTranslation('agenda');
   const buttonsRef = useRef<(HTMLButtonElement | null)[]>([]);
@@ -77,6 +84,7 @@ const CalendarWeekStripComponent = ({
         const isEmpty = day.citaCount === 0;
         const countPhrase = t('calendarOverlay.dayCount', { count: day.citaCount });
         const todaySuffix = day.isToday ? `, ${t('calendarOverlay.weekNav.today')}` : '';
+        const segments = day.appointments.slice(0, MAX_SEGMENTS);
         return (
           <S.StyledWeekDayButton
             key={day.dateStr}
@@ -99,11 +107,25 @@ const CalendarWeekStripComponent = ({
               handleKeyDown(event, index);
             }}
           >
-            <S.StyledWeekDayLabel>{day.label}</S.StyledWeekDayLabel>
-            <S.StyledWeekDayNumber $isToday={day.isToday}>{day.dateNumber}</S.StyledWeekDayNumber>
-            <S.StyledWeekDayCount $empty={isEmpty} $isSelected={isSelected} aria-hidden="true">
-              {day.isDayOff && isEmpty ? '—' : countPhrase}
-            </S.StyledWeekDayCount>
+            <S.StyledWeekDayTop>
+              <S.StyledWeekDayLabel $isSelected={isSelected}>{day.label}</S.StyledWeekDayLabel>
+              <S.StyledWeekDayCount $isSelected={isSelected} aria-hidden="true">
+                {day.isDayOff && isEmpty ? '—' : countPhrase}
+              </S.StyledWeekDayCount>
+            </S.StyledWeekDayTop>
+            <S.StyledWeekDayNumber $isSelected={isSelected} $isToday={day.isToday}>
+              {day.dateNumber}
+            </S.StyledWeekDayNumber>
+            <S.StyledWeekDayBar aria-hidden="true">
+              {segments.map((appt) => (
+                <S.StyledWeekDaySegment
+                  key={appt.id}
+                  $accent={
+                    appt.therapistId === null ? null : (colorMap?.[appt.therapistId] ?? null)
+                  }
+                />
+              ))}
+            </S.StyledWeekDayBar>
           </S.StyledWeekDayButton>
         );
       })}

@@ -213,3 +213,94 @@ describe('useAdminAgendaData — error state', () => {
     expect(result.current.adminCount).toBe(0);
   });
 });
+
+// ── workingWindowsByTherapist (Day grid occupancy / breaks / add-slot) ─────────
+// The hook maps the day's horario rows through the REAL
+// AgendaEnrichmentService.deriveWorkingWindows (specific-date beats recurring;
+// therapists without rows are absent) and exposes a STABLE Map: the fallback is a
+// single module-level empty Map, and a loaded result keeps its identity across
+// re-renders (it is a prop of the memo()'d AgendaCalendarGrid).
+
+describe('useAdminAgendaData — workingWindowsByTherapist', () => {
+  // 2026-05-18 is a Monday → recurring diaSemana 1.
+  const HORARIOS = [
+    {
+      usuarioId: 1,
+      tipo: 'recurrente' as const,
+      diaSemana: 1,
+      fecha: null,
+      horaInicio: '10:00',
+      horaFin: '20:00',
+    },
+    {
+      usuarioId: 1,
+      tipo: 'especifico' as const,
+      diaSemana: null,
+      fecha: DATE,
+      horaInicio: '12:00',
+      horaFin: '16:00',
+    },
+    {
+      usuarioId: 2,
+      tipo: 'recurrente' as const,
+      diaSemana: 1,
+      fecha: null,
+      horaInicio: '09:00',
+      horaFin: '13:00',
+    },
+  ];
+
+  beforeEach(() => {
+    mockFetchDayCitas.mockResolvedValue([makeRawCita({ id: 1 })]);
+    mockFetchDayTerapeutas.mockResolvedValue([TERAPEUTA]);
+    mockFetchDayCancelledCitas.mockResolvedValue([]);
+    mockFetchDayHorarios.mockResolvedValue(HORARIOS);
+  });
+
+  it('null centro → an empty Map whose identity is stable across renders and hook instances', () => {
+    const wrapper = createWrapper();
+    const { result, rerender } = renderHook(() => useAdminAgendaData(null, DATE), { wrapper });
+    const first = result.current.workingWindowsByTherapist;
+    expect(first.size).toBe(0);
+    rerender();
+    expect(result.current.workingWindowsByTherapist).toBe(first);
+    const { result: other } = renderHook(() => useAdminAgendaData(null, '2026-05-19'), {
+      wrapper: createWrapper(),
+    });
+    expect(other.current.workingWindowsByTherapist).toBe(first);
+  });
+
+  it('derives the windows per therapist (specific row overrides recurring for that therapist)', async () => {
+    const { result } = renderHook(() => useAdminAgendaData(1, DATE), { wrapper: createWrapper() });
+    await waitFor(() => {
+      expect(result.current.workingWindowsByTherapist.size).toBe(2);
+    });
+    expect(result.current.workingWindowsByTherapist.get(1)).toEqual([
+      { horaInicio: '12:00', horaFin: '16:00' },
+    ]);
+    expect(result.current.workingWindowsByTherapist.get(2)).toEqual([
+      { horaInicio: '09:00', horaFin: '13:00' },
+    ]);
+  });
+
+  it('a loaded Map keeps its identity across re-renders (no new Map per render)', async () => {
+    const { result, rerender } = renderHook(() => useAdminAgendaData(1, DATE), {
+      wrapper: createWrapper(),
+    });
+    await waitFor(() => {
+      expect(result.current.workingWindowsByTherapist.size).toBe(2);
+    });
+    const loaded = result.current.workingWindowsByTherapist;
+    rerender();
+    expect(result.current.workingWindowsByTherapist).toBe(loaded);
+  });
+
+  it('no horario rows → empty Map (every therapist absent = schedule unknown)', async () => {
+    mockFetchDayHorarios.mockResolvedValue([]);
+    const { result } = renderHook(() => useAdminAgendaData(1, DATE), { wrapper: createWrapper() });
+    await waitFor(() => {
+      expect(result.current.isLoading).toBe(false);
+    });
+    expect(result.current.workingWindowsByTherapist.size).toBe(0);
+  });
+});

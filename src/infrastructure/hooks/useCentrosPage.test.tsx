@@ -1,11 +1,12 @@
 /**
- * useCentrosPage.test.ts
+ * useCentrosPage.test.tsx — network data of the Centros page (Fase 6).
  *
- * Tests the useCentrosPage hook's aggregation and KPI derivation logic.
+ * Occupancy is slot-based (23 × 30-min slots per active sala, Mon–Sat
+ * 10:00–21:30), so every test passes an explicit `now` to the hook to stay
+ * deterministic. TZ is pinned to Europe/Madrid by the vitest config.
  *
- * Mock strategy: SupabaseCentroAdapter and SupabaseDashboardAdapter are mocked
- * as classes so `new XAdapter()` (called at module load time) works correctly.
- * Module-level vi.fn() refs are used for per-test configuration.
+ * Mock strategy: the adapters are mocked as classes (`new XAdapter()` runs at
+ * module load); module-level vi.fn() refs configure each test.
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -14,6 +15,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import type { IPaginatedResult } from '@domain/types';
 import type { ICentro } from '@domain/models';
+import type { ICentroDayCita } from '@domain/services/centroOccupancy';
 
 // ── Adapter mocks ─────────────────────────────────────────────────────────────
 
@@ -26,21 +28,6 @@ vi.mock('@infra/adapters/SupabaseCentroAdapter', () => ({
   SupabaseCentroAdapter: class {
     findAll(...args: unknown[]) {
       return mockCentroFindAll(...args);
-    }
-    findById() {
-      return Promise.resolve(null);
-    }
-    findActivos() {
-      return Promise.resolve([]);
-    }
-    create() {
-      return Promise.resolve(null);
-    }
-    update() {
-      return Promise.resolve(null);
-    }
-    deactivate() {
-      return Promise.resolve(undefined);
     }
   },
 }));
@@ -56,21 +43,6 @@ vi.mock('@infra/adapters/SupabaseDashboardAdapter', () => ({
     fetchStaffByCentros(...args: unknown[]) {
       return mockFetchStaffByCentros(...args);
     }
-    fetchTodayAppointments() {
-      return Promise.resolve([]);
-    }
-    fetchWeekAppointmentsWithPrices() {
-      return Promise.resolve([]);
-    }
-    fetchTopClientData() {
-      return Promise.resolve([]);
-    }
-    fetchFutureAppointmentsByClients() {
-      return Promise.resolve([]);
-    }
-    fetchTerapeutaTodayAppointments() {
-      return Promise.resolve([]);
-    }
   },
 }));
 
@@ -78,7 +50,18 @@ vi.mock('@infra/adapters/SupabaseDashboardAdapter', () => ({
 
 import { useCentrosPage } from './useCentrosPage';
 
-// ── Helpers ───────────────────────────────────────────────────────────────────
+// ── Fixtures ──────────────────────────────────────────────────────────────────
+
+/** Monday 2026-12-07 12:00 local — inside opening hours. */
+const NOW = new Date(2026, 11, 7, 12, 0);
+/** Monday 08:00 — opening day, before opening. */
+const MONDAY_EARLY = new Date(2026, 11, 7, 8, 0);
+/** Sunday 2026-12-13 12:00 — closed all day. */
+const SUNDAY = new Date(2026, 11, 13, 12, 0);
+
+function at(hours: number, minutes = 0): Date {
+  return new Date(2026, 11, 7, hours, minutes);
+}
 
 function createWrapper() {
   const queryClient = new QueryClient({
@@ -90,426 +73,407 @@ function createWrapper() {
 }
 
 function makePaginatedCentros(centros: ICentro[]): IPaginatedResult<ICentro> {
-  return {
-    data: centros,
-    total: centros.length,
-    page: 1,
-    perPage: 50,
-    totalPages: 1,
-  };
+  return { data: centros, total: centros.length, page: 1, perPage: 100, totalPages: 1 };
 }
 
 function makeCentro(overrides: Partial<ICentro> = {}): ICentro {
   return {
-    id: overrides.id ?? 1,
-    nombre: overrides.nombre ?? 'Centro Test',
-    direccion: overrides.direccion ?? 'Calle Test 1',
-    ciudad: overrides.ciudad ?? 'Madrid',
-    codigoPostal: overrides.codigoPostal ?? '28001',
-    telefono: overrides.telefono ?? null,
-    email: overrides.email ?? null,
-    activo: overrides.activo ?? true,
-    createdAt: overrides.createdAt ?? new Date('2024-01-01'),
-    updatedAt: overrides.updatedAt ?? new Date('2024-01-01'),
+    id: 1,
+    nombre: 'Centro Test',
+    direccion: 'Calle Test 1',
+    ciudad: 'Madrid',
+    codigoPostal: '28001',
+    telefono: null,
+    email: null,
+    activo: true,
+    createdAt: new Date(2024, 0, 1),
+    updatedAt: new Date(2024, 0, 1),
+    ...overrides,
   };
 }
 
-// Sala raw shape expected by useCentrosPage (via dashboardAdapter.fetchAllSalas)
-function makeSalaRaw(id: number, centroId: number, activa = true) {
-  return { id, centro_id: centroId, nombre: `Sala ${id}`, activa };
+function makeSalaRaw(id: number, centroId: number | null, activa = true, capacidad = 1) {
+  return { id, centro_id: centroId, nombre: `Sala ${id}`, activa, capacidad };
 }
 
-// Network cita shape expected by useCentrosPage (via dashboardAdapter.fetchNetworkTodayCitas)
-function makeNetworkCita(centroId: number, salaId: number | null, estado: string) {
-  return { centro_id: centroId, sala_id: salaId, estado, servicios: null };
+/** One cita 10:00–11:00 by default = 2 occupied slots. */
+function makeCita(
+  centroId: number,
+  salaId: number | null,
+  overrides: Partial<ICentroDayCita> = {},
+): ICentroDayCita {
+  return {
+    centroId,
+    salaId,
+    inicio: at(10),
+    fin: at(11),
+    estado: 'confirmada',
+    precio: 50,
+    ...overrides,
+  };
 }
 
-// Staff shape expected by useCentrosPage (via dashboardAdapter.fetchStaffByCentros)
-function makeStaff(centroId: number, usuarioId: number) {
+function makeStaff(centroId: number | null, usuarioId: number) {
   return { centro_id: centroId, usuario_id: usuarioId };
 }
 
-// ── Tests: loading state ──────────────────────────────────────────────────────
+function mockData({
+  centros = [] as ICentro[],
+  salas = [] as ReturnType<typeof makeSalaRaw>[],
+  citas = [] as ICentroDayCita[],
+  staff = [] as ReturnType<typeof makeStaff>[],
+} = {}) {
+  mockCentroFindAll.mockResolvedValue(makePaginatedCentros(centros));
+  mockFetchAllSalas.mockResolvedValue(salas);
+  mockFetchNetworkTodayCitas.mockResolvedValue(citas);
+  mockFetchStaffByCentros.mockResolvedValue(staff);
+}
+
+async function renderLoaded(now: Date = NOW) {
+  const hook = renderHook(() => useCentrosPage(now), { wrapper: createWrapper() });
+  await waitFor(() => {
+    expect(hook.result.current.isLoading).toBe(false);
+  });
+  return hook.result;
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+});
+
+// ── Loading / error ───────────────────────────────────────────────────────────
 
 describe('useCentrosPage — loading state', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
-  it('isLoading is true when centros query is pending', () => {
+  it('isLoading is true while the centros query is pending', () => {
+    mockData();
     mockCentroFindAll.mockReturnValue(new Promise(() => {}));
-    mockFetchAllSalas.mockResolvedValue([]);
-    mockFetchNetworkTodayCitas.mockResolvedValue([]);
-    mockFetchStaffByCentros.mockResolvedValue([]);
-
-    const { result } = renderHook(() => useCentrosPage(), { wrapper: createWrapper() });
+    const { result } = renderHook(() => useCentrosPage(NOW), { wrapper: createWrapper() });
     expect(result.current.isLoading).toBe(true);
   });
 
-  it('isLoading is true when salas query is pending', () => {
-    mockCentroFindAll.mockResolvedValue(makePaginatedCentros([]));
+  it('isLoading is true while the salas query is pending', () => {
+    mockData();
     mockFetchAllSalas.mockReturnValue(new Promise(() => {}));
-    mockFetchNetworkTodayCitas.mockResolvedValue([]);
-    mockFetchStaffByCentros.mockResolvedValue([]);
-
-    const { result } = renderHook(() => useCentrosPage(), { wrapper: createWrapper() });
+    const { result } = renderHook(() => useCentrosPage(NOW), { wrapper: createWrapper() });
     expect(result.current.isLoading).toBe(true);
   });
 
-  it('isLoading transitions to false after all queries resolve', async () => {
-    mockCentroFindAll.mockResolvedValue(makePaginatedCentros([]));
-    mockFetchAllSalas.mockResolvedValue([]);
-    mockFetchNetworkTodayCitas.mockResolvedValue([]);
-    mockFetchStaffByCentros.mockResolvedValue([]);
+  it('isLoading is true while the citas query is pending', () => {
+    mockData();
+    mockFetchNetworkTodayCitas.mockReturnValue(new Promise(() => {}));
+    const { result } = renderHook(() => useCentrosPage(NOW), { wrapper: createWrapper() });
+    expect(result.current.isLoading).toBe(true);
+  });
 
-    const { result } = renderHook(() => useCentrosPage(), { wrapper: createWrapper() });
-    await waitFor(() => {
-      expect(result.current.isLoading).toBe(false);
-    });
+  it('isLoading is true while the staff query is pending', () => {
+    mockData();
+    mockFetchStaffByCentros.mockReturnValue(new Promise(() => {}));
+    const { result } = renderHook(() => useCentrosPage(NOW), { wrapper: createWrapper() });
+    expect(result.current.isLoading).toBe(true);
+  });
+
+  it('isLoading becomes false once every query resolves', async () => {
+    mockData();
+    const result = await renderLoaded();
+    expect(result.current.isError).toBe(false);
+  });
+
+  it('loads the network citas of the given day', async () => {
+    mockData();
+    await renderLoaded();
+    expect(mockFetchNetworkTodayCitas).toHaveBeenCalledWith(NOW);
+  });
+
+  it('loads up to 100 centros in one page', async () => {
+    mockData();
+    await renderLoaded();
+    expect(mockCentroFindAll).toHaveBeenCalledWith({ page: 1, perPage: 100 });
   });
 });
-
-// ── Tests: error state ────────────────────────────────────────────────────────
 
 describe('useCentrosPage — error state', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
-  it('isError is true when centros query fails', async () => {
-    mockCentroFindAll.mockRejectedValue(new Error('DB error'));
-    mockFetchAllSalas.mockResolvedValue([]);
-    mockFetchNetworkTodayCitas.mockResolvedValue([]);
-    mockFetchStaffByCentros.mockResolvedValue([]);
-
-    const { result } = renderHook(() => useCentrosPage(), { wrapper: createWrapper() });
+  it.each([
+    ['centros', () => mockCentroFindAll.mockRejectedValue(new Error('x'))],
+    ['salas', () => mockFetchAllSalas.mockRejectedValue(new Error('x'))],
+    ['citas', () => mockFetchNetworkTodayCitas.mockRejectedValue(new Error('x'))],
+    ['staff', () => mockFetchStaffByCentros.mockRejectedValue(new Error('x'))],
+  ])('isError is true when the %s query fails', async (_label, fail) => {
+    mockData();
+    fail();
+    const { result } = renderHook(() => useCentrosPage(NOW), { wrapper: createWrapper() });
     await waitFor(() => {
       expect(result.current.isError).toBe(true);
     });
   });
 
-  it('isError is true when salas query fails', async () => {
-    mockCentroFindAll.mockResolvedValue(makePaginatedCentros([]));
-    mockFetchAllSalas.mockRejectedValue(new Error('Salas error'));
-    mockFetchNetworkTodayCitas.mockResolvedValue([]);
-    mockFetchStaffByCentros.mockResolvedValue([]);
-
-    const { result } = renderHook(() => useCentrosPage(), { wrapper: createWrapper() });
-    await waitFor(() => {
-      expect(result.current.isError).toBe(true);
-    });
-  });
-
-  it('centros falls back to [] when query fails', async () => {
+  it('centros falls back to [] when the centros query fails', async () => {
+    mockData();
     mockCentroFindAll.mockRejectedValue(new Error('fail'));
-    mockFetchAllSalas.mockResolvedValue([]);
-    mockFetchNetworkTodayCitas.mockResolvedValue([]);
-    mockFetchStaffByCentros.mockResolvedValue([]);
-
-    const { result } = renderHook(() => useCentrosPage(), { wrapper: createWrapper() });
+    const { result } = renderHook(() => useCentrosPage(NOW), { wrapper: createWrapper() });
     await waitFor(() => {
       expect(result.current.isError).toBe(true);
     });
     expect(result.current.centros).toHaveLength(0);
+    expect(result.current.networkKPIs.centrosTotales).toBe(0);
   });
 });
 
-// ── Tests: centros extraction from IPaginatedResult ───────────────────────────
+// ── Centros ───────────────────────────────────────────────────────────────────
 
-describe('useCentrosPage — centros extraction', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    mockFetchAllSalas.mockResolvedValue([]);
-    mockFetchNetworkTodayCitas.mockResolvedValue([]);
-    mockFetchStaffByCentros.mockResolvedValue([]);
+describe('useCentrosPage — centros and centre counts', () => {
+  it('extracts centros from the .data field of the paginated result', async () => {
+    mockData({ centros: [makeCentro({ id: 1, nombre: 'Centro Ibiza' })] });
+    const result = await renderLoaded();
+    expect(result.current.centros.map((c) => c.nombre)).toEqual(['Centro Ibiza']);
   });
 
-  it('extracts centros from .data field of IPaginatedResult', async () => {
-    const centro = makeCentro({ id: 1, nombre: 'Centro Ibiza' });
-    mockCentroFindAll.mockResolvedValue(makePaginatedCentros([centro]));
-
-    const { result } = renderHook(() => useCentrosPage(), { wrapper: createWrapper() });
-    await waitFor(() => {
-      expect(result.current.isLoading).toBe(false);
+  it('counts total and active centros', async () => {
+    mockData({
+      centros: [
+        makeCentro({ id: 1, activo: true }),
+        makeCentro({ id: 2, activo: false }),
+        makeCentro({ id: 3, activo: true }),
+      ],
     });
-
-    expect(result.current.centros).toHaveLength(1);
-    expect(result.current.centros[0].nombre).toBe('Centro Ibiza');
-  });
-
-  it('returns empty centros array when paginated result has empty data', async () => {
-    mockCentroFindAll.mockResolvedValue(makePaginatedCentros([]));
-
-    const { result } = renderHook(() => useCentrosPage(), { wrapper: createWrapper() });
-    await waitFor(() => {
-      expect(result.current.isLoading).toBe(false);
-    });
-
-    expect(result.current.centros).toHaveLength(0);
-  });
-});
-
-// ── Tests: networkKPIs.centrosActivos ─────────────────────────────────────────
-
-describe('useCentrosPage — networkKPIs.centrosActivos', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    mockFetchAllSalas.mockResolvedValue([]);
-    mockFetchNetworkTodayCitas.mockResolvedValue([]);
-    mockFetchStaffByCentros.mockResolvedValue([]);
-  });
-
-  it('counts only centros with activo=true', async () => {
-    const centros = [
-      makeCentro({ id: 1, activo: true }),
-      makeCentro({ id: 2, activo: false }),
-      makeCentro({ id: 3, activo: true }),
-    ];
-    mockCentroFindAll.mockResolvedValue(makePaginatedCentros(centros));
-
-    const { result } = renderHook(() => useCentrosPage(), { wrapper: createWrapper() });
-    await waitFor(() => {
-      expect(result.current.isLoading).toBe(false);
-    });
-
+    const result = await renderLoaded();
+    expect(result.current.networkKPIs.centrosTotales).toBe(3);
     expect(result.current.networkKPIs.centrosActivos).toBe(2);
   });
-
-  it('returns 0 centrosActivos when all are inactive', async () => {
-    const centros = [makeCentro({ id: 1, activo: false })];
-    mockCentroFindAll.mockResolvedValue(makePaginatedCentros(centros));
-
-    const { result } = renderHook(() => useCentrosPage(), { wrapper: createWrapper() });
-    await waitFor(() => {
-      expect(result.current.isLoading).toBe(false);
-    });
-
-    expect(result.current.networkKPIs.centrosActivos).toBe(0);
-  });
 });
 
-// ── Tests: networkKPIs.enMantenimiento ───────────────────────────────────────
+// ── Salas KPIs ────────────────────────────────────────────────────────────────
 
-describe('useCentrosPage — networkKPIs.enMantenimiento', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    mockCentroFindAll.mockResolvedValue(makePaginatedCentros([]));
-    mockFetchNetworkTodayCitas.mockResolvedValue([]);
-    mockFetchStaffByCentros.mockResolvedValue([]);
+describe('useCentrosPage — sala KPIs', () => {
+  it('salasTotales counts salas of listed centres regardless of activa', async () => {
+    mockData({
+      centros: [makeCentro({ id: 1 }), makeCentro({ id: 2 })],
+      salas: [makeSalaRaw(1, 1, true), makeSalaRaw(2, 1, false), makeSalaRaw(3, 2, true)],
+    });
+    const result = await renderLoaded();
+    expect(result.current.networkKPIs.salasTotales).toBe(3);
   });
 
-  it('counts salas with activa=false', async () => {
-    mockFetchAllSalas.mockResolvedValue([
-      makeSalaRaw(1, 1, true),
-      makeSalaRaw(2, 1, false),
-      makeSalaRaw(3, 2, false),
-    ]);
-
-    const { result } = renderHook(() => useCentrosPage(), { wrapper: createWrapper() });
-    await waitFor(() => {
-      expect(result.current.isLoading).toBe(false);
+  it('salasTotales ignores salas of unlisted centres and salas without centre', async () => {
+    mockData({
+      centros: [makeCentro({ id: 1 })],
+      salas: [makeSalaRaw(1, 1), makeSalaRaw(2, 99), makeSalaRaw(3, null)],
     });
+    const result = await renderLoaded();
+    expect(result.current.networkKPIs.salasTotales).toBe(1);
+  });
 
+  it('enMantenimiento counts inactive salas of listed centres', async () => {
+    mockData({
+      centros: [makeCentro({ id: 1 }), makeCentro({ id: 2 })],
+      salas: [
+        makeSalaRaw(1, 1, true),
+        makeSalaRaw(2, 1, false),
+        makeSalaRaw(3, 2, false),
+        makeSalaRaw(4, 99, false),
+      ],
+    });
+    const result = await renderLoaded();
     expect(result.current.networkKPIs.enMantenimiento).toBe(2);
   });
 
-  it('returns 0 when all salas are active', async () => {
-    mockFetchAllSalas.mockResolvedValue([makeSalaRaw(1, 1, true)]);
-
-    const { result } = renderHook(() => useCentrosPage(), { wrapper: createWrapper() });
-    await waitFor(() => {
-      expect(result.current.isLoading).toBe(false);
+  it('salasPorCentro lists centres with ≥ 1 sala in list order', async () => {
+    mockData({
+      centros: [makeCentro({ id: 1 }), makeCentro({ id: 2 }), makeCentro({ id: 3 })],
+      salas: [makeSalaRaw(10, 3), makeSalaRaw(11, 3), makeSalaRaw(12, 1)],
     });
-
-    expect(result.current.networkKPIs.enMantenimiento).toBe(0);
+    const result = await renderLoaded();
+    expect(result.current.networkKPIs.salasPorCentro).toEqual([
+      { centroId: 1, count: 1 },
+      { centroId: 3, count: 2 },
+    ]);
   });
 });
 
-// ── Tests: networkKPIs.salasTotales ──────────────────────────────────────────
+// ── Staff ─────────────────────────────────────────────────────────────────────
 
-describe('useCentrosPage — networkKPIs.salasTotales', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    mockCentroFindAll.mockResolvedValue(makePaginatedCentros([]));
-    mockFetchNetworkTodayCitas.mockResolvedValue([]);
-    mockFetchStaffByCentros.mockResolvedValue([]);
-  });
-
-  it('counts all salas regardless of activa flag', async () => {
-    mockFetchAllSalas.mockResolvedValue([
-      makeSalaRaw(1, 1, true),
-      makeSalaRaw(2, 1, false),
-      makeSalaRaw(3, 2, true),
-    ]);
-
-    const { result } = renderHook(() => useCentrosPage(), { wrapper: createWrapper() });
-    await waitFor(() => {
-      expect(result.current.isLoading).toBe(false);
+describe('useCentrosPage — staff', () => {
+  it('personal counts each person once across centres', async () => {
+    mockData({
+      centros: [makeCentro({ id: 1 }), makeCentro({ id: 2 })],
+      staff: [makeStaff(1, 10), makeStaff(2, 10), makeStaff(1, 11)],
     });
-
-    expect(result.current.networkKPIs.salasTotales).toBe(3);
-  });
-});
-
-// ── Tests: networkKPIs.ocupacionHoyPct ───────────────────────────────────────
-
-describe('useCentrosPage — networkKPIs.ocupacionHoyPct', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    mockCentroFindAll.mockResolvedValue(makePaginatedCentros([]));
-    mockFetchStaffByCentros.mockResolvedValue([]);
+    const result = await renderLoaded();
+    expect(result.current.networkKPIs.personal).toBe(2);
   });
 
-  it('computes ocupacion as (en_curso citas / total salas) * 100, rounded', async () => {
-    mockFetchAllSalas.mockResolvedValue([
-      makeSalaRaw(1, 1),
-      makeSalaRaw(2, 1),
-      makeSalaRaw(3, 1),
-      makeSalaRaw(4, 2),
-    ]);
-    // 1 en_curso cita out of 4 salas = 25%
-    mockFetchNetworkTodayCitas.mockResolvedValue([makeNetworkCita(1, 1, 'en_curso')]);
-
-    const { result } = renderHook(() => useCentrosPage(), { wrapper: createWrapper() });
-    await waitFor(() => {
-      expect(result.current.isLoading).toBe(false);
+  it('staffCount per centre counts distinct users of that centre', async () => {
+    mockData({
+      centros: [makeCentro({ id: 1 }), makeCentro({ id: 2 })],
+      staff: [makeStaff(1, 10), makeStaff(1, 11), makeStaff(1, 11), makeStaff(2, 12)],
     });
-
-    expect(result.current.networkKPIs.ocupacionHoyPct).toBe(25);
-  });
-
-  it('returns 0 when there are no salas', async () => {
-    mockFetchAllSalas.mockResolvedValue([]);
-    mockFetchNetworkTodayCitas.mockResolvedValue([makeNetworkCita(1, 1, 'en_curso')]);
-
-    const { result } = renderHook(() => useCentrosPage(), { wrapper: createWrapper() });
-    await waitFor(() => {
-      expect(result.current.isLoading).toBe(false);
-    });
-
-    expect(result.current.networkKPIs.ocupacionHoyPct).toBe(0);
-  });
-
-  it('ignores non-en_curso citas when computing ocupacion', async () => {
-    mockFetchAllSalas.mockResolvedValue([makeSalaRaw(1, 1)]);
-    mockFetchNetworkTodayCitas.mockResolvedValue([
-      makeNetworkCita(1, 1, 'completada'),
-      makeNetworkCita(1, 1, 'pendiente'),
-    ]);
-
-    const { result } = renderHook(() => useCentrosPage(), { wrapper: createWrapper() });
-    await waitFor(() => {
-      expect(result.current.isLoading).toBe(false);
-    });
-
-    expect(result.current.networkKPIs.ocupacionHoyPct).toBe(0);
-  });
-
-  it('rounds fractional occupancy percentage', async () => {
-    mockFetchAllSalas.mockResolvedValue([makeSalaRaw(1, 1), makeSalaRaw(2, 1), makeSalaRaw(3, 1)]);
-    // 1/3 = 33.33... → rounds to 33
-    mockFetchNetworkTodayCitas.mockResolvedValue([makeNetworkCita(1, 1, 'en_curso')]);
-
-    const { result } = renderHook(() => useCentrosPage(), { wrapper: createWrapper() });
-    await waitFor(() => {
-      expect(result.current.isLoading).toBe(false);
-    });
-
-    expect(result.current.networkKPIs.ocupacionHoyPct).toBe(33);
-  });
-});
-
-// ── Tests: centroStats per centro ─────────────────────────────────────────────
-
-describe('useCentrosPage — centroStats', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
-  it('computes salaCount per centro', async () => {
-    const c1 = makeCentro({ id: 1 });
-    const c2 = makeCentro({ id: 2 });
-    mockCentroFindAll.mockResolvedValue(makePaginatedCentros([c1, c2]));
-    mockFetchAllSalas.mockResolvedValue([makeSalaRaw(1, 1), makeSalaRaw(2, 1), makeSalaRaw(3, 2)]);
-    mockFetchNetworkTodayCitas.mockResolvedValue([]);
-    mockFetchStaffByCentros.mockResolvedValue([]);
-
-    const { result } = renderHook(() => useCentrosPage(), { wrapper: createWrapper() });
-    await waitFor(() => {
-      expect(result.current.isLoading).toBe(false);
-    });
-
-    expect(result.current.centroStats.get(1)?.salaCount).toBe(2);
-    expect(result.current.centroStats.get(2)?.salaCount).toBe(1);
-  });
-
-  it('computes staffCount per centro', async () => {
-    const c1 = makeCentro({ id: 1 });
-    mockCentroFindAll.mockResolvedValue(makePaginatedCentros([c1]));
-    mockFetchAllSalas.mockResolvedValue([]);
-    mockFetchNetworkTodayCitas.mockResolvedValue([]);
-    mockFetchStaffByCentros.mockResolvedValue([
-      makeStaff(1, 10),
-      makeStaff(1, 11),
-      makeStaff(2, 12),
-    ]);
-
-    const { result } = renderHook(() => useCentrosPage(), { wrapper: createWrapper() });
-    await waitFor(() => {
-      expect(result.current.isLoading).toBe(false);
-    });
-
+    const result = await renderLoaded();
     expect(result.current.centroStats.get(1)?.staffCount).toBe(2);
+    expect(result.current.centroStats.get(2)?.staffCount).toBe(1);
   });
+});
 
-  it('computes ocupacionPct per centro based on en_curso citas in that centro salas', async () => {
-    const c1 = makeCentro({ id: 1 });
-    mockCentroFindAll.mockResolvedValue(makePaginatedCentros([c1]));
-    // 2 salas for centro 1
-    mockFetchAllSalas.mockResolvedValue([makeSalaRaw(10, 1), makeSalaRaw(11, 1)]);
-    // 1 en_curso cita in sala 10
-    mockFetchNetworkTodayCitas.mockResolvedValue([makeNetworkCita(1, 10, 'en_curso')]);
-    mockFetchStaffByCentros.mockResolvedValue([]);
+// ── Occupancy ─────────────────────────────────────────────────────────────────
 
-    const { result } = renderHook(() => useCentrosPage(), { wrapper: createWrapper() });
-    await waitFor(() => {
-      expect(result.current.isLoading).toBe(false);
-    });
-
-    // 1 active / 2 salas = 50%
-    expect(result.current.centroStats.get(1)?.ocupacionPct).toBe(50);
-  });
-
-  it('returns 0 ocupacionPct when centro has no salas', async () => {
-    const c1 = makeCentro({ id: 1 });
-    mockCentroFindAll.mockResolvedValue(makePaginatedCentros([c1]));
-    mockFetchAllSalas.mockResolvedValue([]); // no salas
-    mockFetchNetworkTodayCitas.mockResolvedValue([makeNetworkCita(1, 1, 'en_curso')]);
-    mockFetchStaffByCentros.mockResolvedValue([]);
-
-    const { result } = renderHook(() => useCentrosPage(), { wrapper: createWrapper() });
-    await waitFor(() => {
-      expect(result.current.isLoading).toBe(false);
-    });
-
+describe('useCentrosPage — occupancy (30-min slots)', () => {
+  it('is 0 % with no salas', async () => {
+    mockData({ centros: [makeCentro({ id: 1 })], citas: [makeCita(1, 1)] });
+    const result = await renderLoaded();
+    expect(result.current.networkKPIs.ocupacionHoyPct).toBe(0);
     expect(result.current.centroStats.get(1)?.ocupacionPct).toBe(0);
   });
 
-  it('does not count citas from other centros when computing centroStats', async () => {
-    const c1 = makeCentro({ id: 1 });
-    const c2 = makeCentro({ id: 2 });
-    mockCentroFindAll.mockResolvedValue(makePaginatedCentros([c1, c2]));
-    mockFetchAllSalas.mockResolvedValue([makeSalaRaw(10, 1), makeSalaRaw(20, 2)]);
-    // cita is in centro 2 sala 20 — should not count for centro 1
-    mockFetchNetworkTodayCitas.mockResolvedValue([makeNetworkCita(2, 20, 'en_curso')]);
-    mockFetchStaffByCentros.mockResolvedValue([]);
-
-    const { result } = renderHook(() => useCentrosPage(), { wrapper: createWrapper() });
-    await waitFor(() => {
-      expect(result.current.isLoading).toBe(false);
+  it('computes occupied slots / bookable slots for one sala (2 / 23 → 9 %)', async () => {
+    mockData({
+      centros: [makeCentro({ id: 1 })],
+      salas: [makeSalaRaw(10, 1)],
+      citas: [makeCita(1, 10)],
     });
+    const result = await renderLoaded();
+    expect(result.current.networkKPIs.ocupacion).toEqual({ ocupadas: 2, disponibles: 23, pct: 9 });
+    expect(result.current.centroStats.get(1)?.ocupacionPct).toBe(9);
+  });
 
+  it('counts every billable estado, not only en_curso', async () => {
+    mockData({
+      centros: [makeCentro({ id: 1 })],
+      salas: [makeSalaRaw(10, 1)],
+      citas: [
+        makeCita(1, 10, { estado: 'pendiente', inicio: at(10), fin: at(11) }),
+        makeCita(1, 10, { estado: 'completada', inicio: at(12), fin: at(13) }),
+      ],
+    });
+    const result = await renderLoaded();
+    expect(result.current.networkKPIs.ocupacion.ocupadas).toBe(4);
+  });
+
+  it('ignores cancelled and no-show citas', async () => {
+    mockData({
+      centros: [makeCentro({ id: 1 })],
+      salas: [makeSalaRaw(10, 1)],
+      citas: [
+        makeCita(1, 10, { estado: 'cancelada' }),
+        makeCita(1, 10, { estado: 'no_presentado' }),
+      ],
+    });
+    const result = await renderLoaded();
+    expect(result.current.networkKPIs.ocupacionHoyPct).toBe(0);
+  });
+
+  it('an inactive sala adds no bookable slot (does not dilute occupancy)', async () => {
+    mockData({
+      centros: [makeCentro({ id: 1 })],
+      salas: [makeSalaRaw(10, 1, true), makeSalaRaw(11, 1, false)],
+      citas: [makeCita(1, 10)],
+    });
+    const result = await renderLoaded();
+    expect(result.current.networkKPIs.ocupacion.disponibles).toBe(23);
+  });
+
+  it('an inactive centre blocks all its slots', async () => {
+    mockData({
+      centros: [makeCentro({ id: 1, activo: false })],
+      salas: [makeSalaRaw(10, 1)],
+      citas: [makeCita(1, 10)],
+    });
+    const result = await renderLoaded();
+    expect(result.current.centroStats.get(1)?.ocupacion).toEqual({
+      ocupadas: 0,
+      disponibles: 0,
+      pct: 0,
+    });
+  });
+
+  it('does not count citas of another centre', async () => {
+    mockData({
+      centros: [makeCentro({ id: 1 }), makeCentro({ id: 2 })],
+      salas: [makeSalaRaw(10, 1), makeSalaRaw(20, 2)],
+      citas: [makeCita(2, 20, { inicio: at(10), fin: at(21, 30) })],
+    });
+    const result = await renderLoaded();
     expect(result.current.centroStats.get(1)?.ocupacionPct).toBe(0);
     expect(result.current.centroStats.get(2)?.ocupacionPct).toBe(100);
+    // network: 23 / 46 = 50 %
+    expect(result.current.networkKPIs.ocupacionHoyPct).toBe(50);
+  });
+
+  it('is 0 % on Sunday (every slot blocked)', async () => {
+    mockData({
+      centros: [makeCentro({ id: 1 })],
+      salas: [makeSalaRaw(10, 1)],
+      citas: [
+        makeCita(1, 10, {
+          inicio: new Date(2026, 11, 13, 10),
+          fin: new Date(2026, 11, 13, 11),
+        }),
+      ],
+    });
+    const result = await renderLoaded(SUNDAY);
+    expect(result.current.networkKPIs.ocupacion.disponibles).toBe(0);
+    expect(result.current.networkKPIs.ocupacionHoyPct).toBe(0);
+  });
+});
+
+// ── Per-centre flags ──────────────────────────────────────────────────────────
+
+describe('useCentrosPage — centroStats flags', () => {
+  it('salaCount and salasInactivas per centre', async () => {
+    mockData({
+      centros: [makeCentro({ id: 1 }), makeCentro({ id: 2 })],
+      salas: [makeSalaRaw(1, 1), makeSalaRaw(2, 1, false), makeSalaRaw(3, 2)],
+    });
+    const result = await renderLoaded();
+    expect(result.current.centroStats.get(1)).toMatchObject({ salaCount: 2, salasInactivas: 1 });
+    expect(result.current.centroStats.get(2)).toMatchObject({ salaCount: 1, salasInactivas: 0 });
+  });
+
+  it('tieneSuitePareja is true with an active sala of capacity ≥ 2', async () => {
+    mockData({ centros: [makeCentro({ id: 1 })], salas: [makeSalaRaw(1, 1, true, 2)] });
+    const result = await renderLoaded();
+    expect(result.current.centroStats.get(1)?.tieneSuitePareja).toBe(true);
+  });
+
+  it('tieneSuitePareja is false when the only double sala is inactive', async () => {
+    mockData({
+      centros: [makeCentro({ id: 1 })],
+      salas: [makeSalaRaw(1, 1, false, 2), makeSalaRaw(2, 1, true, 1)],
+    });
+    const result = await renderLoaded();
+    expect(result.current.centroStats.get(1)?.tieneSuitePareja).toBe(false);
+  });
+
+  it('active centre on Monday 12:00 is open today and open now', async () => {
+    mockData({ centros: [makeCentro({ id: 1 })] });
+    const result = await renderLoaded(NOW);
+    expect(result.current.centroStats.get(1)).toMatchObject({
+      abiertoHoy: true,
+      abiertoAhora: true,
+    });
+  });
+
+  it('active centre on Monday 08:00 is open today but not open now', async () => {
+    mockData({ centros: [makeCentro({ id: 1 })] });
+    const result = await renderLoaded(MONDAY_EARLY);
+    expect(result.current.centroStats.get(1)).toMatchObject({
+      abiertoHoy: true,
+      abiertoAhora: false,
+    });
+  });
+
+  it('active centre on Sunday is neither open today nor open now', async () => {
+    mockData({ centros: [makeCentro({ id: 1 })] });
+    const result = await renderLoaded(SUNDAY);
+    expect(result.current.centroStats.get(1)).toMatchObject({
+      abiertoHoy: false,
+      abiertoAhora: false,
+    });
+  });
+
+  it('inactive centre is never open', async () => {
+    mockData({ centros: [makeCentro({ id: 1, activo: false })] });
+    const result = await renderLoaded(NOW);
+    expect(result.current.centroStats.get(1)).toMatchObject({
+      abiertoHoy: false,
+      abiertoAhora: false,
+    });
   });
 });

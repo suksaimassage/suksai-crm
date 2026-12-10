@@ -182,3 +182,38 @@ describe('FormField — aria wiring', () => {
     expect(screen.getByTestId('ctrl')).not.toHaveAttribute('aria-describedby');
   });
 });
+
+describe('FormField — reserveMessageSpace', () => {
+  const countDivs = (container: HTMLElement): number =>
+    container.firstElementChild?.querySelectorAll(':scope > div').length ?? 0;
+
+  it('reserves an empty message slot by default', () => {
+    const { container } = render(
+      <FormField id="r1" label="Nombre">
+        {(p) => <input {...p} />}
+      </FormField>,
+      { wrapper: Wrapper },
+    );
+    expect(countDivs(container)).toBe(1);
+  });
+
+  it('drops the empty slot when reserveMessageSpace={false}', () => {
+    const { container } = render(
+      <FormField id="r2" label="Nombre" reserveMessageSpace={false}>
+        {(p) => <input {...p} />}
+      </FormField>,
+      { wrapper: Wrapper },
+    );
+    expect(countDivs(container)).toBe(0);
+  });
+
+  it('still renders an error when reserveMessageSpace={false}', () => {
+    render(
+      <FormField id="r3" label="Nombre" reserveMessageSpace={false} errorText="Obligatorio">
+        {(p) => <input {...p} />}
+      </FormField>,
+      { wrapper: Wrapper },
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent('Obligatorio');
+  });
+});

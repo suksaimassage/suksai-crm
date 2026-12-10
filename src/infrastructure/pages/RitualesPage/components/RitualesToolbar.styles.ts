@@ -1,153 +1,313 @@
-import styled from 'styled-components';
+/**
+ * RitualesToolbar.styles.ts — selects + estado tabs + search.
+ *
+ *   ≥ lg   [Centro ▾][Duración ▾][⇅ Nombre ▾] [Activos 4|Inactivos|Archivados|Todos 4] ··· [🔍 Buscar…  /]
+ *          (wrapping flex: the search drops to its own row when it does not fit)
+ *   md–lg  selects + tabs / [🔍 Buscar masaje, categoría…  /] (full width)
+ *   < md   [🔍 Buscar…] / [Centro][Duración][Nombre] (3 equal) / tabs (scrolls if needed)
+ *
+ * Visual order on mobile puts the search first (`order`); the DOM keeps the
+ * desktop order so keyboard focus follows the wide layout.
+ */
 
-export const StyledToolbar = styled.div`
-  display: flex;
-  /* Mobile: tabs arriba, acciones abajo */
-  flex-direction: column;
-  align-items: flex-start;
-  gap: ${({ theme }) => theme.spacing.md};
+import styled, { css } from 'styled-components';
+import {
+  cardSurface,
+  controlBorder,
+  focusRing,
+  reducedMotion,
+  solidFill,
+  solidText,
+  warmFill,
+  warmFillHover,
+} from './rituales.shared.styles';
 
-  @media (min-width: ${({ theme }) => theme.breakpoint.sm}) {
-    flex-direction: row;
-    align-items: center;
-    justify-content: space-between;
+export const StyledToolbar = styled.section`
+  ${cardSurface}
+  ${({ theme }) => css`
+    display: flex;
     flex-wrap: wrap;
-  }
+    align-items: center;
+    gap: ${theme.spacing.sm};
+    min-width: 0;
+    padding: ${theme.spacing.sm};
+
+    @media (min-width: ${theme.breakpoint.md}) {
+      padding: ${theme.spacing.sm} ${theme.spacing.md};
+      column-gap: ${theme.spacing.md};
+    }
+  `}
 `;
 
-export const StyledToolbarLeft = styled.div`
-  display: flex;
-  align-items: center;
-  gap: ${({ theme }) => theme.spacing.md};
-  flex-wrap: wrap;
-  width: 100%;
+// ── Selects ─────────────────────────────────────────────────────────────────
 
-  @media (min-width: ${({ theme }) => theme.breakpoint.sm}) {
-    width: auto;
-    flex: 1 1 auto;
-  }
+export const StyledSelects = styled.div`
+  ${({ theme }) => css`
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: ${theme.spacing.sm};
+    flex: 1 1 100%;
+    min-width: 0;
+
+    @media (min-width: ${theme.breakpoint.md}) {
+      display: flex;
+      flex: 0 0 auto;
+    }
+  `}
 `;
 
-export const StyledTabStrip = styled.div`
-  /* Mobile: full-width para que los pills envuelvan DENTRO del strip */
-  display: flex;
-  flex-wrap: wrap;
-  width: 100%;
-  gap: 4px;
-  background: ${({ theme }) => theme.color.background.neutral};
-  border: ${({ theme }) => theme.border.width.xs} ${({ theme }) => theme.border.style.solid}
-    ${({ theme }) =>
-      theme.isDark ? theme.border.color.neutral.light : theme.border.color.neutral.subtle};
-  padding: 4px;
-  border-radius: ${({ theme }) => theme.border.radius.md};
-
-  @media (min-width: ${({ theme }) => theme.breakpoint.sm}) {
+export const StyledSelectPill = styled.div`
+  ${({ theme }) => css`
+    position: relative;
     display: inline-flex;
-    flex-wrap: nowrap;
-    width: auto;
-    border-radius: ${({ theme }) => theme.border.radius.full};
-  }
+    align-items: center;
+    min-width: 0;
+    height: 40px;
+    border-radius: ${theme.border.radius.full};
+    border: ${theme.border.width.xs} solid ${controlBorder(theme)};
+    background: ${theme.color.background.card};
+    color: ${theme.color.text.primary};
+
+    &:focus-within {
+      outline: 2px solid ${theme.color.intent.focusRing};
+      outline-offset: 2px;
+    }
+  `}
 `;
 
-export const StyledTab = styled.button<{ $active: boolean }>`
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  border: none;
-  background: ${({ theme, $active }) =>
-    $active
-      ? theme.isDark
-        ? theme.border.color.neutral.light
-        : theme.color.background.card
-      : 'transparent'};
-  box-shadow: ${({ theme, $active }) => ($active ? theme.effect.elevation.raised : 'none')};
-  padding: ${({ theme }) => theme.spacing.xs} ${({ theme }) => theme.spacing.sm};
-  border-radius: ${({ theme }) => theme.border.radius.md};
-  font-family: ${({ theme }) => theme.typography.font.body};
-  font-size: ${({ theme }) => theme.typography.size.xs};
-  font-weight: 600;
-  color: ${({ theme, $active }) =>
-    $active ? theme.color.text.primary : theme.color.text.secondary};
-  cursor: pointer;
-  white-space: nowrap;
-  flex-shrink: 0;
-  transition:
-    background ${({ theme }) => theme.transition.duration.fast}
-      ${({ theme }) => theme.transition.timing.ease},
-    color ${({ theme }) => theme.transition.duration.fast}
-      ${({ theme }) => theme.transition.timing.ease};
+/**
+ * Decorative icon slot inside `StyledSelectPill` (leading icon or chevron).
+ * Below md the pills share a 3-column row: the lead icon is dropped and the
+ * paddings tighten so «Duración» still fits at 375px.
+ */
+export const StyledSelectIcon = styled.span<{ readonly $slot: 'lead' | 'chevron' }>`
+  ${({ theme, $slot }) => css`
+    position: absolute;
+    top: 50%;
+    ${$slot === 'lead' ? 'left' : 'right'}: ${theme.spacing.sm};
+    display: ${$slot === 'lead' ? 'none' : 'inline-flex'};
+    transform: translateY(-50%);
+    pointer-events: none;
 
-  @media (min-width: ${({ theme }) => theme.breakpoint.sm}) {
-    padding: 8px 14px; /* [TOKEN GAP] */
-    font-size: 12.5px; /* [TOKEN GAP] */
-    border-radius: ${({ theme }) => theme.border.radius.full};
-  }
+    svg {
+      width: 14px;
+      height: 14px;
+    }
 
-  &:focus-visible {
-    outline: 2px solid ${({ theme }) => theme.color.intent.focusRing};
-    outline-offset: 2px;
-  }
+    @media (min-width: ${theme.breakpoint.md}) {
+      ${$slot === 'lead' ? 'left' : 'right'}: ${theme.spacing.md};
+      display: inline-flex;
+    }
+  `}
+`;
+
+export const StyledNativeSelect = styled.select<{ readonly $withLead?: boolean }>`
+  ${({ theme, $withLead = false }) => css`
+    appearance: none;
+    width: 100%;
+    min-width: 0;
+    height: 100%;
+    padding: 0 calc(${theme.spacing.sm} + ${theme.spacing.md}) 0
+      calc(${theme.spacing.sm} + ${theme.spacing.xs});
+    border: none;
+    border-radius: inherit;
+    background: transparent;
+    color: inherit;
+    font-family: ${theme.typography.font.body};
+    font-size: ${theme.typography.size.sm};
+    font-weight: ${theme.typography.weight.medium};
+    text-overflow: ellipsis;
+    cursor: pointer;
+
+    @media (min-width: ${theme.breakpoint.md}) {
+      width: auto;
+      padding: 0 calc(${theme.spacing.md} + ${theme.spacing.lg}) 0
+        ${$withLead ? `calc(${theme.spacing.md} + ${theme.spacing.lg})` : theme.spacing.md};
+    }
+
+    /* The ring is drawn by the pill (:focus-within). */
+    &:focus,
+    &:focus-visible {
+      outline: none;
+    }
+
+    option {
+      color: ${theme.color.text.primary};
+      background: ${theme.color.background.card};
+    }
+  `}
+`;
+
+// ── Estado tabs ─────────────────────────────────────────────────────────────
+
+export const StyledTabs = styled.div`
+  ${({ theme }) => css`
+    display: flex;
+    align-items: center;
+    gap: ${theme.spacing.xxs};
+    flex: 1 1 100%;
+    min-width: 0;
+    padding: ${theme.spacing.xxs};
+    border-radius: ${theme.border.radius.full};
+    background: ${warmFill(theme)};
+    overflow-x: auto;
+    scrollbar-width: none;
+
+    &::-webkit-scrollbar {
+      display: none;
+    }
+
+    @media (min-width: ${theme.breakpoint.md}) {
+      flex: 0 1 auto;
+    }
+  `}
+`;
+
+export const StyledTab = styled.button`
+  ${({ theme }) => css`
+    /* Containing block for the visually-hidden count (see CategoryRail). */
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: ${theme.spacing.xs};
+    flex: 1 0 auto;
+    min-height: 36px;
+    padding: 0 ${theme.spacing.md};
+    border: none;
+    border-radius: ${theme.border.radius.full};
+    background: transparent;
+    color: ${theme.color.text.secondary};
+    font-family: ${theme.typography.font.body};
+    font-size: ${theme.typography.size.sm};
+    font-weight: ${theme.typography.weight.medium};
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background ${theme.transition.duration.fast} ${theme.transition.timing.easeOut};
+
+    &:hover:not([aria-pressed='true']) {
+      background: ${warmFillHover(theme)};
+      color: ${theme.color.text.primary};
+    }
+
+    &[aria-pressed='true'] {
+      background: ${solidFill(theme)};
+      color: ${solidText(theme)};
+      font-weight: ${theme.typography.weight.semibold};
+    }
+
+    @media (min-width: ${theme.breakpoint.md}) {
+      flex: 0 0 auto;
+    }
+  `}
+  ${focusRing}
+  ${reducedMotion}
 `;
 
 export const StyledTabCount = styled.span`
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
-  background: ${({ theme }) => theme.color.background.neutral};
-  border: ${({ theme }) => theme.border.width.xs} ${({ theme }) => theme.border.style.solid}
-    ${({ theme }) => theme.border.color.neutral.subtle};
-  border-radius: ${({ theme }) => theme.border.radius.full};
-  font-size: 10px;
-  font-weight: 700;
-  color: ${({ theme }) => theme.color.text.secondary};
+  ${({ theme }) => css`
+    display: inline-grid;
+    place-items: center;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 ${theme.spacing.xs};
+    border-radius: ${theme.border.radius.full};
+    background: ${theme.color.background.card};
+    color: ${theme.color.text.primary};
+    font-size: ${theme.typography.size['2xs'] ?? theme.typography.size.xs};
+    font-weight: ${theme.typography.weight.semibold};
+    font-variant-numeric: tabular-nums;
+
+    [aria-pressed='true'] > & {
+      background: ${theme.isDark ? theme.color.brand.ink[900] : theme.color.brand.jungle[700]};
+      color: ${theme.isDark ? theme.color.brand.shell.text : theme.color.brand.gold[300]};
+    }
+  `}
 `;
 
-export const StyledSearchWrapper = styled.div`
-  display: inline-flex;
-  align-items: center;
-  gap: ${({ theme }) => theme.spacing.sm};
-  height: 38px;
-  padding: 0 14px;
-  background: ${({ theme }) => theme.color.background.card};
-  border: ${({ theme }) => theme.border.width.xs} ${({ theme }) => theme.border.style.solid}
-    ${({ theme }) =>
-      theme.isDark ? theme.border.color.neutral.light : theme.border.color.neutral.subtle};
-  border-radius: ${({ theme }) => theme.border.radius.full};
-  /* Mobile: full-width debajo del strip */
-  width: 100%;
-  min-width: 0;
-  transition: border-color ${({ theme }) => theme.transition.duration.fast}
-    ${({ theme }) => theme.transition.timing.ease};
+// ── Search ──────────────────────────────────────────────────────────────────
 
-  @media (min-width: ${({ theme }) => theme.breakpoint.sm}) {
-    width: auto;
-    min-width: 260px;
-  }
+export const StyledSearch = styled.div`
+  ${({ theme }) => css`
+    order: -1;
+    display: flex;
+    align-items: center;
+    flex: 1 1 100%;
+    min-width: 0;
+    height: 40px;
+    padding: 0 ${theme.spacing.sm} 0 ${theme.spacing.md};
+    gap: ${theme.spacing.sm};
+    border-radius: ${theme.border.radius.full};
+    background: ${warmFill(theme)};
+    color: ${theme.color.text.secondary};
+    border: ${theme.border.width.xs} solid transparent;
 
-  &:focus-within {
-    border-color: ${({ theme }) => theme.color.intent.primary};
-  }
+    > svg {
+      width: 16px;
+      height: 16px;
+      flex-shrink: 0;
+    }
+
+    &:focus-within {
+      border-color: ${theme.color.intent.focusRing};
+      box-shadow: 0 0 0 1px ${theme.color.intent.focusRing};
+    }
+
+    @media (min-width: ${theme.breakpoint.md}) {
+      order: 0;
+    }
+
+    @media (min-width: ${theme.breakpoint.lg}) {
+      flex: 1 1 240px;
+      margin-left: auto;
+    }
+  `}
 `;
 
 export const StyledSearchInput = styled.input`
-  flex: 1;
-  border: none;
-  outline: none;
-  background: transparent;
-  font-family: ${({ theme }) => theme.typography.font.body};
-  font-size: 13px;
-  color: ${({ theme }) => theme.color.text.primary};
+  ${({ theme }) => css`
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 100%;
+    border: none;
+    background: transparent;
+    color: ${theme.color.text.primary};
+    font-family: ${theme.typography.font.body};
+    font-size: ${theme.typography.size.sm};
 
-  &::placeholder {
-    color: ${({ theme }) => theme.color.text.placeholder};
-  }
+    &::placeholder {
+      color: ${theme.color.text.placeholder};
+    }
+
+    /* The ring is drawn by the wrapper (:focus-within). */
+    &:focus,
+    &:focus-visible {
+      outline: none;
+    }
+
+    &::-webkit-search-cancel-button {
+      cursor: pointer;
+    }
+  `}
 `;
 
-export const StyledSearchIcon = styled.i`
-  flex-shrink: 0;
-  font-size: 14px;
-  color: ${({ theme }) => theme.color.text.secondary};
+export const StyledKbd = styled.kbd`
+  ${({ theme }) => css`
+    display: none;
+    place-items: center;
+    flex-shrink: 0;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 ${theme.spacing.xs};
+    border-radius: ${theme.border.radius.sm};
+    border: ${theme.border.width.xs} solid ${controlBorder(theme)};
+    background: ${theme.color.background.card};
+    color: ${theme.color.text.secondary};
+    font-family: ${theme.typography.font.mono};
+    font-size: ${theme.typography.size['2xs'] ?? theme.typography.size.xs};
+
+    @media (min-width: ${theme.breakpoint.md}) {
+      display: inline-grid;
+    }
+  `}
 `;

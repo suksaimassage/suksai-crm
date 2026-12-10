@@ -1,14 +1,33 @@
-import { useState, useEffect, useActionState } from 'react';
+/**
+ * TerapeutaModal — create / edit a terapeuta (redesign Fase 5 «Terapeutas»,
+ * `modal-terapeuta.png`).
+ *
+ * - Header: create → person glyph in a soft square + «Equipo · Terapeutas»;
+ *   edit → initials avatar + «<rol> · <centro principal>». Display title,
+ *   subtitle and a round ✕.
+ * - Body: «Datos personales» (Nombre* + Apellidos, Email* with icon — read-only
+ *   in edit, Teléfono with icon, Rol*) → «Centros asignados» card picker with
+ *   «N de M» and the single «Centro principal» radio.
+ * - Footer: create → «* Campos obligatorios»; edit → «Desactivar» /
+ *   «Reactivar terapeuta». Cancelar + submit on the right.
+ * - ≤ md: bottom sheet with grabber, one-column fields, wide footer buttons.
+ *
+ * House CRUD convention: Escape / backdrop never close it; ✕ and Cancelar ask
+ * to discard when there are unsaved changes. The save / deactivate /
+ * reactivate logic is unchanged from the previous version.
+ */
+import { useState, useEffect, useActionState, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Modal } from '@infra/components/ui/common/Modal';
+import { useNavigate } from '@tanstack/react-router';
 import { Button } from '@infra/components/ui/common/Button';
 import { FormField } from '@infra/components/ui/common/FormField';
 import { Input } from '@infra/components/ui/common/Input';
 import { Select } from '@infra/components/ui/common/Select';
 import { CentroCheckboxList } from '@infra/components/ui/common/CentroCheckboxList';
-import { Dialog } from '@infra/components/ui/common/Dialog';
-import { DeleteGuardDialog } from '@infra/components/ui/common/DeleteGuardDialog';
+import { Modal } from '@infra/components/ui/common/Modal';
+import { getInitials } from '@infra/components/ui/common/Avatar';
 import { useToast } from '@infra/components/ui/common/Toast';
+import { ActionDialog } from '@infra/components/ui/shared/ActionDialog';
 import { useCentrosActivos } from '@infra/hooks/useCentrosActivos';
 import { useCreateTerapeuta } from '@infra/hooks/useCreateTerapeuta';
 import { useUpdateTerapeuta } from '@infra/hooks/useUpdateTerapeuta';
@@ -18,7 +37,15 @@ import { useRoles } from '@infra/hooks/useRoles';
 import { terapeutaCreateSchema, terapeutaUpdateSchema } from '@app/schemas/terapeuta.schema';
 import type { TUserId, TCentroId } from '@domain/types';
 import type { IUsuario } from '@domain/models';
-import * as S from './EntityModal.styles';
+import { IcoClose, IcoPencil } from './ServicioModal.parts';
+import {
+  IcoMail,
+  IcoPerson,
+  IcoPhone,
+  TerapeutaGuardDialog,
+  TerapeutaStatusDialog,
+} from './TerapeutaModal.parts';
+import * as S from './TerapeutaModal.styles';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -39,14 +66,24 @@ type TFormState =
   | { status: 'error'; message: string; field?: string }
   | null;
 
+const FORM_ID = 'terapeuta-form';
+const MODAL_ID = 'terapeuta-modal';
+const SECTION_DATOS_ID = `${MODAL_ID}-datos`;
+
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-function firstIssueMessage(error: { issues: { message: string }[] }): string {
-  return error.issues[0]?.message ?? 'Error de validación';
+function firstIssueMessage(error: { issues: { message: string }[] }, fallback: string): string {
+  return error.issues[0]?.message ?? fallback;
 }
 
 function toOptional(s: string): string | undefined {
   return s !== '' ? s : undefined;
+}
+
+function sameIdSet(a: readonly TCentroId[], b: readonly TCentroId[]): boolean {
+  const left = new Set(a);
+  const right = new Set(b);
+  return left.size === right.size && [...left].every((id) => right.has(id));
 }
 
 // ── Component ─────────────────────────────────────────────────────────────────
@@ -61,12 +98,14 @@ export const TerapeutaModal = ({
   initialRol,
 }: ITerapeutaModalProps) => {
   const { t } = useTranslation('terapeutas');
+  const navigate = useNavigate();
   const { success: toastSuccess, warning: toastWarning, error: toastError } = useToast();
 
   const { data: centros = [], isLoading: centrosLoading } = useCentrosActivos();
   const [selectedCentroIds, setSelectedCentroIds] = useState<readonly TCentroId[]>([]);
   const [previousCentroIds, setPreviousCentroIds] = useState<readonly TCentroId[]>([]);
   const [principalCentroId, setPrincipalCentroId] = useState<TCentroId | null>(null);
+  const [initialPrincipalId, setInitialPrincipalId] = useState<TCentroId | null>(null);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [guardOpen, setGuardOpen] = useState(false);
   const [isReactivateDialogOpen, setIsReactivateDialogOpen] = useState(false);
@@ -74,6 +113,10 @@ export const TerapeutaModal = ({
   const [isCheckingGuard, setIsCheckingGuard] = useState(false);
   const [selectedRolNombre, setSelectedRolNombre] = useState('');
   const [rolErrorCleared, setRolErrorCleared] = useState(false);
+  const [isFieldsDirty, setIsFieldsDirty] = useState(false);
+  const [isDiscardOpen, setIsDiscardOpen] = useState(false);
+
+  const nombreRef = useRef<HTMLInputElement>(null);
 
   const createMutation = useCreateTerapeuta();
   const updateMutation = useUpdateTerapeuta();
@@ -93,8 +136,11 @@ export const TerapeutaModal = ({
     setSelectedCentroIds([]);
     setPreviousCentroIds([]);
     setPrincipalCentroId(null);
+    setInitialPrincipalId(null);
     setSelectedRolNombre('');
     setRolErrorCleared(false);
+    setIsFieldsDirty(false);
+    setIsDiscardOpen(false);
   };
 
   const handleClose = () => {
@@ -115,6 +161,7 @@ export const TerapeutaModal = ({
     setPreviousCentroIds(fetchedCentroIds);
     const firstCentro = fetchedCentroIds.length > 0 ? fetchedCentroIds[0] : null;
     setPrincipalCentroId(fetchedPrincipalId ?? firstCentro);
+    setInitialPrincipalId(fetchedPrincipalId ?? firstCentro);
   }, [fetchedCentroIds, fetchedPrincipalId, mode, open]);
 
   useEffect(() => {
@@ -122,6 +169,13 @@ export const TerapeutaModal = ({
     setSelectedRolNombre(initialRol ?? '');
   }, [initialRol, mode, open]);
   /* eslint-enable react-hooks/set-state-in-effect */
+
+  // Focus «Nombre» on open. Runs after the Modal's focus trap (child effects
+  // first), so it overrides its "first focusable" (= ✕) default.
+  useEffect(() => {
+    if (!open) return;
+    nombreRef.current?.focus();
+  }, [open]);
 
   // Centro selection handler — recomputes the principal in the SAME update so
   // principalCentroId never points at an unchecked centro at submit time:
@@ -175,7 +229,9 @@ export const TerapeutaModal = ({
       onSuccess('deleted');
       handleClose();
     } catch (err) {
-      toastError(err instanceof Error ? err.message : 'Error al desactivar');
+      toastError(
+        err instanceof Error && err.message !== '' ? err.message : t('modal.genericError'),
+      );
     }
   };
 
@@ -193,7 +249,9 @@ export const TerapeutaModal = ({
       onSuccess('reactivated');
       handleClose();
     } catch (err) {
-      toastError(err instanceof Error ? err.message : 'Error al reactivar');
+      toastError(
+        err instanceof Error && err.message !== '' ? err.message : t('modal.genericError'),
+      );
     }
   };
 
@@ -221,7 +279,7 @@ export const TerapeutaModal = ({
         if (!parsed.success) {
           return {
             status: 'error',
-            message: firstIssueMessage(parsed.error),
+            message: firstIssueMessage(parsed.error, t('modal.validationError')),
           };
         }
         await createMutation.mutateAsync({
@@ -236,12 +294,12 @@ export const TerapeutaModal = ({
         toastSuccess(t('toast.created'));
         return { status: 'success', action: 'created' };
       } else {
-        if (usuarioId === undefined) return { status: 'error', message: 'ID requerido' };
+        if (usuarioId === undefined) return { status: 'error', message: t('modal.missingId') };
         const parsed = terapeutaUpdateSchema.safeParse(raw);
         if (!parsed.success) {
           return {
             status: 'error',
-            message: firstIssueMessage(parsed.error),
+            message: firstIssueMessage(parsed.error, t('modal.validationError')),
           };
         }
         const rolCambiado =
@@ -264,7 +322,10 @@ export const TerapeutaModal = ({
         return { status: 'success', action: 'updated' };
       }
     } catch (err) {
-      return { status: 'error', message: err instanceof Error ? err.message : 'Error inesperado' };
+      return {
+        status: 'error',
+        message: err instanceof Error && err.message !== '' ? err.message : t('modal.genericError'),
+      };
     }
   };
 
@@ -277,148 +338,273 @@ export const TerapeutaModal = ({
     }
   }, [state, onSuccess, onClose]);
 
+  // ── Derived ─────────────────────────────────────────────────────────────────
+
+  const isCreate = mode === 'create';
+  const isBusy = isPending || updateMutation.isPending;
+
   // Derive rol field error from action state; cleared once user makes a selection.
   const rolDisplayError =
     rolErrorCleared || !(state?.status === 'error' && state.field === 'rolNombre')
       ? undefined
       : state.message;
 
-  const title = mode === 'create' ? t('modal.create.title') : t('modal.edit.title');
-  const submitLabel = mode === 'create' ? t('modal.submit.create') : t('modal.submit.edit');
+  const initialRolValue = isCreate ? '' : (initialRol ?? '');
+  const isDirty =
+    isFieldsDirty ||
+    selectedRolNombre !== initialRolValue ||
+    !sameIdSet(selectedCentroIds, previousCentroIds) ||
+    principalCentroId !== initialPrincipalId;
+
+  const nombreCompleto = [initialData?.nombre ?? '', initialData?.apellidos ?? ''].join(' ').trim();
+  const displayName = nombreCompleto !== '' ? nombreCompleto : t('modal.delete.entityLabel');
+  const initials = getInitials(nombreCompleto);
+
+  const principalCentroNombre =
+    centros.find((centro) => centro.id === (fetchedPrincipalId ?? initialPrincipalId))?.nombre ??
+    null;
+  const rolLabel =
+    initialRol !== undefined && initialRol !== ''
+      ? t(`roles.${initialRol}`, { defaultValue: initialRol })
+      : null;
+  const editEyebrowParts = [rolLabel, principalCentroNombre].filter(
+    (part): part is string => part !== null,
+  );
+  const eyebrow =
+    isCreate || editEyebrowParts.length === 0
+      ? t('modal.createEyebrow')
+      : editEyebrowParts.join(' · ');
+
+  const selectedListedCount = centros.filter((centro) =>
+    selectedCentroIds.includes(centro.id),
+  ).length;
+
+  const title = isCreate ? t('modal.create.title') : t('modal.edit.title');
+  const submitLabel = isCreate ? t('modal.submit.create') : t('modal.submit.edit');
+
+  // ── Handlers ────────────────────────────────────────────────────────────────
+
+  const requestClose = () => {
+    if (isBusy) return;
+    if (isDirty) {
+      setIsDiscardOpen(true);
+      return;
+    }
+    handleClose();
+  };
+
+  const keepEditing = () => {
+    setIsDiscardOpen(false);
+  };
+
+  const markDirty = () => {
+    if (!isFieldsDirty) setIsFieldsDirty(true);
+  };
+
+  const handleViewAgenda = () => {
+    handleClose();
+    void navigate({ to: '/dashboard/agenda' });
+  };
+
+  // ── Render ──────────────────────────────────────────────────────────────────
 
   return (
     <>
-      <Modal
+      <S.StyledTerapeutaModal
         open={open}
-        onClose={handleClose}
+        onClose={requestClose}
+        id={MODAL_ID}
         size="md"
         position="center"
         closeOnBackdropClick={false}
         closeOnEscape={false}
       >
-        <Modal.Header title={title} showCloseButton onClose={handleClose} />
-        <Modal.Body padding="md" scrollable>
-          <form id="terapeuta-form" action={dispatch}>
-            <S.StyledFormGrid>
-              {state?.status === 'error' && state.field === undefined && (
-                <S.StyledErrorBanner role="alert">
-                  <S.StyledErrorBannerText>{state.message}</S.StyledErrorBannerText>
-                </S.StyledErrorBanner>
-              )}
+        <Modal.Header showCloseButton={false}>
+          <S.StyledSheetGrabber aria-hidden="true" />
+          <S.StyledHeaderRow>
+            {isCreate ? (
+              <S.StyledHeaderIcon aria-hidden="true">
+                <IcoPerson />
+              </S.StyledHeaderIcon>
+            ) : (
+              <S.StyledInitials $size="lg" aria-hidden="true">
+                {initials}
+              </S.StyledInitials>
+            )}
+            <S.StyledHeaderMain>
+              <S.StyledEyebrow>{eyebrow}</S.StyledEyebrow>
+              <S.StyledTitle id={`${MODAL_ID}-title`}>{title}</S.StyledTitle>
+              <S.StyledSubtitle>{t('modal.subtitle')}</S.StyledSubtitle>
+            </S.StyledHeaderMain>
+            <S.StyledRoundClose
+              type="button"
+              onClick={requestClose}
+              disabled={isBusy}
+              aria-label={t('modal.close')}
+            >
+              <IcoClose />
+            </S.StyledRoundClose>
+          </S.StyledHeaderRow>
+        </Modal.Header>
 
-              <S.StyledFormRow>
-                <FormField id="nombre" label={t('form.nombre.label')} required>
+        <S.StyledBody padding="none">
+          <S.StyledForm id={FORM_ID} action={dispatch} onChange={markDirty} aria-busy={isPending}>
+            {state?.status === 'error' && state.field === undefined && (
+              <S.StyledFormBanner role="alert">{state.message}</S.StyledFormBanner>
+            )}
+
+            <S.StyledSection aria-labelledby={SECTION_DATOS_ID}>
+              <S.StyledSectionTitle id={SECTION_DATOS_ID}>
+                {t('modal.sectionDatos')}
+              </S.StyledSectionTitle>
+
+              <S.StyledFields>
+                <S.StyledFormRow>
+                  <FormField
+                    id="nombre"
+                    label={t('form.nombre.label')}
+                    required
+                    requiredAriaSuffix={t('modal.required')}
+                  >
+                    {(ctrl) => (
+                      <Input
+                        {...ctrl}
+                        ref={nombreRef}
+                        name="nombre"
+                        autoComplete="off"
+                        placeholder={t('form.nombre.placeholder')}
+                        defaultValue={initialData?.nombre ?? ''}
+                        disabled={isPending}
+                      />
+                    )}
+                  </FormField>
+
+                  <FormField id="apellidos" label={t('form.apellidos.label')}>
+                    {(ctrl) => (
+                      <Input
+                        {...ctrl}
+                        name="apellidos"
+                        autoComplete="off"
+                        placeholder={t('form.apellidos.placeholder')}
+                        defaultValue={initialData?.apellidos ?? ''}
+                        disabled={isPending}
+                      />
+                    )}
+                  </FormField>
+                </S.StyledFormRow>
+
+                <FormField
+                  id="email"
+                  label={t('form.email.label')}
+                  required={isCreate}
+                  requiredAriaSuffix={t('modal.required')}
+                  helperText={isCreate ? undefined : t('form.email.readonly_hint')}
+                >
                   {(ctrl) => (
-                    <Input
-                      {...ctrl}
-                      name="nombre"
-                      placeholder={t('form.nombre.placeholder')}
-                      defaultValue={initialData?.nombre ?? ''}
-                      disabled={isPending}
-                    />
-                  )}
-                </FormField>
-
-                <FormField id="apellidos" label={t('form.apellidos.label')}>
-                  {(ctrl) => (
-                    <Input
-                      {...ctrl}
-                      name="apellidos"
-                      placeholder={t('form.apellidos.placeholder')}
-                      defaultValue={initialData?.apellidos ?? ''}
-                      disabled={isPending}
-                    />
-                  )}
-                </FormField>
-              </S.StyledFormRow>
-
-              <FormField id="email" label={t('form.email.label')} required={mode === 'create'}>
-                {(ctrl) => (
-                  <>
                     <Input
                       {...ctrl}
                       name="email"
                       type="email"
+                      autoComplete="off"
+                      leadingSlot={
+                        <S.StyledFieldIcon>
+                          <IcoMail />
+                        </S.StyledFieldIcon>
+                      }
                       placeholder={t('form.email.placeholder')}
                       defaultValue={initialData?.email ?? ''}
-                      disabled={isPending && mode === 'create'}
-                      readOnly={mode === 'edit'}
+                      disabled={isPending && isCreate}
+                      readOnly={!isCreate}
                     />
-                    {mode === 'edit' && (
-                      <S.StyledReadOnlyHint>{t('form.email.readonly_hint')}</S.StyledReadOnlyHint>
+                  )}
+                </FormField>
+
+                <S.StyledFormRow>
+                  <FormField id="telefono" label={t('form.telefono.label')}>
+                    {(ctrl) => (
+                      <Input
+                        {...ctrl}
+                        name="telefono"
+                        type="tel"
+                        autoComplete="off"
+                        leadingSlot={
+                          <S.StyledFieldIcon>
+                            <IcoPhone />
+                          </S.StyledFieldIcon>
+                        }
+                        placeholder={t('form.telefono.placeholder')}
+                        defaultValue={initialData?.telefono ?? ''}
+                        disabled={isPending}
+                      />
                     )}
-                  </>
-                )}
-              </FormField>
+                  </FormField>
 
-              <FormField
-                id="telefono"
-                label={
-                  <>
-                    {t('form.telefono.label')}
-                    <S.StyledOptionalHint>(opcional)</S.StyledOptionalHint>
-                  </>
-                }
-              >
-                {(ctrl) => (
-                  <Input
-                    {...ctrl}
-                    name="telefono"
-                    type="tel"
-                    placeholder={t('form.telefono.placeholder')}
-                    defaultValue={initialData?.telefono ?? ''}
-                    disabled={isPending}
-                  />
-                )}
-              </FormField>
+                  <FormField
+                    id="rol"
+                    label={t('form.rol.label')}
+                    required={isCreate}
+                    requiredAriaSuffix={t('modal.required')}
+                    errorText={rolDisplayError}
+                  >
+                    {(ctrl) => (
+                      <Select
+                        id={ctrl.id}
+                        value={selectedRolNombre}
+                        onChange={(val) => {
+                          setSelectedRolNombre(val);
+                          setRolErrorCleared(true);
+                        }}
+                        options={rolOptions}
+                        placeholder={
+                          rolesError ? t('form.rol.error_load') : t('form.rol.placeholder')
+                        }
+                        required={isCreate}
+                        disabled={rolesLoading || rolesError}
+                        error={rolDisplayError}
+                      />
+                    )}
+                  </FormField>
+                </S.StyledFormRow>
+              </S.StyledFields>
+            </S.StyledSection>
 
-              <FormField
-                id="rol"
-                label={t('form.rol.label')}
-                required={mode === 'create'}
-                errorText={rolDisplayError}
-              >
-                {(ctrl) => (
-                  <Select
-                    id={ctrl.id}
-                    value={selectedRolNombre}
-                    onChange={(val) => {
-                      setSelectedRolNombre(val);
-                      setRolErrorCleared(true);
-                    }}
-                    options={rolOptions}
-                    placeholder={rolesError ? t('form.rol.error_load') : t('form.rol.placeholder')}
-                    required={mode === 'create'}
-                    disabled={rolesLoading || rolesError}
-                    error={rolDisplayError}
-                  />
-                )}
-              </FormField>
+            <CentroCheckboxList
+              centros={centros}
+              selected={selectedCentroIds}
+              onChange={handleCentroChange}
+              isLoading={centrosLoading}
+              label={t('form.centros.label')}
+              countLabel={t('form.centros.count', {
+                selected: selectedListedCount,
+                total: centros.length,
+              })}
+              emptyText={t('form.centros.empty')}
+              principalId={principalCentroId}
+              onPrincipalChange={handlePrincipalChange}
+              principalLabel={t('form.principal.label')}
+              principalBadge={t('form.principal.badge')}
+              principalHelp={t('form.principal.help')}
+              principalRadioAriaLabel={(centro) => t('form.principal.radioAriaLabel', { centro })}
+            />
+          </S.StyledForm>
+        </S.StyledBody>
 
-              <CentroCheckboxList
-                centros={centros}
-                selected={selectedCentroIds}
-                onChange={handleCentroChange}
-                isLoading={centrosLoading}
-                label={t('form.centros.label')}
-                principalId={principalCentroId}
-                onPrincipalChange={handlePrincipalChange}
-                principalLabel={t('form.principal.label')}
-                principalHelp={t('form.principal.help')}
-                principalRadioAriaLabel={(centro) => t('form.principal.radioAriaLabel', { centro })}
-              />
-            </S.StyledFormGrid>
-          </form>
-        </Modal.Body>
-        <Modal.Footer align="right">
+        <S.StyledFooter align="between">
           <S.StyledFooterLeft>
-            {mode === 'edit' && initialData?.activo !== false && (
+            {isCreate && (
+              <S.StyledRequiredNote>
+                <S.StyledRequiredMark aria-hidden="true">*</S.StyledRequiredMark>
+                {t('modal.requiredNote')}
+              </S.StyledRequiredNote>
+            )}
+            {!isCreate && initialData?.activo !== false && (
               <Button
-                variant="ghost"
+                variant="outlined"
                 color="error"
+                shape="pill"
                 type="button"
                 loading={isCheckingGuard}
-                disabled={isPending || isCheckingGuard || updateMutation.isPending}
+                disabled={isBusy || isCheckingGuard}
                 onClick={() => {
                   void handleDeleteClick();
                 }}
@@ -426,12 +612,13 @@ export const TerapeutaModal = ({
                 {t('modal.delete.label')}
               </Button>
             )}
-            {mode === 'edit' && initialData?.activo === false && (
+            {!isCreate && initialData?.activo === false && (
               <Button
-                variant="ghost"
+                variant="outlined"
                 color="success"
+                shape="pill"
                 type="button"
-                disabled={isPending || updateMutation.isPending}
+                disabled={isBusy}
                 onClick={() => {
                   setIsReactivateDialogOpen(true);
                 }}
@@ -442,76 +629,92 @@ export const TerapeutaModal = ({
           </S.StyledFooterLeft>
           <S.StyledFooterRight>
             <Button
-              variant="ghost"
+              variant="outlined"
               color="neutral"
+              shape="pill"
               type="button"
-              disabled={isPending || updateMutation.isPending}
-              onClick={handleClose}
+              disabled={isBusy}
+              onClick={requestClose}
             >
               {t('modal.cancel')}
             </Button>
             <Button
               variant="solid"
               color="primary"
+              shape="pill"
               type="submit"
-              form="terapeuta-form"
+              form={FORM_ID}
               loading={isPending}
-              disabled={isPending || updateMutation.isPending}
+              disabled={isBusy}
             >
               {submitLabel}
             </Button>
           </S.StyledFooterRight>
-        </Modal.Footer>
-      </Modal>
+        </S.StyledFooter>
+      </S.StyledTerapeutaModal>
 
-      <DeleteGuardDialog
-        open={guardOpen}
-        onClose={() => {
-          setGuardOpen(false);
-        }}
-        entityName={initialData?.nombre ?? t('modal.delete.entityLabel')}
-        activeCitasCount={guardCount}
-        message={t('guard.description', { count: guardCount })}
-      />
+      {isDiscardOpen && (
+        <ActionDialog
+          open
+          onClose={keepEditing}
+          tone="edit"
+          icon={<IcoPencil />}
+          title={t('modal.discard.title')}
+          description={t('modal.discard.message')}
+          closeOnBackdropClick={false}
+        >
+          <ActionDialog.Actions>
+            <ActionDialog.Button tone="secondary" onClick={keepEditing}>
+              {t('modal.discard.keep')}
+            </ActionDialog.Button>
+            <ActionDialog.Button tone="danger" onClick={handleClose}>
+              {t('modal.discard.confirm')}
+            </ActionDialog.Button>
+          </ActionDialog.Actions>
+        </ActionDialog>
+      )}
 
-      <Dialog
-        open={confirmDeleteOpen}
-        type="warning"
-        title={t('modal.delete.confirmTitle')}
-        message={t('modal.delete.confirmMessage', {
-          nombre: initialData?.nombre ?? t('modal.delete.entityLabel'),
-        })}
-        confirmText={t('modal.delete.confirmCta')}
-        cancelText={t('modal.cancel')}
-        loading={updateMutation.isPending}
-        // All close reasons (Esc / backdrop / X / Cancel) are treated as cancel —
-        // never deactivate on close. The edit modal stays open underneath.
-        onClose={() => {
-          setConfirmDeleteOpen(false);
-        }}
-        onConfirm={() => {
-          void handleDelete();
-        }}
-      />
+      {!isCreate && (
+        <TerapeutaGuardDialog
+          open={guardOpen}
+          count={guardCount}
+          nombreCompleto={displayName}
+          initials={initials}
+          onClose={() => {
+            setGuardOpen(false);
+          }}
+          onViewAgenda={handleViewAgenda}
+        />
+      )}
 
-      {mode === 'edit' && initialData?.activo === false && (
-        <Dialog
+      {!isCreate && (
+        <TerapeutaStatusDialog
+          open={confirmDeleteOpen}
+          kind="deactivate"
+          nombre={initialData?.nombre ?? t('modal.delete.entityLabel')}
+          loading={updateMutation.isPending}
+          // All close reasons (Esc / X / Cancel) are treated as cancel — never
+          // deactivate on close. The edit modal stays open underneath.
+          onClose={() => {
+            setConfirmDeleteOpen(false);
+          }}
+          onConfirm={() => {
+            void handleDelete();
+          }}
+        />
+      )}
+
+      {!isCreate && initialData?.activo === false && (
+        <TerapeutaStatusDialog
           open={isReactivateDialogOpen}
+          kind="reactivate"
+          nombre={initialData.nombre}
+          loading={updateMutation.isPending}
           onClose={() => {
             setIsReactivateDialogOpen(false);
           }}
-          type="success"
-          showCancel
-          title={t('modal.reactivate.label')}
-          message={`¿Seguro que quieres reactivar a ${initialData.nombre}? Podrá volver a operar en el sistema.`}
-          confirmText={t('modal.reactivate.label')}
-          cancelText={t('modal.cancel')}
-          loading={updateMutation.isPending}
           onConfirm={() => {
             void handleReactivate();
-          }}
-          onCancel={() => {
-            setIsReactivateDialogOpen(false);
           }}
         />
       )}
