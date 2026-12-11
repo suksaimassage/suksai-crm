@@ -34,6 +34,7 @@ import {
   clienteCreateSchema,
   clienteUpdateSchema,
 } from '@app/schemas/cliente.schema';
+import type { ICliente } from '@domain/models';
 import type { TClienteId } from '@domain/types';
 import * as S from './ClienteModal.styles';
 
@@ -44,7 +45,8 @@ type TModalAction = 'created' | 'updated';
 export interface IClienteModalProps {
   readonly open: boolean;
   readonly onClose: () => void;
-  readonly onSuccess: (action: TModalAction) => void;
+  /** `cliente` is the saved row — present on create so a host can select it. */
+  readonly onSuccess: (action: TModalAction, cliente?: ICliente) => void;
   readonly mode: 'create' | 'edit';
   readonly clienteId?: TClienteId;
   /**
@@ -55,6 +57,17 @@ export interface IClienteModalProps {
    * guarded here: deleting the client supersedes them.
    */
   readonly onRequestDelete?: () => void;
+  /**
+   * Create mode only. Pre-fills the form (e.g. with the text typed in the
+   * CitaModal client search). Edit mode always uses the loaded client.
+   */
+  readonly initialValues?: IClienteModalInitialValues;
+}
+
+export interface IClienteModalInitialValues {
+  readonly nombre?: string;
+  readonly apellidos?: string;
+  readonly telefono?: string;
 }
 
 type TFieldName = 'nombre' | 'apellidos' | 'email' | 'telefono' | 'observaciones';
@@ -62,7 +75,7 @@ type TFieldName = 'nombre' | 'apellidos' | 'email' | 'telefono' | 'observaciones
 type TFieldErrors = Partial<Record<TFieldName, string>>;
 
 type TFormState =
-  | { readonly status: 'success'; readonly action: TModalAction }
+  | { readonly status: 'success'; readonly action: TModalAction; readonly cliente?: ICliente }
   | { readonly status: 'error'; readonly message?: string; readonly fieldErrors?: TFieldErrors }
   | null;
 
@@ -149,6 +162,7 @@ export const ClienteModal = ({
   mode,
   clienteId,
   onRequestDelete,
+  initialValues,
 }: IClienteModalProps): React.ReactElement => {
   const { t } = useTranslation('clientes');
   const { success: toastSuccess } = useToast();
@@ -182,14 +196,14 @@ export const ClienteModal = ({
         const parsed = clienteCreateSchema.safeParse(raw);
         if (!parsed.success)
           return { status: 'error', fieldErrors: buildFieldErrors(parsed.error) };
-        await createMutation.mutateAsync({
+        const created = await createMutation.mutateAsync({
           nombre: parsed.data.nombre,
           apellidos: parsed.data.apellidos,
           email: parsed.data.email === '' ? undefined : parsed.data.email,
           telefono: parsed.data.telefono ?? '',
           observaciones: parsed.data.observaciones === '' ? undefined : parsed.data.observaciones,
         });
-        return { status: 'success', action: 'created' };
+        return { status: 'success', action: 'created', cliente: created };
       }
 
       if (clienteId === undefined) return { status: 'error', message: t('modal.genericError') };
@@ -223,7 +237,7 @@ export const ClienteModal = ({
     if (state?.status === 'success') {
       toastSuccess(t(state.action === 'created' ? 'toast.created' : 'toast.updated'));
       onClose();
-      onSuccess(state.action);
+      onSuccess(state.action, state.cliente);
     }
   }, [state, onSuccess, onClose, toastSuccess, t]);
 
@@ -344,7 +358,7 @@ export const ClienteModal = ({
                   name="nombre"
                   autoComplete="given-name"
                   placeholder={t('form.nombre.placeholder')}
-                  defaultValue={initialData?.nombre ?? ''}
+                  defaultValue={initialData?.nombre ?? initialValues?.nombre ?? ''}
                   disabled={fieldsDisabled}
                   hasError={fieldErrors.nombre !== undefined}
                 />
@@ -364,7 +378,7 @@ export const ClienteModal = ({
                   name="apellidos"
                   autoComplete="family-name"
                   placeholder={t('form.apellidos.placeholder')}
-                  defaultValue={initialData?.apellidos ?? ''}
+                  defaultValue={initialData?.apellidos ?? initialValues?.apellidos ?? ''}
                   disabled={fieldsDisabled}
                   hasError={fieldErrors.apellidos !== undefined}
                 />
@@ -407,7 +421,7 @@ export const ClienteModal = ({
                 autoComplete="tel"
                 leadingSlot={<IcoPhone />}
                 placeholder={t('form.telefono.placeholder')}
-                defaultValue={initialData?.telefono ?? ''}
+                defaultValue={initialData?.telefono ?? initialValues?.telefono ?? ''}
                 disabled={fieldsDisabled}
                 hasError={fieldErrors.telefono !== undefined}
               />

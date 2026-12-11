@@ -350,6 +350,37 @@ describe('SupabaseClienteAdapter', () => {
       expect(result.nombre).toBe('María');
     });
 
+    it('persists observaciones (regression: they were always sent as null)', async () => {
+      mockChain.single.mockResolvedValue({ success: true, data: clienteRow, error: null });
+
+      await adapter.create({
+        nombre: 'Ana',
+        apellidos: 'López',
+        telefono: '',
+        observaciones: 'Alergia a aceites',
+      });
+
+      expect(mockChain.insert).toHaveBeenCalledWith(
+        expect.objectContaining({ observaciones: 'Alergia a aceites' }),
+      );
+    });
+
+    it('sends missing or empty observaciones as null', async () => {
+      mockChain.single.mockResolvedValue({ success: true, data: clienteRow, error: null });
+
+      await adapter.create({ nombre: 'Ana', apellidos: 'López', telefono: '' });
+      await adapter.create({ nombre: 'Ana', apellidos: 'López', telefono: '', observaciones: '' });
+
+      expect(mockChain.insert).toHaveBeenNthCalledWith(
+        1,
+        expect.objectContaining({ observaciones: null }),
+      );
+      expect(mockChain.insert).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({ observaciones: null }),
+      );
+    });
+
     it('throws Error on DB error', async () => {
       mockChain.single.mockResolvedValue({
         success: false,
