@@ -52,6 +52,13 @@ const ClearX = () => (
   </svg>
 );
 
+const PlusIcon = () => (
+  <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+    <circle cx="8" cy="8" r="6.25" stroke="currentColor" strokeWidth="1.25" />
+    <path d="M8 5v6M5 8h6" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" />
+  </svg>
+);
+
 const ErrorIcon = () => (
   <svg viewBox="0 0 12 12" fill="none" aria-hidden="true">
     <circle cx="6" cy="6" r="5" stroke="currentColor" strokeWidth="1.25" />
@@ -137,6 +144,7 @@ export const Select = ({
   required = false,
   searchable = false,
   clearable = false,
+  createOption,
   ref,
 }: ISelectWithRef) => {
   const { t } = useTranslation('common');
@@ -199,6 +207,13 @@ export const Select = ({
     },
     [isControlled, onChange, close],
   );
+
+  const runCreate = useCallback(() => {
+    if (createOption === undefined) return;
+    const trimmed = query.trim();
+    close();
+    createOption.onCreate(trimmed);
+  }, [createOption, query, close]);
 
   const clear = useCallback(
     (e: React.MouseEvent) => {
@@ -263,12 +278,16 @@ export const Select = ({
       } else if (e.key === 'Enter' && activeIdx >= 0 && visible[activeIdx]) {
         e.preventDefault();
         select(visible[activeIdx]);
+      } else if (e.key === 'Enter' && count === 0 && createOption !== undefined) {
+        // Sin resultados: Enter en el buscador ejecuta la acción «crear».
+        e.preventDefault();
+        runCreate();
       } else if (e.key === 'Escape') {
         e.preventDefault();
         close();
       }
     },
-    [visible, activeIdx, select, close],
+    [visible, activeIdx, select, close, createOption, runCreate],
   );
 
   const showClear = clearable && currentVal !== '' && !disabled;
@@ -371,6 +390,14 @@ export const Select = ({
               onKeyDown={!searchable ? handleListKey : undefined}
             >
               {visible.length === 0 && <S.EmptyState>{t('select.noResults')}</S.EmptyState>}
+              {visible.length === 0 && createOption !== undefined && (
+                <S.CreateOptionBtn type="button" onClick={runCreate}>
+                  <S.CreateOptionIcon aria-hidden="true">
+                    <PlusIcon />
+                  </S.CreateOptionIcon>
+                  {createOption.label(query.trim())}
+                </S.CreateOptionBtn>
+              )}
 
               {isGrouped(options) && !searchable
                 ? options.map((group) => (

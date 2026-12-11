@@ -24,7 +24,7 @@ const ROUTE_NAMESPACE_MAP: Record<string, readonly string[]> = {
   '/legal/terminos-uso': ['legal'],
   '/legal/privacidad': ['legal'],
   '/dashboard': ['dashboard', 'errors'],
-  '/dashboard/agenda': ['agenda'],
+  '/dashboard/agenda': ['agenda', 'clientes'], // + ClienteModal nested in CitaModal
   '/dashboard/centros': ['dashboard'],
   '/dashboard/terapeutas': ['terapeutas'],
   '/dashboard/clientes': ['clientes'],

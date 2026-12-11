@@ -198,7 +198,9 @@
         "label": "Client",
         "placeholder": "Search a client…",
         "empty": "No clients",
-        "hint": "Create a client first"
+        "hint": "Create a client first",
+        "create": "Create new client",
+        "createWithQuery": "Create new client “{{query}}”"
       },
       "servicio": {
         "label": "Service",

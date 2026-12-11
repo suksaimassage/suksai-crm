@@ -268,7 +268,7 @@ describe('ClienteModal — create', () => {
       });
     });
     await waitFor(() => {
-      expect(props.onSuccess).toHaveBeenCalledWith('created');
+      expect(props.onSuccess).toHaveBeenCalledWith('created', expect.objectContaining({ id: 7 }));
     });
     expect(props.onClose).toHaveBeenCalled();
     expect(mockToastSuccess).toHaveBeenCalledWith('Client created successfully');
@@ -345,7 +345,7 @@ describe('ClienteModal — edit', () => {
       });
     });
     await waitFor(() => {
-      expect(props.onSuccess).toHaveBeenCalledWith('updated');
+      expect(props.onSuccess).toHaveBeenCalledWith('updated', undefined);
     });
   });
 

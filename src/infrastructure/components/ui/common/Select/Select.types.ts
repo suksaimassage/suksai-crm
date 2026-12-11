@@ -29,6 +29,17 @@ export function isGrouped(opts: TSelectOptions): opts is ISelectOptionGroup[] {
   return opts.every((item) => item.type === 'group');
 }
 
+/**
+ * Acción «crear» que se ofrece cuando la búsqueda no encuentra opciones
+ * (p. ej. «Crear cliente» en el selector de cliente de la cita).
+ */
+export interface ISelectCreateOption {
+  /** Texto del botón; recibe la búsqueda (recortada, puede ser ''). */
+  readonly label: (query: string) => string;
+  /** Se llama tras cerrar el panel, con la búsqueda recortada. */
+  readonly onCreate: (query: string) => void;
+}
+
 export interface ISelectProps {
   // Identity — overrides internal useId() when label htmlFor linkage is needed
   readonly id?: string;
@@ -55,4 +66,7 @@ export interface ISelectProps {
   readonly required?: boolean;
   readonly searchable?: boolean; // filtra opciones al escribir
   readonly clearable?: boolean;
+
+  // Acción cuando no hay resultados (solo se muestra con 0 opciones visibles)
+  readonly createOption?: ISelectCreateOption;
 }

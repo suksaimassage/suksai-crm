@@ -129,7 +129,9 @@ export class SupabaseClienteAdapter implements IClienteRepositoryPort {
         apellidos: data.apellidos,
         email: data.email ?? null,
         telefono: data.telefono || null,
-        observaciones: null,
+        // '' (empty textarea) is stored as null, same as update().
+        observaciones:
+          data.observaciones === undefined || data.observaciones === '' ? null : data.observaciones,
       })
       .select(CLIENTE_COLUMNS)
       .single();

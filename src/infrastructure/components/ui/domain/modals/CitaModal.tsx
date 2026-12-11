@@ -35,6 +35,9 @@ import { Empty } from '@infra/components/ui/common/Empty';
 import { Spinner } from '@infra/components/ui/common/Spinner';
 import { VisuallyHidden } from '@infra/components/ui/shared/VisuallyHidden';
 import { useToast } from '@infra/components/ui/common/Toast';
+import { ClienteModal } from '@infra/components/ui/domain/modals/ClienteModal';
+import type { IClienteModalInitialValues } from '@infra/components/ui/domain/modals/ClienteModal';
+import { clientePrefillFromQuery } from './cita-modal.utils';
 import { useCentrosActivos } from '@infra/hooks/useCentrosActivos';
 import { useClientesActivos } from '@infra/hooks/useClientesActivos';
 import { useServiciosActivosCentro } from '@infra/hooks/useServiciosActivosCentro';
@@ -48,6 +51,7 @@ import { useChangeCitaEstado } from '@infra/hooks/useChangeCitaEstado';
 import { citaService } from '@infra/services/agendaServices';
 import { legalNextEstados, isTerminalEstado, DomainError } from '@domain/index';
 import { citaCreateSchema, citaEditSchema } from '@app/schemas/cita.schema';
+import type { ICliente } from '@domain/models';
 import type { TCentroId, TClienteId, TCitaId, TEstadoCita, TUserId } from '@domain/types';
 import * as S from './CitaModal.styles';
 
@@ -287,6 +291,15 @@ export const CitaModal = ({
   const [estado, setEstado] = useState<string>('');
   const [priceLabel, setPriceLabel] = useState<string | null>(null);
 
+  // «Crear cliente» from the cliente search: the nested ClienteModal's prefill
+  // (null = closed) and the client it just created. The created row is merged
+  // into the options until the ['clientes'] refetch brings it in, so the
+  // trigger shows its name straight away.
+  const [newClientePrefill, setNewClientePrefill] = useState<IClienteModalInitialValues | null>(
+    null,
+  );
+  const [createdCliente, setCreatedCliente] = useState<ICliente | null>(null);
+
   // ── Data hooks (pickers) ────────────────────────────────────────────────────
   // Centro picker: ALL active centros — superadmin/recepcionista manage citas
   // across any centro, not just the ones they're personally assigned to.
@@ -364,11 +377,42 @@ export const CitaModal = ({
     mode === 'edit' && centroId !== null && !centroOptions.some((o) => o.value === String(centroId))
       ? [...centroOptions, { value: String(centroId), label: editCentroName || String(centroId) }]
       : centroOptions;
-  const clienteOptions = clientes.map((c) => ({
+  const clienteRows =
+    createdCliente !== null && !clientes.some((c) => c.id === createdCliente.id)
+      ? [createdCliente, ...clientes]
+      : clientes;
+  const clienteOptions = clienteRows.map((c) => ({
     value: String(c.id),
     label: `${c.nombre} ${c.apellidos}`.trim(),
     description: c.telefono,
   }));
+  const clienteCreateOption = {
+    label: (query: string): string =>
+      query === ''
+        ? t('modal.cita.cliente.create')
+        : t('modal.cita.cliente.createWithQuery', { query }),
+    onCreate: (query: string): void => {
+      setNewClientePrefill(clientePrefillFromQuery(query));
+    },
+  };
+  const handleClienteCreated = (_action: 'created' | 'updated', cliente?: ICliente): void => {
+    if (cliente === undefined) return;
+    markDirty();
+    setCreatedCliente(cliente);
+    setClienteId(String(cliente.id));
+  };
+  const clienteModal =
+    newClientePrefill !== null ? (
+      <ClienteModal
+        open
+        mode="create"
+        initialValues={newClientePrefill}
+        onClose={() => {
+          setNewClientePrefill(null);
+        }}
+        onSuccess={handleClienteCreated}
+      />
+    ) : null;
   const servicioOptions = servicios.map((sv) => ({
     value: String(sv.id),
     label: sv.nombre,
@@ -775,6 +819,7 @@ export const CitaModal = ({
                   }}
                   options={clienteOptions}
                   searchable
+                  createOption={clienteCreateOption}
                   placeholder={
                     clientesLoading
                       ? t('modal.cita.loadingOptions')
@@ -1079,34 +1124,40 @@ export const CitaModal = ({
         : null;
 
     return (
-      <S.StyledFormPane>
-        <S.StyledFormSectionTitle id="cita-inline-title">
-          {t('modal.cita.dataSection')}
-        </S.StyledFormSectionTitle>
-        {body}
-        {actionsTarget === null && <S.StyledInlineActions>{buttons}</S.StyledInlineActions>}
-        {portalledActions}
-      </S.StyledFormPane>
+      <>
+        <S.StyledFormPane>
+          <S.StyledFormSectionTitle id="cita-inline-title">
+            {t('modal.cita.dataSection')}
+          </S.StyledFormSectionTitle>
+          {body}
+          {actionsTarget === null && <S.StyledInlineActions>{buttons}</S.StyledInlineActions>}
+          {portalledActions}
+        </S.StyledFormPane>
+        {clienteModal}
+      </>
     );
   }
 
   // ── Modal presentation (default, retro-compatible) ────────────────────────────
   return (
-    <Modal
-      open={open}
-      onClose={handleClose}
-      size="lg"
-      position="center"
-      closeOnBackdropClick={false}
-      closeOnEscape={false}
-    >
-      <Modal.Header title={title} showCloseButton onClose={handleClose} />
-      <Modal.Body padding="md" scrollable>
-        {body}
-      </Modal.Body>
-      <Modal.Footer align="right">
-        <S.StyledFooterRight>{buttons}</S.StyledFooterRight>
-      </Modal.Footer>
-    </Modal>
+    <>
+      <Modal
+        open={open}
+        onClose={handleClose}
+        size="lg"
+        position="center"
+        closeOnBackdropClick={false}
+        closeOnEscape={false}
+      >
+        <Modal.Header title={title} showCloseButton onClose={handleClose} />
+        <Modal.Body padding="md" scrollable>
+          {body}
+        </Modal.Body>
+        <Modal.Footer align="right">
+          <S.StyledFooterRight>{buttons}</S.StyledFooterRight>
+        </Modal.Footer>
+      </Modal>
+      {clienteModal}
+    </>
   );
 };

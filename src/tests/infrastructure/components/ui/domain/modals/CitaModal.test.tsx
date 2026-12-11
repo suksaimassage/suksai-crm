@@ -25,7 +25,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { ThemeProvider as StyledThemeProvider } from 'styled-components';
 import { I18nextProvider, initReactI18next } from 'react-i18next';
 import i18n from 'i18next';
@@ -34,6 +34,7 @@ import type { ReactNode } from 'react';
 import { lightTheme } from '@infra/styles/themes/light.theme';
 import { ToastProvider } from '@infra/components/ui/common/Toast';
 import esAgenda from '@infra/i18n/locales/es/agenda.json';
+import esClientes from '@infra/i18n/locales/es/clientes.json';
 import type { ICliente, IServicio, ISala, ICita } from '@domain/models';
 import type { IAgendaTerapeutaRow } from '@domain/models/agenda.models';
 import { BusinessRuleViolation } from '@domain/index';
@@ -50,6 +51,7 @@ const mockMutateCreate = vi.fn();
 const mockMutateReschedule = vi.fn();
 const mockMutateChangeEstado = vi.fn();
 const mockCalculateFinalPrice = vi.fn();
+const mockCreateCliente = vi.fn();
 
 vi.mock('@infra/hooks/useCentrosActivos', () => ({
   useCentrosActivos: (...a: unknown[]): unknown => mockUseCentrosActivos(...a),
@@ -81,6 +83,16 @@ vi.mock('@infra/hooks/useRescheduleCita', () => ({
 vi.mock('@infra/hooks/useChangeCitaEstado', () => ({
   useChangeCitaEstado: (): unknown => ({ mutateAsync: mockMutateChangeEstado }),
 }));
+// Nested ClienteModal («Crear cliente» from the cliente search).
+vi.mock('@infra/hooks/useCreateCliente', () => ({
+  useCreateCliente: (): unknown => ({ mutateAsync: mockCreateCliente, isPending: false }),
+}));
+vi.mock('@infra/hooks/useUpdateCliente', () => ({
+  useUpdateCliente: (): unknown => ({ mutateAsync: vi.fn(), isPending: false }),
+}));
+vi.mock('@infra/hooks/useClienteById', () => ({
+  useClienteById: (): unknown => ({ data: null, isLoading: false }),
+}));
 vi.mock('@infra/services/agendaServices', () => ({
   citaService: {
     calculateFinalPrice: (...a: unknown[]): unknown => mockCalculateFinalPrice(...a),
@@ -100,9 +112,9 @@ const testI18n = i18n.createInstance();
 void testI18n.use(initReactI18next).init({
   lng: 'es',
   fallbackLng: 'es',
-  ns: ['agenda'],
+  ns: ['agenda', 'clientes'],
   defaultNS: 'agenda',
-  resources: { es: { agenda: esAgenda } },
+  resources: { es: { agenda: esAgenda, clientes: esClientes } },
   interpolation: { escapeValue: false },
 });
 
@@ -1073,5 +1085,115 @@ describe('CitaModal — price box availability check', () => {
     expect(
       await screen.findByText('Esa hora ya no figura entre los huecos libres'),
     ).toBeInTheDocument();
+  });
+});
+
+// ── «Crear cliente» from the cliente search ─────────────────────────────────────
+
+describe('CitaModal — crear cliente desde el buscador', () => {
+  const NUEVO: ICliente = {
+    ...CLIENTE,
+    id: 42,
+    nombre: 'Ana',
+    apellidos: 'López Ruiz',
+    telefono: '',
+  };
+
+  // The test i18n has no 'common' ns, so the Select search shows its raw key.
+  const SEARCH_LABEL = /select\.searchAriaLabel|Buscar opción/;
+
+  async function searchCliente(text: string): Promise<void> {
+    fireEvent.click(screen.getByLabelText(/^Cliente/));
+    fireEvent.change(await screen.findByLabelText(SEARCH_LABEL), {
+      target: { value: text },
+    });
+  }
+
+  it('offers «Crear nuevo cliente» with the query only when the search has no results', async () => {
+    render(<CitaModal {...baseProps()} />, { wrapper: Wrapper });
+
+    await searchCliente('Juan');
+    expect(screen.queryByRole('button', { name: /Crear nuevo cliente/ })).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(SEARCH_LABEL), {
+      target: { value: 'Ana López Ruiz' },
+    });
+    expect(
+      screen.getByRole('button', { name: 'Crear nuevo cliente «Ana López Ruiz»' }),
+    ).toBeInTheDocument();
+  });
+
+  it('opens «Nuevo cliente» on top, pre-filled from the query (first word = nombre)', async () => {
+    render(<CitaModal {...baseProps()} />, { wrapper: Wrapper });
+
+    await searchCliente('Ana López Ruiz');
+    fireEvent.click(screen.getByRole('button', { name: /Crear nuevo cliente/ }));
+
+    expect(await screen.findByRole('dialog', { name: 'Nuevo cliente' })).toBeInTheDocument();
+    // The Nueva cita dialog stays mounted underneath.
+    expect(screen.getByText('Nueva cita')).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Nombre/)).toHaveValue('Ana');
+    expect(screen.getByLabelText(/^Apellidos/)).toHaveValue('López Ruiz');
+  });
+
+  it('a phone-like query pre-fills Teléfono instead of the name', async () => {
+    render(<CitaModal {...baseProps()} />, { wrapper: Wrapper });
+
+    await searchCliente('600 123 456');
+    fireEvent.click(screen.getByRole('button', { name: /Crear nuevo cliente/ }));
+
+    await screen.findByRole('dialog', { name: 'Nuevo cliente' });
+    expect(screen.getByLabelText(/^Teléfono/)).toHaveValue('600123456');
+    expect(screen.getByLabelText(/^Nombre/)).toHaveValue('');
+  });
+
+  it('selects the created client in the cita and closes «Nuevo cliente»', async () => {
+    mockCreateCliente.mockResolvedValue(NUEVO);
+    const onDirty = vi.fn();
+    render(<CitaModal {...baseProps({ onDirty })} />, { wrapper: Wrapper });
+
+    await searchCliente('Ana López Ruiz');
+    fireEvent.click(screen.getByRole('button', { name: /Crear nuevo cliente/ }));
+    await screen.findByRole('dialog', { name: 'Nuevo cliente' });
+    fireEvent.click(screen.getByRole('button', { name: 'Crear cliente' }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Nuevo cliente' })).not.toBeInTheDocument();
+    });
+    expect(mockCreateCliente).toHaveBeenCalledWith(
+      expect.objectContaining({ nombre: 'Ana', apellidos: 'López Ruiz' }),
+    );
+    // Not yet in the (mocked) picker list — merged in until the refetch lands.
+    expect(screen.getByLabelText(/^Cliente/)).toHaveTextContent('Ana López Ruiz');
+    expect(onDirty).toHaveBeenCalled();
+  });
+
+  it('cancelling «Nuevo cliente» keeps the cita without a client', async () => {
+    render(<CitaModal {...baseProps()} />, { wrapper: Wrapper });
+
+    await searchCliente('Ana');
+    fireEvent.click(screen.getByRole('button', { name: /Crear nuevo cliente/ }));
+    const nuevo = await screen.findByRole('dialog', { name: 'Nuevo cliente' });
+    fireEvent.click(within(nuevo).getByRole('button', { name: 'Cancelar' }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Nuevo cliente' })).not.toBeInTheDocument();
+    });
+    expect(mockCreateCliente).not.toHaveBeenCalled();
+    expect(screen.getByLabelText(/^Cliente/)).toHaveTextContent('Busca un cliente…');
+  });
+
+  it('works the same in «Editar cita»', async () => {
+    mockCreateCliente.mockResolvedValue(NUEVO);
+    render(<CitaModal {...baseProps({ mode: 'edit', citaId: 7 })} />, { wrapper: Wrapper });
+
+    await searchCliente('Ana López Ruiz');
+    fireEvent.click(screen.getByRole('button', { name: /Crear nuevo cliente/ }));
+    await screen.findByRole('dialog', { name: 'Nuevo cliente' });
+    fireEvent.click(screen.getByRole('button', { name: 'Crear cliente' }));
+
+    await waitFor(() => {
+      expect(screen.getByLabelText(/^Cliente/)).toHaveTextContent('Ana López Ruiz');
+    });
   });
 });

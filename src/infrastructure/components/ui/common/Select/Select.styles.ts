@@ -506,6 +506,58 @@ export const EmptyState = styled.div`
   color: ${({ theme }) => theme.color.text.tertiary};
 `;
 
+// Acción «crear» bajo el estado vacío (ISelectCreateOption).
+export const CreateOptionBtn = styled.button`
+  appearance: none;
+  border: none;
+  border-top: 1px solid ${({ theme }) => theme.border.color.neutral.light};
+  margin: 0;
+  box-sizing: border-box;
+  cursor: pointer;
+
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 10px 12px;
+
+  font-family: ${({ theme }) => theme.typography.font.body};
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.4;
+  text-align: left;
+  color: ${({ theme }) => theme.color.text.primary};
+  background: transparent;
+
+  transition: background ${({ theme }) => theme.transition.duration.fast};
+
+  &:hover {
+    background: ${({ theme }) => theme.color.background.neutral};
+  }
+
+  &:focus-visible {
+    outline: 2px solid ${({ theme }) => theme.color.intent.focusRing};
+    outline-offset: -2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
+`;
+
+export const CreateOptionIcon = styled.span`
+  display: inline-flex;
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  color: ${({ theme }) => theme.color.text.muted};
+
+  svg {
+    width: 100%;
+    height: 100%;
+  }
+`;
+
 // ─── DropPanel ────────────────────────────────────────────────────────────────
 // Se renderiza en document.body vía createPortal.
 // El posicionamiento (top, left, z-index, min-width) se aplica con inline
